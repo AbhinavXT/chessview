@@ -28,7 +28,7 @@ fun formatDelta(d: Int?): String = when {
 }
 
 /** "84%", "–" when null */
-fun formatAccuracy(a: Double?): String = if (a == null) "–" else "${a.roundToInt()}%"
+fun formatAccuracy(a: Double?): String = if (a == null || !a.isFinite()) "–" else "${a.roundToInt()}%"
 
 fun Side.label(): String = name
 

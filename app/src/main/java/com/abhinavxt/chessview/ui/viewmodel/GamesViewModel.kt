@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -40,11 +41,13 @@ class GamesViewModel(
     compute: CoroutineDispatcher = Dispatchers.Default,
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
+    private val allGames = repo.games().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
+
     val games: StateFlow<List<GameEntity>> =
-        repo.games().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        allGames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** null while computing: show a spinner, not an empty state. */
-    val insights: StateFlow<Insights?> = repo.games()
+    val insights: StateFlow<Insights?> = allGames
         .mapLatest { computeInsights(it, username) }
         .flowOn(compute)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -63,17 +66,28 @@ class GamesViewModel(
 
     fun game(url: String): MyGame? = insights.value?.byUrl?.get(url)
 
-    /** quiet: a failure or zero new games ends Idle instead of showing a message. */
-    fun import(quiet: Boolean = false) {
-        if (_importState.value is ImportUiState.Running) return
+    private var quietImport = false
+
+    /**
+     * quiet: a failure or zero new games ends Idle instead of showing a message. A non-quiet call during a
+     * running quiet import upgrades it. onComplete runs on success or IOException, not on cancellation.
+     */
+    fun import(quiet: Boolean = false, onComplete: () -> Unit = {}) {
+        if (_importState.value is ImportUiState.Running) {
+            if (!quiet) quietImport = false
+            return
+        }
+        quietImport = quiet
         _importState.value = ImportUiState.Running(null)
         viewModelScope.launch {
             _importState.value = try {
                 val n = repo.importGames(username) { _importState.value = ImportUiState.Running(it) }
-                if (quiet && n == 0) ImportUiState.Idle else ImportUiState.Done(n)
+                onComplete()
+                if (quietImport && n == 0) ImportUiState.Idle else ImportUiState.Done(n)
             } catch (e: IOException) {
                 onError(e)
-                if (quiet) ImportUiState.Idle else ImportUiState.Failed(FAILURE_MESSAGE)
+                onComplete()
+                if (quietImport) ImportUiState.Idle else ImportUiState.Failed(FAILURE_MESSAGE)
             }
         }
     }

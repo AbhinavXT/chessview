@@ -82,6 +82,35 @@ class GamesViewModelTest {
         assertEquals(1, api.calls)
     }
 
+    @Test fun manualImportUpgradesRunningQuietImport() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val api = Api(gate)
+        val vm = vm(api)
+        vm.import(quiet = true)
+        runCurrent()
+        vm.import()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(1, api.calls)
+        assertEquals(ImportUiState.Done(0), vm.importState.value)
+    }
+
+    @Test fun onCompleteRunsOnlyWhenImportFinishes() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        var done = 0
+        val vm = vm(Api(gate))
+        vm.import(quiet = true) { done++ }
+        runCurrent()
+        assertEquals(0, done)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(1, done)
+        val failing = vm(Api(fail = true))
+        failing.import(quiet = true) { done++ }
+        runCurrent()
+        assertEquals(2, done)
+    }
+
     @Test fun failureCarriesFriendlyMessage() = runTest(dispatcher) {
         val vm = vm(Api(fail = true))
         vm.import()

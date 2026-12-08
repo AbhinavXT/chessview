@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (container.claimAutoImport()) viewModel.import(quiet = true)
+        if (container.claimAutoImport()) viewModel.import(quiet = true, onComplete = container::autoImportCompleted)
         setContent { ChessviewTheme { AppShell(viewModel) } }
     }
 }
