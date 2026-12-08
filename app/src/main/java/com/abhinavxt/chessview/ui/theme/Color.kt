@@ -1,11 +1,82 @@
 package com.abhinavxt.chessview.ui.theme
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
-val Purple80 = Color(0xFFD0BCFF)
-val PurpleGrey80 = Color(0xFFCCC2DC)
-val Pink80 = Color(0xFFEFB8C8)
+val LightColorScheme: ColorScheme = lightColorScheme(
+    primary = Color(0xFF2E6A4F), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFB4F1CE), onPrimaryContainer = Color(0xFF002113),
+    secondary = Color(0xFF8A5A1F), onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFFFDDB8), onSecondaryContainer = Color(0xFF2C1700),
+    tertiary = Color(0xFF4A6377), onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFCFE5FF), onTertiaryContainer = Color(0xFF021D31),
+    background = Color(0xFFFAF7F0), onBackground = Color(0xFF1D1B17),
+    surface = Color(0xFFFAF7F0), onSurface = Color(0xFF1D1B17),
+    surfaceVariant = Color(0xFFE8E2D6), onSurfaceVariant = Color(0xFF4B4639),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF5F1E8),
+    surfaceContainer = Color(0xFFEFEBE1), surfaceContainerHigh = Color(0xFFE9E5DB),
+    surfaceContainerHighest = Color(0xFFE3DFD5),
+    outline = Color(0xFF7C7667), outlineVariant = Color(0xFFCDC6B4),
+    error = Color(0xFFBA1A1A), onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
+)
 
-val Purple40 = Color(0xFF6650a4)
-val PurpleGrey40 = Color(0xFF625b71)
-val Pink40 = Color(0xFF7D5260)
+val DarkColorScheme: ColorScheme = darkColorScheme(
+    primary = Color(0xFF98D5B3), onPrimary = Color(0xFF003822),
+    primaryContainer = Color(0xFF10513A), onPrimaryContainer = Color(0xFFB4F1CE),
+    secondary = Color(0xFFFFB868), onSecondary = Color(0xFF4A2800),
+    secondaryContainer = Color(0xFF6A4307), onSecondaryContainer = Color(0xFFFFDDB8),
+    tertiary = Color(0xFFB3C9E2), onTertiary = Color(0xFF1C3245),
+    tertiaryContainer = Color(0xFF334B5F), onTertiaryContainer = Color(0xFFCFE5FF),
+    background = Color(0xFF141310), onBackground = Color(0xFFE7E2D9),
+    surface = Color(0xFF141310), onSurface = Color(0xFFE7E2D9),
+    surfaceVariant = Color(0xFF4B4639), onSurfaceVariant = Color(0xFFCDC6B4),
+    surfaceContainerLowest = Color(0xFF0F0E0B), surfaceContainerLow = Color(0xFF1D1B17),
+    surfaceContainer = Color(0xFF211F1B), surfaceContainerHigh = Color(0xFF2C2A25),
+    surfaceContainerHighest = Color(0xFF37342F),
+    outline = Color(0xFF969080), outlineVariant = Color(0xFF4B4639),
+    error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
+)
+
+// Outcome-based fg/container/onContainer helpers are added with the shell task (data.insights.Outcome).
+@Immutable
+data class ResultColors(
+    val win: Color, val winContainer: Color, val onWinContainer: Color,
+    val loss: Color, val lossContainer: Color, val onLossContainer: Color,
+    val draw: Color, val drawContainer: Color, val onDrawContainer: Color,
+)
+
+val LightResultColors = ResultColors(
+    win = Color(0xFF1E7B46), winContainer = Color(0xFFCDEFD9), onWinContainer = Color(0xFF0B3D21),
+    loss = Color(0xFFC0392B), lossContainer = Color(0xFFFFDAD5), onLossContainer = Color(0xFF5C0F07),
+    draw = Color(0xFF6B6F76), drawContainer = Color(0xFFE3E4E7), onDrawContainer = Color(0xFF2E3136),
+)
+
+val DarkResultColors = ResultColors(
+    win = Color(0xFF6FD39A), winContainer = Color(0xFF1C4A31), onWinContainer = Color(0xFFB9F2CF),
+    loss = Color(0xFFFF8A7A), lossContainer = Color(0xFF5F1A13), onLossContainer = Color(0xFFFFDAD5),
+    draw = Color(0xFFB5B9C0), drawContainer = Color(0xFF3A3D42), onDrawContainer = Color(0xFFE3E4E7),
+)
+
+val LocalResultColors = staticCompositionLocalOf { LightResultColors }
+
+val MaterialTheme.results: ResultColors
+    @Composable @ReadOnlyComposable get() = LocalResultColors.current
+
+// Board and pieces are the same in both modes.
+val BoardLight = Color(0xFFEBE3CC)
+val BoardDark = Color(0xFF6E9174)
+val BoardCoordOnLight = Color(0xFF6E9174)
+val BoardCoordOnDark = Color(0xFFEBE3CC)
+val PieceWhiteFill = Color(0xFFFFFFFF)
+val PieceWhiteStroke = Color(0xFF1F1F1F)
+val PieceBlackFill = Color(0xFF1F1F1F)
+val PieceBlackStroke = Color(0xFFF5F1E8)

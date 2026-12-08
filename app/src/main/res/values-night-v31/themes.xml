@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Chessview" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#141310</item>
+        <item name="android:windowSplashScreenBackground">#10513A</item>
+    </style>
+</resources>
