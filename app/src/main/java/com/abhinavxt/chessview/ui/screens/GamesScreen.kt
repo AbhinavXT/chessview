@@ -21,6 +21,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +73,7 @@ fun GamesScreen(vm: GamesViewModel, onOpenGame: (url: String) -> Unit) {
     val filtered by vm.filteredGames.collectAsStateWithLifecycle()
     val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val listState = rememberLazyListState()
+    var resetKey by rememberSaveable { mutableIntStateOf(0) }
     val groups = remember(filtered) { filtered?.let { groupByMonth(it) } }
 
     // Jump to top only when a new newest game arrives, not on re-entry from detail.
@@ -101,11 +103,18 @@ fun GamesScreen(vm: GamesViewModel, onOpenGame: (url: String) -> Unit) {
                     contentPadding = PaddingValues(bottom = p.calculateBottomPadding() + Spacing.l),
                 ) {
                     item(key = "filters", contentType = "filters") {
-                        GameFilterBar(filter, ins.timeClasses, filtered?.size ?: 0, vm::setFilter)
+                        GameFilterBar(filter, ins.timeClasses, filtered?.size ?: 0, vm::setFilter, resetKey = resetKey)
                     }
                     if (groups.isEmpty()) {
                         item(key = "none", contentType = "none") {
-                            EmptyState("No games match", "Try fewer filters.", Modifier.padding(vertical = Spacing.xl), "Clear filters" to { vm.setFilter(GameFilter()) })
+                            val q = filter.query.trim()
+                            val others = filter.copy(query = "").isActive
+                            val body = when {
+                                q.isEmpty() -> "Try fewer filters."
+                                others -> "No games match “$q” and your filters."
+                                else -> "No games against “$q”."
+                            }
+                            EmptyState("No games match", body, Modifier.padding(vertical = Spacing.xl), "Clear filters" to { vm.setFilter(GameFilter()); resetKey++ })
                         }
                     }
                     groups.forEach { m ->

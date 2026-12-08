@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 @Composable
 fun WdlBar(wdl: Wdl, modifier: Modifier = Modifier, showLabels: Boolean = true) {
     val colors = MaterialTheme.results
-    Column(modifier.semantics { contentDescription = "${wdl.wins} wins, ${wdl.draws} draws, ${wdl.losses} losses" }) {
+    Column(modifier.semantics { contentDescription = wdlSpoken(wdl) }) {
         Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
             listOf(Outcome.Win to wdl.wins, Outcome.Draw to wdl.draws, Outcome.Loss to wdl.losses)
                 .filter { it.second > 0 }

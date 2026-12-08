@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -32,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.R
 import com.abhinavxt.chessview.data.insights.MyGame
 import com.abhinavxt.chessview.data.insights.Outcome
@@ -53,7 +57,7 @@ import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 
 @Composable
 fun GameDetailScreen(vm: GamesViewModel, url: String, onBack: () -> Unit) {
-    val insights by vm.insights.collectAsState()
+    val insights by vm.insights.collectAsStateWithLifecycle()
     val g = insights?.byUrl?.get(url)
     val context = LocalContext.current
     Scaffold(
@@ -92,9 +96,9 @@ private fun openOnChessCom(context: Context, url: String) {
 private fun sharePgn(context: Context, g: MyGame) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, g.entity.pgn)
-        .putExtra(Intent.EXTRA_SUBJECT, "${g.entity.whiteUsername} vs ${g.entity.blackUsername}")
+        .putExtra(Intent.EXTRA_SUBJECT, "${g.entity.whiteUsername} vs ${g.entity.blackUsername}, ${formatDate(g.endTime)}")
     try {
-        context.startActivity(Intent.createChooser(send, null))
+        context.startActivity(Intent.createChooser(send, "Share PGN"))
     } catch (_: ActivityNotFoundException) {
     }
 }
@@ -102,6 +106,28 @@ private fun sharePgn(context: Context, g: MyGame) {
 @Composable
 private fun GameDetail(g: MyGame, moves: List<String>, modifier: Modifier) {
     val me = if (g.side == Side.White) g.entity.whiteUsername else g.entity.blackUsername
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        if (maxWidth > maxHeight) {
+            // Landscape: board (sized to the height) on the left, info and moves scroll on the right.
+            val side = (maxHeight - Spacing.l * 2 - Spacing.m * 2 - 64.dp).coerceIn(120.dp, maxWidth / 2)
+            Row(Modifier.fillMaxSize()) {
+                Column(Modifier.width(side + Spacing.l * 2).fillMaxHeight().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    PlayerStrip(g.side.other(), g.opponent, g.opponentRating, g.opponentAccuracy)
+                    ChessBoard(g.entity.finalFen, flipped = g.side == Side.Black, modifier = Modifier.size(side))
+                    PlayerStrip(g.side, me, g.myRating, g.myAccuracy)
+                }
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(top = Spacing.l, end = Spacing.l, bottom = Spacing.l),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+                ) { detailCards(g, moves) }
+            }
+        } else PortraitDetail(g, me, moves)
+    }
+}
+
+@Composable
+private fun PortraitDetail(g: MyGame, me: String, moves: List<String>, modifier: Modifier = Modifier) {
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.l),
@@ -114,19 +140,23 @@ private fun GameDetail(g: MyGame, moves: List<String>, modifier: Modifier) {
             }
         }
         item { PlayerStrip(g.side, me, g.myRating, g.myAccuracy) }
-        item { ResultCard(g) }
-        item {
-            InfoCard {
-                Text(g.openingFamily, style = MaterialTheme.typography.titleLarge)
-                if (g.opening != g.openingFamily) Text(g.opening, style = MaterialTheme.typography.bodyMedium)
-                g.eco?.let { Text("ECO $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
+        detailCards(g, moves)
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.detailCards(g: MyGame, moves: List<String>) {
+    item { ResultCard(g) }
+    item {
+        InfoCard {
+            Text(g.openingFamily, style = MaterialTheme.typography.titleLarge)
+            if (g.opening != g.openingFamily) Text(g.opening, style = MaterialTheme.typography.bodyMedium)
+            g.eco?.let { Text("ECO $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        item {
-            InfoCard {
-                Text("Moves", style = MaterialTheme.typography.titleMedium)
-                MoveList(moves)
-            }
+    }
+    item {
+        InfoCard {
+            Text("Moves", style = MaterialTheme.typography.titleMedium)
+            MoveList(moves)
         }
     }
 }

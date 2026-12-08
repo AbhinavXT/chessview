@@ -30,6 +30,17 @@ fun formatDelta(d: Int?): String = when {
 /** "84%", "–" when null */
 fun formatAccuracy(a: Double?): String = if (a == null || !a.isFinite()) "–" else "${a.roundToInt()}%"
 
+/** "1 win", "2 wins", "1 loss", "2 losses". */
+fun plural(n: Int, one: String, many: String = "${one}s"): String = "$n ${if (n == 1) one else many}"
+
+fun games(n: Int) = plural(n, "game")
+fun wins(n: Int) = plural(n, "win")
+fun draws(n: Int) = plural(n, "draw")
+fun losses(n: Int) = plural(n, "loss", "losses")
+
+/** "1 win, 1 draw, 2 losses" */
+fun wdlSpoken(w: com.abhinavxt.chessview.data.insights.Wdl) = "${wins(w.wins)}, ${draws(w.draws)}, ${losses(w.losses)}"
+
 fun Side.label(): String = name
 
 fun Outcome.label(): String = when (this) {

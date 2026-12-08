@@ -3,6 +3,10 @@ package com.abhinavxt.chessview.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -38,7 +42,7 @@ fun AppShell(vm: GamesViewModel) {
 
     LaunchedEffect(state) {
         val msg = when (val s = state) {
-            is ImportUiState.Done -> if (s.newGames == 0) "Up to date" else "${s.newGames} new games"
+            is ImportUiState.Done -> if (s.newGames == 0) "Up to date" else "${s.newGames} new ${if (s.newGames == 1) "game" else "games"}"
             is ImportUiState.Failed -> s.message
             else -> return@LaunchedEffect
         }
@@ -65,7 +69,8 @@ fun AppShell(vm: GamesViewModel) {
             }
         },
     ) { padding ->
-        Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
+        // One horizontal inset (cutout, nav bar) for every screen, so top bars and content line up.
+        Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val openGame = { url: String -> nav.push(Route.Game(url)) }
             when (val r = nav.current) {
                 is Route.Game -> GameDetailScreen(vm, r.url, onBack = { nav.back() })

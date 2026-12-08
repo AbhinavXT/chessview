@@ -35,7 +35,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +52,11 @@ import com.abhinavxt.chessview.ui.components.TabTopBar
 import com.abhinavxt.chessview.ui.components.WdlBar
 import com.abhinavxt.chessview.ui.components.formatAccuracy
 import com.abhinavxt.chessview.ui.components.formatDate
+import com.abhinavxt.chessview.ui.components.games
+import com.abhinavxt.chessview.ui.components.wins
+import com.abhinavxt.chessview.ui.components.draws
+import com.abhinavxt.chessview.ui.components.losses
+import com.abhinavxt.chessview.ui.components.wdlSpoken
 import com.abhinavxt.chessview.ui.components.label
 import com.abhinavxt.chessview.ui.theme.Numeric
 import com.abhinavxt.chessview.ui.theme.Spacing
@@ -105,7 +109,7 @@ private fun StatCard(title: String, modifier: Modifier = Modifier, content: @Com
         colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Column(Modifier.padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Serif))
+            Text(title, style = MaterialTheme.typography.titleLarge)
             content()
         }
     }
@@ -122,7 +126,7 @@ private fun cap(s: String) = s.replaceFirstChar { it.uppercase() }
 private fun OverviewCard(s: Stats) = StatCard("Overview") {
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
         Text(pct(s.overall), style = MaterialTheme.typography.displaySmall.merge(Numeric))
-        Muted("win rate over ${s.overall.total} games", Modifier.padding(bottom = Spacing.s))
+        Muted("win rate over ${games(s.overall.total)}", Modifier.padding(bottom = Spacing.s))
     }
     WdlBar(s.overall)
 }
@@ -187,9 +191,13 @@ private fun StreaksCard(s: Stats) = StatCard("Streaks") {
         }
         Column {
             val o = st.currentOutcome
-            val word = when (o) { Outcome.Win -> "win"; Outcome.Draw -> "draw"; Outcome.Loss -> "loss"; null -> "" }
             Text(
-                if (o == null) "–" else "${st.current} ${word}${if (st.current == 1) "" else "s"}",
+                when (o) {
+                    null -> "–"
+                    Outcome.Win -> wins(st.current)
+                    Outcome.Draw -> draws(st.current)
+                    Outcome.Loss -> losses(st.current)
+                },
                 style = MaterialTheme.typography.headlineMedium.merge(Numeric),
                 color = if (o == null) MaterialTheme.colorScheme.onSurface else MaterialTheme.results.fg(o),
             )
@@ -204,7 +212,7 @@ private fun AccuracyCard(s: Stats) = StatCard("Accuracy") {
         Muted("No games with accuracy yet.")
     } else {
         Text(formatAccuracy(s.averageAccuracy), style = MaterialTheme.typography.headlineMedium.merge(Numeric))
-        Muted("average, from ${s.accuracyGames} games with accuracy")
+        Muted("average, from ${games(s.accuracyGames)} with accuracy")
     }
 }
 
@@ -261,13 +269,13 @@ private fun OpponentsCard(s: Stats) = StatCard("Frequent opponents") {
     s.topOpponents.forEach { o ->
         Column(
             Modifier.semantics(mergeDescendants = true) {
-                contentDescription = "${o.name}, ${o.wdl.total} games, ${o.wdl.wins} wins, ${o.wdl.draws} draws, ${o.wdl.losses} losses"
+                contentDescription = "${o.name}, ${games(o.wdl.total)}, ${wdlSpoken(o.wdl)}"
             },
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(o.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Muted("${o.wdl.total} games")
+                Muted(games(o.wdl.total))
             }
             WdlBar(o.wdl, showLabels = false)
         }
