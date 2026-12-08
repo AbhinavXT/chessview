@@ -3,6 +3,7 @@ package com.abhinavxt.chessview.ui.viewmodel
 import com.abhinavxt.chessview.data.GameRepository
 import com.abhinavxt.chessview.data.chesscom.ChessComApi
 import com.abhinavxt.chessview.data.chesscom.ChessComGame
+import com.abhinavxt.chessview.data.chesscom.ChessComPlayer
 import com.abhinavxt.chessview.data.chesscom.Fetched
 import com.abhinavxt.chessview.data.database.ArchiveEntity
 import com.abhinavxt.chessview.data.database.GameDao
@@ -13,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -30,26 +32,32 @@ class GamesViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(dispatcher)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private class Api(val gate: CompletableDeferred<Unit>? = null, val fail: Boolean = false) : ChessComApi {
+    private class Api(val gate: CompletableDeferred<Unit>? = null, val fail: Boolean = false, val games: List<ChessComGame> = emptyList()) : ChessComApi {
         var calls = 0
         override suspend fun archiveUrls(username: String): List<String> {
             calls++
             gate?.await()
             if (fail) throw IOException("offline")
-            return emptyList()
+            return if (games.isEmpty()) emptyList() else listOf("m")
         }
-        override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> = Fetched.NotModified
+        override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> = Fetched.Fresh(games, null)
     }
 
-    private class Dao : GameDao {
-        override fun observeGames(): Flow<List<GameEntity>> = flowOf(emptyList())
+    private class Dao(val stored: List<GameEntity> = emptyList()) : GameDao {
+        override fun observeGames(): Flow<List<GameEntity>> = flowOf(stored)
         override fun observeCount(): Flow<Int> = flowOf(0)
         override suspend fun archives(): List<ArchiveEntity> = emptyList()
-        override suspend fun insertGames(games: List<GameEntity>): List<Long> = emptyList()
+        override suspend fun insertGames(games: List<GameEntity>): List<Long> = games.map { 1L }
         override suspend fun upsertArchive(archive: ArchiveEntity) {}
     }
 
-    private fun vm(api: Api) = GamesViewModel(GameRepository(api, Dao()), "me") {}
+    private fun vm(api: Api, dao: Dao = Dao()) = GamesViewModel(GameRepository(api, dao), "me", dispatcher) {}
+
+    private fun cgame(url: String) = ChessComGame(
+        url = url, pgn = "1. e4", endTime = 1, timeClass = "rapid", timeControl = "600", fen = "f",
+        white = ChessComPlayer("me", 1500, "win"), black = ChessComPlayer("op", 1400, "resigned"),
+    )
+
 
     @Test fun runningThenDone() = runTest(dispatcher) {
         val gate = CompletableDeferred<Unit>()
@@ -87,5 +95,46 @@ class GamesViewModelTest {
         runCurrent()
         vm.messageShown()
         assertEquals(ImportUiState.Idle, vm.importState.value)
+    }
+
+    @Test fun quietFailureEndsIdle() = runTest(dispatcher) {
+        val vm = vm(Api(fail = true))
+        vm.import(quiet = true)
+        runCurrent()
+        assertEquals(ImportUiState.Idle, vm.importState.value)
+    }
+
+    @Test fun quietZeroNewGamesEndsIdle() = runTest(dispatcher) {
+        val vm = vm(Api())
+        vm.import(quiet = true)
+        runCurrent()
+        assertEquals(ImportUiState.Idle, vm.importState.value)
+    }
+
+    @Test fun quietWithNewGamesReportsDone() = runTest(dispatcher) {
+        val vm = vm(Api(games = listOf(cgame("a"), cgame("b"))))
+        vm.import(quiet = true)
+        runCurrent()
+        assertEquals(ImportUiState.Done(2), vm.importState.value)
+    }
+
+    @Test fun insightsAndFilteredGamesComeFromTheDao() = runTest(dispatcher) {
+        val e = com.abhinavxt.chessview.data.database.GameEntity(
+            url = "u1", pgn = "1. e4", endTime = 1, timeClass = "rapid", timeControl = "600", rules = "chess", rated = true,
+            initialFen = "i", finalFen = "f", whiteUsername = "me", whiteRating = 1500, whiteResult = "win",
+            blackUsername = "op", blackRating = 1400, blackResult = "resigned", whiteAccuracy = null, blackAccuracy = null,
+            archiveUrl = "m", importedAt = 0,
+        )
+        val vm = vm(Api(), Dao(listOf(e)))
+        backgroundScope.launch { vm.insights.collect {} }
+        backgroundScope.launch { vm.filteredGames.collect {} }
+        assertEquals(null, vm.insights.value)
+        runCurrent()
+        assertEquals(1, vm.insights.value?.games?.size)
+        assertEquals("u1", vm.game("u1")?.url)
+        assertEquals(1, vm.filteredGames.value?.size)
+        vm.setFilter(com.abhinavxt.chessview.data.insights.GameFilter(query = "zzz"))
+        runCurrent()
+        assertEquals(0, vm.filteredGames.value?.size)
     }
 }

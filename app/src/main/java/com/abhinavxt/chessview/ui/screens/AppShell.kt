@@ -1,0 +1,82 @@
+package com.abhinavxt.chessview.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.ImportUiState
+import kotlinx.coroutines.launch
+
+@Composable
+fun AppShell(vm: GamesViewModel) {
+    val nav = rememberNavState()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val holder = rememberSaveableStateHolder()
+    val state by vm.importState.collectAsStateWithLifecycle()
+
+    BackHandler(enabled = nav.stack.isNotEmpty() || nav.tab != Tab.Games) { nav.back() }
+
+    LaunchedEffect(state) {
+        val msg = when (val s = state) {
+            is ImportUiState.Done -> if (s.newGames == 0) "Up to date" else "${s.newGames} new games"
+            is ImportUiState.Failed -> s.message
+            else -> return@LaunchedEffect
+        }
+        // clear state first (no re-show on rotation); show in scope, since the state change cancels this effect
+        vm.messageShown()
+        scope.launch { snackbar.showSnackbar(msg) }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (nav.current == null) {
+                NavigationBar {
+                    Tab.entries.forEach { t ->
+                        NavigationBarItem(
+                            selected = nav.tab == t,
+                            onClick = { nav.select(t) },
+                            icon = { Icon(painterResource(t.icon), contentDescription = null) },
+                            label = { Text(t.label) },
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
+            val openGame = { url: String -> nav.push(Route.Game(url)) }
+            when (val r = nav.current) {
+                is Route.Game -> GameDetailScreen(vm, r.url, onBack = { nav.back() })
+                is Route.OpeningGames -> OpeningGamesScreen(vm, r.family, r.side, openGame, onBack = { nav.back() })
+                null -> holder.SaveableStateProvider(nav.tab.name) {
+                    when (nav.tab) {
+                        Tab.Games -> GamesScreen(vm, openGame)
+                        Tab.Stats -> StatsScreen(vm, openGame)
+                        Tab.Openings -> OpeningsScreen(vm) { family, side -> nav.push(Route.OpeningGames(family, side)) }
+                    }
+                }
+            }
+        }
+    }
+}

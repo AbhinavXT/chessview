@@ -1,0 +1,47 @@
+package com.abhinavxt.chessview.ui.screens
+
+import com.abhinavxt.chessview.data.insights.Side
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NavigationTest {
+    @Test fun routeRoundTrip() {
+        val routes = listOf(
+            Route.Game("https://www.chess.com/game/live/1"),
+            Route.OpeningGames("Sicilian Defense", Side.Black),
+            Route.OpeningGames("a|b", Side.White),
+        )
+        routes.forEach { assertEquals(it, decodeRoute(it.encode())) }
+    }
+
+    @Test fun junkDecodesToNull() {
+        listOf("", "x", "game", "opening|White", "opening|Purple|Foo").forEach { assertNull(it, decodeRoute(it)) }
+    }
+
+    @Test fun backOrder() {
+        val nav = NavState(Tab.Stats, listOf(Route.Game("u1"), Route.Game("u2")))
+        assertTrue(nav.back()); assertEquals(Route.Game("u1"), nav.current)
+        assertTrue(nav.back()); assertNull(nav.current)
+        assertEquals(Tab.Stats, nav.tab)
+        assertTrue(nav.back()); assertEquals(Tab.Games, nav.tab)
+        assertFalse(nav.back())
+    }
+
+    @Test fun selectClearsStack() {
+        val nav = NavState(Tab.Games, listOf(Route.Game("u")))
+        nav.select(Tab.Openings)
+        assertEquals(Tab.Openings, nav.tab)
+        assertTrue(nav.stack.isEmpty())
+    }
+
+    @Test fun saverRoundTrip() {
+        val nav = NavState(Tab.Openings, listOf(Route.OpeningGames("Italian Game", Side.White)))
+        val saved = NavState.Saver.run { with(androidx.compose.runtime.saveable.SaverScope { true }) { save(nav) } }!!
+        val back = NavState.Saver.restore(saved)!!
+        assertEquals(Tab.Openings, back.tab)
+        assertEquals(nav.stack.toList(), back.stack.toList())
+    }
+}
