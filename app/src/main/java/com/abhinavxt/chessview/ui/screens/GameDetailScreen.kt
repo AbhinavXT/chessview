@@ -1,20 +1,186 @@
 package com.abhinavxt.chessview.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import com.abhinavxt.chessview.R
+import com.abhinavxt.chessview.data.insights.MyGame
+import com.abhinavxt.chessview.data.insights.Outcome
+import com.abhinavxt.chessview.data.insights.PgnParser
+import com.abhinavxt.chessview.data.insights.Side
 import com.abhinavxt.chessview.ui.components.BackTopBar
+import com.abhinavxt.chessview.ui.components.ChessBoard
+import com.abhinavxt.chessview.ui.components.EmptyState
+import com.abhinavxt.chessview.ui.components.MoveList
+import com.abhinavxt.chessview.ui.components.ResultBadge
+import com.abhinavxt.chessview.ui.components.SideDot
+import com.abhinavxt.chessview.ui.components.formatAccuracy
+import com.abhinavxt.chessview.ui.components.formatDate
+import com.abhinavxt.chessview.ui.components.formatDelta
+import com.abhinavxt.chessview.ui.components.label
+import com.abhinavxt.chessview.ui.theme.Numeric
+import com.abhinavxt.chessview.ui.theme.Spacing
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 
-// Placeholder, replaced by the Game detail task.
 @Composable
 fun GameDetailScreen(vm: GamesViewModel, url: String, onBack: () -> Unit) {
-    Scaffold(topBar = { BackTopBar("Game", onBack) }) { p ->
-        Box(Modifier.fillMaxSize().padding(p), Alignment.Center) { Text("Game detail: coming soon") }
+    val insights by vm.insights.collectAsState()
+    val g = insights?.byUrl?.get(url)
+    val context = LocalContext.current
+    Scaffold(
+        topBar = {
+            BackTopBar(g?.let { "vs ${it.opponent}" } ?: "Game", onBack) {
+                if (g != null) {
+                    IconButton(onClick = { openOnChessCom(context, g.url) }) {
+                        Icon(painterResource(R.drawable.ic_open_in_new), "Open on chess.com")
+                    }
+                    IconButton(onClick = { sharePgn(context, g) }) {
+                        Icon(painterResource(R.drawable.ic_share), "Share PGN")
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        when {
+            insights == null -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
+            g == null -> EmptyState("Game not found", "This game is no longer in your library.", Modifier.padding(padding), "Back" to onBack)
+            else -> {
+                val moves = remember(g.url) { PgnParser.parse(g.entity.pgn).sanMoves }
+                GameDetail(g, moves, Modifier.padding(padding))
+            }
+        }
+    }
+}
+
+private fun openOnChessCom(context: Context, url: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    } catch (_: ActivityNotFoundException) {
+    } catch (_: IllegalArgumentException) {
+    }
+}
+
+private fun sharePgn(context: Context, g: MyGame) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, g.entity.pgn)
+        .putExtra(Intent.EXTRA_SUBJECT, "${g.entity.whiteUsername} vs ${g.entity.blackUsername}")
+    try {
+        context.startActivity(Intent.createChooser(send, null))
+    } catch (_: ActivityNotFoundException) {
+    }
+}
+
+@Composable
+private fun GameDetail(g: MyGame, moves: List<String>, modifier: Modifier) {
+    val me = if (g.side == Side.White) g.entity.whiteUsername else g.entity.blackUsername
+    LazyColumn(
+        modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.l),
+        verticalArrangement = Arrangement.spacedBy(Spacing.m),
+    ) {
+        item { PlayerStrip(g.side.other(), g.opponent, g.opponentRating, g.opponentAccuracy) }
+        item {
+            Box(Modifier.fillMaxWidth(), Alignment.Center) {
+                ChessBoard(g.entity.finalFen, flipped = g.side == Side.Black)
+            }
+        }
+        item { PlayerStrip(g.side, me, g.myRating, g.myAccuracy) }
+        item { ResultCard(g) }
+        item {
+            InfoCard {
+                Text(g.openingFamily, style = MaterialTheme.typography.titleLarge)
+                if (g.opening != g.openingFamily) Text(g.opening, style = MaterialTheme.typography.bodyMedium)
+                g.eco?.let { Text("ECO $it", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        item {
+            InfoCard {
+                Text("Moves", style = MaterialTheme.typography.titleMedium)
+                MoveList(moves)
+            }
+        }
+    }
+}
+
+private fun Side.other() = if (this == Side.White) Side.Black else Side.White
+
+@Composable
+private fun PlayerStrip(side: Side, name: String, rating: Int, accuracy: Double?) {
+    val desc = "${side.label()}: $name, rating $rating" + (accuracy?.let { ", accuracy ${formatAccuracy(it)}" } ?: "")
+    Row(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        SideDot(side)
+        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text("$rating", style = MaterialTheme.typography.bodyMedium.merge(Numeric))
+        if (accuracy != null) {
+            Text(formatAccuracy(accuracy), style = MaterialTheme.typography.bodyMedium.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ResultCard(g: MyGame) {
+    val headline = when (g.outcome) {
+        Outcome.Win -> "You won"
+        Outcome.Loss -> "You lost"
+        Outcome.Draw -> "Draw"
+    } + " by ${g.endReason.label().lowercase()}"
+    val change = formatDelta(g.ratingChange)
+    val meta = listOfNotNull(
+        formatDate(g.endTime), "${g.timeControlLabel} ${g.timeClass}",
+        if (g.entity.rated) "Rated" else "Casual",
+        change.ifEmpty { null }?.let { "$it rating" },
+    ).joinToString(" · ")
+    InfoCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            ResultBadge(g.outcome)
+            Column {
+                Text(headline, style = MaterialTheme.typography.titleLarge)
+                g.termination?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        Text(meta, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun InfoCard(content: @Composable () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.s)) { content() }
     }
 }

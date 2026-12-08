@@ -1,0 +1,95 @@
+package com.abhinavxt.chessview.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import com.abhinavxt.chessview.ui.theme.BoardCoordOnDark
+import com.abhinavxt.chessview.ui.theme.BoardCoordOnLight
+import com.abhinavxt.chessview.ui.theme.BoardDark
+import com.abhinavxt.chessview.ui.theme.BoardLight
+import com.abhinavxt.chessview.ui.theme.PieceBlackFill
+import com.abhinavxt.chessview.ui.theme.PieceBlackStroke
+import com.abhinavxt.chessview.ui.theme.PieceWhiteFill
+import com.abhinavxt.chessview.ui.theme.PieceWhiteStroke
+
+/** 64 entries, index 0 = a8, row-major; FEN letters (uppercase = White), null = empty. Junk input yields empty squares. */
+internal fun parsePlacement(fen: String): List<Char?> {
+    val out = ArrayList<Char?>(64)
+    for (c in fen.substringBefore(' ')) {
+        when {
+            c == '/' -> Unit
+            c in '1'..'8' -> repeat(c - '0') { out.add(null) }
+            else -> out.add(c)
+        }
+    }
+    return List(64) { out.getOrNull(it) }
+}
+
+private val PIECE_NAMES = mapOf('k' to "king", 'q' to "queen", 'r' to "rook", 'b' to "bishop", 'n' to "knight", 'p' to "pawn")
+
+internal fun describePosition(cells: List<Char?>): String {
+    fun side(white: Boolean) = PIECE_NAMES.mapNotNull { (t, name) ->
+        val n = cells.count { it != null && it.lowercaseChar() == t && it.isUpperCase() == white }
+        if (n == 0) null else "$n $name${if (n > 1) "s" else ""}"
+    }.joinToString(", ")
+    return "Final position. White: ${side(true)}. Black: ${side(false)}."
+}
+
+private fun glyph(c: Char): String = when (c.lowercaseChar()) {
+    'k' -> "♚"
+    'q' -> "♛"
+    'r' -> "♜"
+    'b' -> "♝"
+    'n' -> "♞"
+    else -> "♟︎" // VS15 keeps the pawn from rendering as emoji
+}
+
+@Composable
+fun ChessBoard(fen: String, flipped: Boolean, modifier: Modifier = Modifier) {
+    val cells = remember(fen) { parsePlacement(fen) }
+    val desc = remember(cells) { describePosition(cells) }
+    val measurer = rememberTextMeasurer()
+    Canvas(
+        modifier.fillMaxWidth().widthIn(max = 480.dp).aspectRatio(1f).semantics { contentDescription = desc },
+    ) {
+        val sq = size.width / 8f
+        val coordStyle = TextStyle(fontSize = (sq * 0.2f).toSp(), fontWeight = FontWeight.Bold)
+        for (row in 0..7) for (col in 0..7) {
+            // Screen (row from top, col from left) -> index into the a8-first array.
+            val idx = if (flipped) (7 - row) * 8 + (7 - col) else row * 8 + col
+            val light = (row + col) % 2 == 0
+            val topLeft = Offset(col * sq, row * sq)
+            drawRect(if (light) BoardLight else BoardDark, topLeft, Size(sq, sq))
+            val coord = coordStyle.copy(color = if (light) BoardCoordOnLight else BoardCoordOnDark)
+            if (col == 0) drawText(measurer, ('1' + (7 - idx / 8)).toString(), topLeft + Offset(sq * 0.05f, sq * 0.03f), coord)
+            if (row == 7) {
+                val file = ('a' + idx % 8).toString()
+                val l = measurer.measure(file, coord)
+                drawText(measurer, file, topLeft + Offset(sq - l.size.width - sq * 0.05f, sq - l.size.height - sq * 0.03f), coord)
+            }
+            val piece = cells[idx] ?: continue
+            val white = piece.isUpperCase()
+            val base = TextStyle(fontSize = (sq * 0.82f).toSp())
+            val g = glyph(piece)
+            val size = measurer.measure(g, base).size
+            val at = topLeft + Offset((sq - size.width) / 2f, (sq - size.height) / 2f)
+            drawText(measurer, g, at, base.copy(color = if (white) PieceWhiteFill else PieceBlackFill, drawStyle = Fill))
+            drawText(measurer, g, at, base.copy(color = if (white) PieceWhiteStroke else PieceBlackStroke, drawStyle = Stroke(width = sq * 0.04f)))
+        }
+    }
+}
