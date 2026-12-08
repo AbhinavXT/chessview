@@ -61,22 +61,25 @@ fun RatingChart(points: List<RatingPoint>, modifier: Modifier = Modifier, label:
     val desc = when {
         points.isEmpty() -> "$label rating chart, no rated games"
         points.size == 1 -> "$label rating $lo, one game"
-        else -> "$label rating, ${points.first().rating} to ${points.last().rating} over ${points.size} games, low $lo, peak $hi"
+        else -> "$label rating, ${points.first().rating} to ${points.last().rating} over ${games(points.size)}, low $lo, peak $hi"
     }
     Canvas(modifier.fillMaxWidth().height(180.dp).semantics { contentDescription = desc }) {
         if (lo == null || hi == null) return@Canvas
         val axisH = 18.dp.toPx() // room for the date labels
         val h = size.height - axisH
-        val all = chartPoints(points, size.width, h)
+        // Left gutter for the min/max labels so they never sit under the line.
+        val gutter = maxOf(measurer.measure(lo.toString(), textStyle).size.width, measurer.measure(hi.toString(), textStyle).size.width) + 6.dp.toPx()
+        val plotW = size.width - gutter
+        val all = chartPoints(points, plotW, h).map { it.copy(x = it.x + gutter) }
         val pts = sampleIndices(all.size, MAX_DRAWN, peakIdx).map { all[it] }
         val dash = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 6.dp.toPx()))
         val yMax = h * PAD
         val yMin = h * (1 - PAD)
         val lines = if (hi == lo) listOf(h / 2 to hi) else listOf(yMax to hi, yMin to lo)
         for ((y, v) in lines) {
-            drawLine(grid, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = dash)
+            drawLine(grid, Offset(gutter, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = dash)
             val t = measurer.measure(v.toString(), textStyle)
-            drawText(t, topLeft = Offset(0f, if (y == yMin) y - t.size.height - 2.dp.toPx() else y + 2.dp.toPx()))
+            drawText(t, topLeft = Offset(0f, y - t.size.height / 2f))
         }
         if (pts.size > 1) {
             val line = Path().apply { moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) } }
@@ -88,7 +91,7 @@ fun RatingChart(points: List<RatingPoint>, modifier: Modifier = Modifier, label:
         val first = measurer.measure(formatDate(points.first().endTime), textStyle)
         val last = measurer.measure(formatDate(points.last().endTime), textStyle)
         val ty = size.height - first.size.height
-        drawText(first, topLeft = Offset(0f, ty))
+        drawText(first, topLeft = Offset(gutter, ty))
         if (points.size > 1) drawText(last, topLeft = Offset(size.width - last.size.width, ty))
     }
 }

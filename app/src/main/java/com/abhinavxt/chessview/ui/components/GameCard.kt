@@ -12,6 +12,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -40,10 +41,11 @@ internal fun gameDescription(g: MyGame): String = buildString {
 fun GameCard(g: MyGame, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val results = MaterialTheme.results
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val desc = remember(g) { gameDescription(g) }
     Card(
         colors = CardDefaults.cardColors(MaterialTheme.colorScheme.surfaceContainerLow),
         shape = MaterialTheme.shapes.medium,
-        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = gameDescription(g) },
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc },
     ) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick).padding(horizontal = Spacing.m, vertical = Spacing.s),

@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 fun OpeningRow(stat: OpeningStat, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val w = stat.wdl
     val side = stat.side.label()
-    val desc = "${stat.family} as $side, ${w.total} games, ${w.wins} wins, ${w.draws} draws, ${w.losses} losses"
+    val desc = "${stat.family} as $side, ${games(w.total)}, ${wdlSpoken(w)}"
     Column(
         modifier
             .fillMaxWidth()
@@ -40,7 +40,7 @@ fun OpeningRow(stat: OpeningStat, onClick: () -> Unit, modifier: Modifier = Modi
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             SideDot(stat.side)
             Text(
-                "As $side · ${w.total} games · ${(w.winRate * 100).roundToInt()}% wins",
+                "As $side · ${games(w.total)} · ${(w.winRate * 100).roundToInt()}% wins",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

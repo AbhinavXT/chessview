@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,10 +39,12 @@ fun GameFilterBar(
     count: Int,
     onFilter: (GameFilter) -> Unit,
     modifier: Modifier = Modifier,
+    resetKey: Int = 0,
 ) {
-    // Local text state: round-tripping each keystroke through the async VM flow would jump the cursor.
+    // The local text is the only owner of what is shown; it is cleared from outside only by bumping [resetKey].
     var text by rememberSaveable { mutableStateOf(filter.query) }
-    if (filter.query.isEmpty() && text.isNotBlank() && !filter.isActive) text = "" // cleared from outside
+    var seenReset by rememberSaveable { mutableIntStateOf(resetKey) }
+    if (seenReset != resetKey) { seenReset = resetKey; text = "" }
     val keyboard = LocalSoftwareKeyboardController.current
     Column(modifier.padding(horizontal = Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         OutlinedTextField(
@@ -73,7 +76,7 @@ fun GameFilterBar(
             if (filter.isActive) AssistChip(onClick = { text = ""; onFilter(GameFilter()) }, label = { Text("Clear") })
         }
         Text(
-            if (count == 1) "1 game" else "$count games",
+            games(count),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = Spacing.xs),
