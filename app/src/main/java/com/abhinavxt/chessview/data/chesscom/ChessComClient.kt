@@ -23,8 +23,8 @@ class ChessComClient(private val userAgent: String) : ChessComApi {
     private suspend fun get(url: String, etag: String?): Fetched<String> = withContext(Dispatchers.IO) {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
+            conn.connectTimeout = 8_000
+            conn.readTimeout = 15_000
             conn.setRequestProperty("User-Agent", userAgent)
             conn.setRequestProperty("Accept", "application/json")
             if (etag != null) conn.setRequestProperty("If-None-Match", etag)

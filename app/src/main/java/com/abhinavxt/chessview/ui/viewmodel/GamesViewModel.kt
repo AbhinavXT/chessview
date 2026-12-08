@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.ui.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.abhinavxt.chessview.data.GameRepository
@@ -19,7 +20,13 @@ sealed interface ImportUiState {
     data class Failed(val message: String) : ImportUiState
 }
 
-class GamesViewModel(private val repo: GameRepository, private val username: String) : ViewModel() {
+const val FAILURE_MESSAGE = "Couldn't reach chess.com. Check your connection and try again."
+
+class GamesViewModel(
+    private val repo: GameRepository,
+    private val username: String,
+    private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
+) : ViewModel() {
     val games: StateFlow<List<GameEntity>> =
         repo.games().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -33,7 +40,8 @@ class GamesViewModel(private val repo: GameRepository, private val username: Str
             _importState.value = try {
                 ImportUiState.Done(repo.importGames(username) { _importState.value = ImportUiState.Running(it) })
             } catch (e: IOException) {
-                ImportUiState.Failed(e.message ?: "Import failed")
+                onError(e)
+                ImportUiState.Failed(FAILURE_MESSAGE)
             }
         }
     }
