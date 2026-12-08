@@ -1,0 +1,22 @@
+package com.abhinavxt.chessview.data.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface GameDao {
+    @Query("SELECT * FROM games ORDER BY endTime DESC") fun observeGames(): Flow<List<GameEntity>>
+    @Query("SELECT COUNT(*) FROM games") fun observeCount(): Flow<Int>
+    @Query("SELECT * FROM archives") suspend fun archives(): List<ArchiveEntity>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertGames(games: List<GameEntity>): List<Long> // -1 = already there
+    @Upsert suspend fun upsertArchive(archive: ArchiveEntity)
+
+    /** Games and ETag in one transaction: the ETag is only saved if its games are. */
+    @Transaction suspend fun saveMonth(archive: ArchiveEntity, games: List<GameEntity>): Int =
+        insertGames(games).count { it != -1L }.also { upsertArchive(archive) }
+}

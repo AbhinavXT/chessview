@@ -1,0 +1,67 @@
+package com.abhinavxt.chessview.data.database
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class GameDaoTest {
+    private lateinit var db: AppDatabase
+    private lateinit var dao: GameDao
+
+    @Before fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).build()
+        dao = db.gameDao()
+    }
+
+    @After fun tearDown() = db.close()
+
+    private fun game(url: String, endTime: Long) = GameEntity(
+        url = url, pgn = "1. e4 e5", endTime = endTime, timeClass = "rapid", timeControl = "600", rules = "chess",
+        rated = true, initialFen = "start", finalFen = "end",
+        whiteUsername = "a", whiteRating = 1000, whiteResult = "win",
+        blackUsername = "b", blackRating = 1000, blackResult = "resigned",
+        whiteAccuracy = null, blackAccuracy = 90.5, archiveUrl = "arch", importedAt = 0,
+    )
+
+    @Test fun insertAndObserveNewestFirst() = runBlocking {
+        dao.insertGames(listOf(game("u1", 100), game("u2", 300), game("u3", 200)))
+        assertEquals(listOf("u2", "u3", "u1"), dao.observeGames().first().map { it.url })
+        assertEquals(3, dao.observeCount().first())
+    }
+
+    @Test fun duplicateUrlIsIgnoredAndReported() = runBlocking {
+        dao.insertGames(listOf(game("u1", 100)))
+        val ids = dao.insertGames(listOf(game("u1", 100), game("u2", 200)))
+        assertEquals(-1L, ids[0])
+        assertTrue(ids[1] > 0)
+        assertEquals(2, dao.observeCount().first())
+    }
+
+    @Test fun saveMonthCountsNewGamesAndStoresEtag() = runBlocking {
+        dao.insertGames(listOf(game("u2", 200)))
+        assertEquals(1, dao.saveMonth(ArchiveEntity("arch", "e", 1), listOf(game("u2", 200), game("u3", 300))))
+        assertEquals(2, dao.observeCount().first())
+        assertEquals("e", dao.archives().single { it.url == "arch" }.etag)
+    }
+
+    @Test fun archiveEtagUpsert() = runBlocking {
+        assertEquals(0, dao.archives().size)
+        dao.upsertArchive(ArchiveEntity("arch", "e1", 1))
+        dao.upsertArchive(ArchiveEntity("arch", "e2", 2))
+        dao.upsertArchive(ArchiveEntity("arch2", null, 3))
+        val m = dao.archives().associateBy { it.url }
+        assertEquals("e2", m["arch"]?.etag)
+        assertNull(m["arch2"]?.etag)
+    }
+}
