@@ -19,8 +19,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-private fun game(url: String, pgn: String? = "1. e4", acc: Accuracies? = null) = ChessComGame(
-    url = url, pgn = pgn, endTime = 1, timeClass = "rapid", timeControl = "600", fen = "f",
+private fun game(url: String, pgn: String? = "1. e4", acc: Accuracies? = null, rules: String = "chess", setup: String? = null) = ChessComGame(
+    url = url, pgn = pgn, endTime = 1, timeClass = "rapid", timeControl = "600", fen = "f", rules = rules, initialSetup = setup,
     white = ChessComPlayer("me", 1500, "win"), black = ChessComPlayer("op", 1400, "resigned"), accuracies = acc,
 )
 
@@ -38,12 +38,16 @@ private class FakeApi(
     }
 }
 
-private class FakeDao : GameDao {
+private class FakeDao(val failSave: Exception? = null) : GameDao {
     val games = linkedMapOf<String, GameEntity>()
     val archives = mutableMapOf<String, ArchiveEntity>()
     override fun observeGames(): Flow<List<GameEntity>> = flowOf(games.values.toList())
     override fun observeCount(): Flow<Int> = flowOf(games.size)
     override suspend fun archives() = archives.values.toList()
+    override suspend fun saveMonth(archive: ArchiveEntity, games: List<GameEntity>): Int {
+        failSave?.let { throw it }
+        return super.saveMonth(archive, games)
+    }
     override suspend fun insertGames(games: List<GameEntity>) = games.map {
         if (this.games.containsKey(it.url)) -1L else { this.games[it.url] = it; this.games.size.toLong() }
     }
@@ -90,7 +94,36 @@ class GameRepositoryTest {
             override suspend fun archiveUrls(username: String) = ChessComJson.parseArchives("not json")
             override suspend fun monthGames(archiveUrl: String, etag: String?) = Fetched.NotModified
         }
-        try { GameRepository(api, FakeDao()).importGames("me"); fail() } catch (e: IOException) {}
+        try { GameRepository(api, FakeDao()).importGames("me"); fail() }
+        catch (e: IOException) { assertTrue(e.cause is kotlinx.serialization.SerializationException) }
+    }
+
+    @Test fun nonIoFailureIsWrappedAsIOException() = runTest {
+        val dao = FakeDao(failSave = IllegalStateException("disk full"))
+        try { GameRepository(FakeApi(months), dao).importGames("me"); fail() }
+        catch (e: IOException) { assertTrue(e.cause is IllegalStateException) }
+    }
+
+    @Test fun notModifiedMonthIsUntouched() = runTest {
+        val dao = FakeDao(); var now = 100L
+        val repo = GameRepository(FakeApi(months), dao, clock = { now })
+        repo.importGames("me")
+        val before = dao.archives.toMap()
+        now = 200
+        repo.importGames("me")
+        assertEquals(before, dao.archives)
+        assertEquals(100L, dao.archives["m1"]!!.fetchedAt)
+    }
+
+    @Test fun progressIsReportedOncePerMonth() = runTest {
+        val seen = mutableListOf<ImportProgress>()
+        GameRepository(FakeApi(months), FakeDao()).importGames("me") { seen += it }
+        assertEquals(listOf(ImportProgress(1, 2, 2), ImportProgress(2, 2, 3)), seen)
+    }
+
+    @Test fun nonChessGameWithoutSetupIsSkipped() = runTest {
+        val api = FakeApi(mapOf("m1" to listOf(game("a", rules = "chess960"), game("b", rules = "chess960", setup = "x"), game("c"))))
+        assertEquals(2, GameRepository(api, FakeDao()).importGames("me"))
     }
 
     @Test fun gameWithoutPgnIsSkipped() = runTest {

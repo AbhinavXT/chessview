@@ -7,8 +7,8 @@ import com.abhinavxt.chessview.data.database.ArchiveEntity
 import com.abhinavxt.chessview.data.database.GameDao
 import com.abhinavxt.chessview.data.database.GameEntity
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.serialization.SerializationException
 
 data class ImportProgress(val monthsDone: Int, val monthsTotal: Int, val newGames: Int)
 
@@ -22,7 +22,7 @@ class GameRepository(
     fun games(): Flow<List<GameEntity>> = dao.observeGames()
 
     /**
-     * Returns the number of new games. Any failure surfaces as IOException (parse errors are wrapped);
+     * Returns the number of new games. Any failure surfaces as IOException (other exceptions are wrapped, cause kept; cancellation passes through);
      * months already saved stay saved. Network I/O runs on the client's IO dispatcher, Room suspends off-main.
      */
     suspend fun importGames(username: String, onProgress: (ImportProgress) -> Unit = {}): Int {
@@ -40,14 +40,20 @@ class GameRepository(
                 onProgress(ImportProgress(i + 1, urls.size, added))
             }
             return added
-        } catch (e: SerializationException) {
-            throw IOException("Could not read chess.com response: ${e.message}", e)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException("Import failed: ${e.message}", e)
         }
     }
 }
 
 internal fun ChessComGame.toEntity(archiveUrl: String, importedAt: Long): GameEntity? {
+    // shortcut: a game without pgn is skipped for good once its month's ETag is stored; clear the archive ETag if chess.com backfills pgn
     val pgn = pgn ?: return null
+    if (initialSetup == null && rules != "chess") return null // no known start position
     return GameEntity(
         url = url, pgn = pgn, endTime = endTime, timeClass = timeClass, timeControl = timeControl,
         rules = rules, rated = rated, initialFen = initialSetup ?: START_FEN, finalFen = fen,
