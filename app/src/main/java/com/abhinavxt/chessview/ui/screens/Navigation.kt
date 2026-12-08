@@ -1,0 +1,77 @@
+package com.abhinavxt.chessview.ui.screens
+
+import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
+import com.abhinavxt.chessview.R
+import com.abhinavxt.chessview.data.insights.Side
+
+enum class Tab(val label: String, @DrawableRes val icon: Int) {
+    Games("Games", R.drawable.ic_games),
+    Stats("Stats", R.drawable.ic_stats),
+    Openings("Openings", R.drawable.ic_openings),
+}
+
+sealed interface Route {
+    data class Game(val url: String) : Route
+    data class OpeningGames(val family: String, val side: Side) : Route
+}
+
+internal fun Route.encode(): String = when (this) {
+    is Route.Game -> "game|$url"
+    is Route.OpeningGames -> "opening|${side.name}|$family"
+}
+
+internal fun decodeRoute(s: String): Route? {
+    val p = s.split('|', limit = 3)
+    return when (p[0]) {
+        "game" -> if (p.size >= 2) Route.Game(p.drop(1).joinToString("|")) else null
+        "opening" -> if (p.size == 3) Side.entries.firstOrNull { it.name == p[1] }?.let { Route.OpeningGames(p[2], it) } else null
+        else -> null
+    }
+}
+
+@Stable
+class NavState(tab: Tab, stack: List<Route>) {
+    var tab by mutableStateOf(tab)
+        private set
+    val stack: SnapshotStateList<Route> = stack.toMutableStateList()
+    val current: Route? get() = stack.lastOrNull()
+
+    /** Switches tab and clears the stack; re-tapping the current tab also pops to its root. */
+    fun select(t: Tab) {
+        stack.clear()
+        tab = t
+    }
+
+    fun push(r: Route) { stack.add(r) }
+
+    /** Pops a route, else returns to Games, else false so the system can exit. */
+    fun back(): Boolean = when {
+        stack.isNotEmpty() -> { stack.removeAt(stack.lastIndex); true }
+        tab != Tab.Games -> { tab = Tab.Games; true }
+        else -> false
+    }
+
+    companion object {
+        val Saver: Saver<NavState, List<String>> = Saver(
+            save = { listOf(it.tab.name) + it.stack.map(Route::encode) },
+            restore = { l ->
+                NavState(
+                    Tab.entries.firstOrNull { it.name == l[0] } ?: Tab.Games,
+                    l.drop(1).mapNotNull(::decodeRoute),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+fun rememberNavState(): NavState = rememberSaveable(saver = NavState.Saver) { NavState(Tab.Games, emptyList()) }

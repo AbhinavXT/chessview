@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.abhinavxt.chessview.data.insights.Outcome
 
 val LightColorScheme: ColorScheme = lightColorScheme(
     primary = Color(0xFF2E6A4F), onPrimary = Color(0xFFFFFFFF),
@@ -46,7 +47,6 @@ val DarkColorScheme: ColorScheme = darkColorScheme(
     errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
 )
 
-// Outcome-based fg/container/onContainer helpers are added with the shell task (data.insights.Outcome).
 @Immutable
 data class ResultColors(
     val win: Color, val winContainer: Color, val onWinContainer: Color,
@@ -54,7 +54,11 @@ data class ResultColors(
     val draw: Color, val drawContainer: Color, val onDrawContainer: Color,
 )
 
-val LightResultColors = ResultColors(
+fun ResultColors.fg(o: Outcome) = when (o) { Outcome.Win -> win; Outcome.Draw -> draw; Outcome.Loss -> loss }
+fun ResultColors.container(o: Outcome) = when (o) { Outcome.Win -> winContainer; Outcome.Draw -> drawContainer; Outcome.Loss -> lossContainer }
+fun ResultColors.onContainer(o: Outcome) = when (o) { Outcome.Win -> onWinContainer; Outcome.Draw -> onDrawContainer; Outcome.Loss -> onLossContainer }
+
+val LightResultColors =ResultColors(
     win = Color(0xFF1E7B46), winContainer = Color(0xFFCDEFD9), onWinContainer = Color(0xFF0B3D21),
     loss = Color(0xFFC0392B), lossContainer = Color(0xFFFFDAD5), onLossContainer = Color(0xFF5C0F07),
     draw = Color(0xFF63676E), drawContainer = Color(0xFFE3E4E7), onDrawContainer = Color(0xFF2E3136),
