@@ -49,7 +49,12 @@ fun endReasonOf(white: String, black: String): EndReason =
 
 fun timeControlLabel(tc: String): String {
     if (tc.startsWith("1/")) {
-        val days = tc.substring(2).toLongOrNull()?.div(86400) ?: return tc
+        val secs = tc.substring(2).toLongOrNull() ?: return tc
+        if (secs < 86400) {
+            val h = secs / 3600
+            return if (h < 1) tc else if (h == 1L) "1 hour" else "$h hours"
+        }
+        val days = secs / 86400
         return if (days == 1L) "1 day" else "$days days"
     }
     val parts = tc.split("+")
@@ -81,7 +86,7 @@ private val FAMILY_END = setOf("Opening", "Defense", "Defence", "Game", "Gambit"
 fun openingFamily(name: String): String {
     val words = name.split(' ')
     val i = words.indexOfFirst { it in FAMILY_END }
-    return if (i < 0) name else words.take(i + 1).joinToString(" ")
+    return words.take(if (i < 0) 2 else i + 1).joinToString(" ")
 }
 
 private class Mine(
@@ -101,9 +106,10 @@ fun List<GameEntity>.toMyGames(username: String): List<MyGame> {
     // Rating change: walk oldest -> newest per time class over rated games.
     val change = HashMap<String, Int>() // url -> delta
     val last = HashMap<String, Int>()
-    for (e in sortedBy { it.endTime }) {
+    for (e in sortedWith(compareBy({ it.endTime }, { it.url }))) {
         val mine = myEntry(e, username) ?: continue
-        if (!e.rated) continue
+        // variants (chess960 etc.) have separate rating pools
+        if (!e.rated || e.rules != "chess") continue
         last[e.timeClass]?.let { change[e.url] = mine.rating - it }
         last[e.timeClass] = mine.rating
     }

@@ -98,6 +98,23 @@ class InsightsTest {
         assertEquals(ins.games.size, o.sumOf { it.wdl.total })
     }
 
+    @Test fun variantExcludedFromRatingsButCountedInWdl() {
+        val i = computeInsights(
+            listOf(entity("c", 3, wr = 1010), entity("v", 2, wr = 1900, rules = "chess960"), entity("a", 1, wr = 1000)),
+            "2im2im",
+        )
+        assertEquals(listOf(1000, 1010), i.stats.ratingSeries.getValue("blitz").map { it.rating })
+        assertEquals(1010, i.stats.currentRating["blitz"])
+        assertEquals(1010, i.stats.peakRating.getValue("blitz").rating)
+        assertEquals(3, i.stats.overall.total)
+    }
+
+    @Test fun tiedEndTimesAreDeterministic() {
+        val a = entity("a", 5, wres = "resigned", bres = "win")
+        val b = entity("b", 5)
+        assertEquals(computeInsights(listOf(a, b), "2im2im").stats.streaks, computeInsights(listOf(b, a), "2im2im").stats.streaks)
+    }
+
     @Test fun filters() {
         fun ids(f: GameFilter) = ins.games.filter(f::matches).map { it.url }
         assertFalse(GameFilter().isActive)

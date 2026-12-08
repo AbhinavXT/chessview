@@ -59,8 +59,8 @@ fun openingStats(games: List<MyGame>): List<OpeningStat> =
 
 fun computeInsights(entities: List<GameEntity>, username: String): Insights {
     val games = entities.toMyGames(username)
-    val oldest = games.sortedBy { it.endTime }
-    val rated = oldest.filter { it.entity.rated }
+    val oldest = games.sortedWith(compareBy({ it.endTime }, { it.url }))
+    val rated = oldest.filter { it.entity.rated && it.entity.rules == "chess" }
 
     val series = rated.groupBy { it.timeClass }
         .mapValues { (_, gs) -> gs.map { RatingPoint(it.endTime, it.myRating) } }

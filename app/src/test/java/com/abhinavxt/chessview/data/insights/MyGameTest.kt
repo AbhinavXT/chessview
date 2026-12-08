@@ -9,9 +9,9 @@ import org.junit.Test
 internal fun entity(
     url: String, end: Long, white: String = "2im2im", black: String = "opp", wr: Int = 1000, br: Int = 1000,
     wres: String = "win", bres: String = "resigned", tc: String = "blitz", ctl: String = "180", rated: Boolean = true,
-    pgn: String = "", wacc: Double? = null, bacc: Double? = null,
+    pgn: String = "", rules: String = "chess", wacc: Double? = null, bacc: Double? = null,
 ) = GameEntity(
-    url = url, pgn = pgn, endTime = end, timeClass = tc, timeControl = ctl, rules = "chess", rated = rated,
+    url = url, pgn = pgn, endTime = end, timeClass = tc, timeControl = ctl, rules = rules, rated = rated,
     initialFen = "", finalFen = "", whiteUsername = white, whiteRating = wr, whiteResult = wres,
     blackUsername = black, blackRating = br, blackResult = bres, whiteAccuracy = wacc, blackAccuracy = bacc,
     archiveUrl = "", importedAt = 0,
@@ -23,8 +23,8 @@ class MyGameTest {
     ).map {
         entity(
             it.url, it.endTime, it.white.username, it.black.username, it.white.rating, it.black.rating,
-            it.white.result, it.black.result, it.timeClass, it.timeControl, it.rated, it.pgn.orEmpty(),
-            it.accuracies?.white, it.accuracies?.black,
+            it.white.result, it.black.result, it.timeClass, it.timeControl, it.rated, it.pgn.orEmpty(), rules = it.rules,
+            wacc = it.accuracies?.white, bacc = it.accuracies?.black,
         )
     }
 
@@ -123,5 +123,41 @@ class MyGameTest {
         assertNull(m.getValue("b5").ratingChange)
         assertEquals(30, m.getValue("b6").ratingChange) // skips the unrated gap
         assertEquals(newestFirst.map { it.url }, newestFirst.toMyGames("2im2im").map { it.url })
+    }
+
+    @Test fun variantsDoNotAffectRatingChange() {
+        val g = listOf(
+            entity("b3", 30, wr = 1030),
+            entity("v", 20, wr = 1500, rules = "chess960"),
+            entity("b1", 10, wr = 1000),
+        ).toMyGames("2im2im").associateBy { it.url }
+        assertNull(g.getValue("v").ratingChange)
+        assertEquals(30, g.getValue("b3").ratingChange)
+    }
+
+    @Test fun dailyUnderOneDayShowsHours() {
+        assertEquals("12 hours", timeControlLabel("1/43200"))
+        assertEquals("1 hour", timeControlLabel("1/3600"))
+        assertEquals("1/60", timeControlLabel("1/60"))
+    }
+
+    @Test fun endTimeTiesOrderByUrl() {
+        val g = listOf(entity("b", 10, wr = 1020), entity("a", 10, wr = 1000)).toMyGames("2im2im").associateBy { it.url }
+        assertNull(g.getValue("a").ratingChange)
+        assertEquals(20, g.getValue("b").ratingChange)
+    }
+
+    @Test fun ruyLopezFamilyAndNoFamilyWord() {
+        assertEquals("Ruy Lopez", openingFamily("Ruy Lopez Berlin"))
+        assertEquals("Ruy Lopez Berlin Defense", openingFamily("Ruy Lopez Berlin Defense Open"))
+    }
+
+    @Test fun loseCodeAndVariantResultAreLosses() {
+        val g = listOf(
+            entity("a", 1, wres = "kingofthehill", bres = "win"),
+            entity("b", 2, wres = "lose", bres = "win"),
+        ).toMyGames("2im2im")
+        assertEquals(listOf(Outcome.Loss, Outcome.Loss), g.map { it.outcome })
+        assertEquals(listOf(EndReason.Other, EndReason.Other), g.map { it.endReason })
     }
 }
