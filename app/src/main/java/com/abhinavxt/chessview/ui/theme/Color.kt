@@ -57,7 +57,7 @@ data class ResultColors(
 val LightResultColors = ResultColors(
     win = Color(0xFF1E7B46), winContainer = Color(0xFFCDEFD9), onWinContainer = Color(0xFF0B3D21),
     loss = Color(0xFFC0392B), lossContainer = Color(0xFFFFDAD5), onLossContainer = Color(0xFF5C0F07),
-    draw = Color(0xFF6B6F76), drawContainer = Color(0xFFE3E4E7), onDrawContainer = Color(0xFF2E3136),
+    draw = Color(0xFF63676E), drawContainer = Color(0xFFE3E4E7), onDrawContainer = Color(0xFF2E3136),
 )
 
 val DarkResultColors = ResultColors(
