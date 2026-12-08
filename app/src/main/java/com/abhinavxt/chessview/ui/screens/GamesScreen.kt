@@ -46,13 +46,12 @@ fun GamesScreen(viewModel: GamesViewModel, username: String) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
+    // games arrive month by month and the list keeps its scroll anchor, so follow the newest game when it changes
+    LaunchedEffect(games.firstOrNull()?.url) { listState.scrollToItem(0) }
+
     LaunchedEffect(state) {
         val msg = when (val s = state) {
-            is ImportUiState.Done -> {
-                // months import oldest first, so new games land above the anchor; jump back to the newest
-                if (s.newGames > 0) listState.scrollToItem(0)
-                "${s.newGames} new games"
-            }
+            is ImportUiState.Done -> "${s.newGames} new games"
             is ImportUiState.Failed -> s.message
             else -> return@LaunchedEffect
         }
