@@ -13,8 +13,10 @@ class AppContainer(context: Context) {
     private val database = AppDatabase.create(context)
     val gameRepository = GameRepository(ChessComClient("ChessView/1 (personal Android app)"), database.gameDao())
 
-    private val autoImport = AtomicBoolean(true)
+    private val autoImportDone = AtomicBoolean(false)
 
-    /** True once per process, so rotation and relaunch within the process do not re-import. */
-    fun claimAutoImport() = autoImport.getAndSet(false)
+    /** True until an auto-import has completed in this process; a cancelled import does not count. */
+    fun claimAutoImport() = !autoImportDone.get()
+
+    fun autoImportCompleted() = autoImportDone.set(true)
 }
