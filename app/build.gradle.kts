@@ -26,7 +26,8 @@ abstract class FetchStockfish @Inject constructor(private val exec: ExecOperatio
         fun ok() = tgz.exists() && sha256Of(tgz) == sha256.get()
         if (!ok()) {
             val url = "https://github.com/official-stockfish/Stockfish/releases/download/${tag.get()}/stockfish-android-arm64-universal.tar.gz"
-            URI(url).toURL().openStream().use { i -> tgz.outputStream().use { i.copyTo(it) } }
+            val conn = URI(url).toURL().openConnection().apply { connectTimeout = 30_000; readTimeout = 60_000 }
+            conn.getInputStream().use { i -> tgz.outputStream().use { i.copyTo(it) } }
             if (!ok()) {
                 val got = sha256Of(tgz)
                 tgz.delete()
@@ -88,9 +89,9 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release")
-            optimization {
-                enable = false
-            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {
