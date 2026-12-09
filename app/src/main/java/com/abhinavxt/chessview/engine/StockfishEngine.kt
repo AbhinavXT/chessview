@@ -43,9 +43,16 @@ class StockfishEngine(
     private var process: UciProcess? = null
     private var lines: Channel<String>? = null
     private var reader: Job? = null
+    private var multiPv = 1 // last MultiPV value sent to the current process
 
     suspend fun analyse(fen: String, limits: SearchLimits = SearchLimits.REVIEW): EngineEval =
-        mutex.withLock { withContext(dispatcher) { guarded(stopOnCancel = true) { search(it, fen, limits) } } }
+        mutex.withLock { withContext(dispatcher) { guarded(stopOnCancel = true) { search(it, fen, limits, 1).first() } } }
+
+    /** Top [n] moves, best first, White POV. Same serialisation, timeout and crash rules as [analyse]. */
+    suspend fun analyseLines(fen: String, n: Int, limits: SearchLimits = SearchLimits.REVIEW): List<EngineEval> {
+        require(n >= 1) { "n must be at least 1" }
+        return mutex.withLock { withContext(dispatcher) { guarded(stopOnCancel = true) { search(it, fen, limits, n) } } }
+    }
 
     suspend fun newGame() {
         mutex.withLock {
@@ -111,14 +118,18 @@ class StockfishEngine(
         return p
     }
 
-    private suspend fun search(p: UciProcess, fen: String, limits: SearchLimits): EngineEval {
+    private suspend fun search(p: UciProcess, fen: String, limits: SearchLimits, n: Int): List<EngineEval> {
+        if (n != multiPv) {
+            p.send("setoption name MultiPV value $n")
+            multiPv = n
+        }
         p.send("position fen $fen")
         p.send("go depth ${limits.depth} movetime ${limits.maxMillis}")
-        var last: UciInfo? = null
+        val last = HashMap<Int, UciInfo>() // latest info per multipv index
         var best: UciBestMove? = null
         val finished = withTimeoutOrNull(limits.maxMillis + SEARCH_GRACE_MS) {
             waitFor { line ->
-                UciParser.parseInfo(line)?.takeIf { it.multipv == null || it.multipv == 1 }?.let { last = it }
+                UciParser.parseInfo(line)?.let { last[it.multipv ?: 1] = it }
                 best = UciParser.parseBestMove(line)
                 best != null
             }
@@ -128,7 +139,15 @@ class StockfishEngine(
             stopAndDrain()
             throw EngineCrashedException("timeout")
         }
-        return toWhitePov(fen, last, best?.move)
+        // Line 1 is always returned (as analyse() always did); further lines only if the engine reported them.
+        return (1..n).mapNotNull { i ->
+            val info = last[i]
+            when {
+                i == 1 -> toWhitePov(fen, info, best?.move)
+                info != null -> toWhitePov(fen, info, info.pv.firstOrNull())
+                else -> null
+            }
+        }
     }
 
     /** The only place scores change point of view: UCI reports for the side to move. */
@@ -170,6 +189,7 @@ class StockfishEngine(
         process = null
         lines = null
         reader = null
+        multiPv = 1
     }
 
     private companion object {

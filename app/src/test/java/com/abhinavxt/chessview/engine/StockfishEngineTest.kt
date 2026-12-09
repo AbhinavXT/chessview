@@ -251,4 +251,65 @@ class StockfishEngineTest {
         val p = FakeProcess(script({ it.reply("bestmove e2e4") }))
         assertNull(engine(p).first.analyse(START).cpWhite)
     }
+
+    private val threeLines = { it: FakeProcess ->
+        it.reply(
+            "info depth 10 multipv 1 score cp 30 pv e2e4 e7e5",
+            "info depth 10 multipv 2 score cp 20 pv d2d4 d7d5",
+            "info depth 10 multipv 3 score mate 4 pv g1f3",
+            "bestmove e2e4",
+        )
+    }
+
+    @Test
+    fun analyseLinesReturnsLinesBestFirstWhitePov() = runTest {
+        val p = FakeProcess(script(threeLines))
+        val r = engine(p).first.analyseLines(START, 3)
+        assertEquals(listOf("e2e4", "d2d4", "g1f3"), r.map { it.bestMove })
+        assertEquals(listOf(30, 20, null), r.map { it.cpWhite })
+        assertEquals(4, r[2].mateWhite)
+        assertEquals(listOf("d2d4", "d7d5"), r[1].pv)
+        assertEquals(1, p.commands.count { it == "setoption name MultiPV value 3" })
+        assertTrue(p.commands.indexOf("setoption name MultiPV value 3") < p.commands.indexOf("position fen $START"))
+    }
+
+    @Test
+    fun analyseLinesNegatesForBlackToMove() = runTest {
+        val p = FakeProcess(script(threeLines))
+        val r = engine(p).first.analyseLines(BLACK_TO_MOVE, 3)
+        assertEquals(listOf(-30, -20, null), r.map { it.cpWhite })
+        assertEquals(-4, r[2].mateWhite)
+    }
+
+    @Test
+    fun multiPvSentOnlyOnChangeAndRestoredForAnalyse() = runTest {
+        val p = FakeProcess(script(threeLines))
+        val e = engine(p).first
+        e.analyseLines(START, 3)
+        e.analyseLines(START, 3)
+        e.analyse(START)
+        e.analyse(START)
+        val opts = p.commands.filter { it.startsWith("setoption name MultiPV") }
+        assertEquals(listOf("setoption name MultiPV value 3", "setoption name MultiPV value 1"), opts)
+    }
+
+    @Test
+    fun analyseLinesFewerLegalMovesReturnsWhatEngineReported() = runTest {
+        val p = FakeProcess(script({ it.reply("info depth 5 multipv 1 score cp 5 pv a1a2", "bestmove a1a2") }))
+        assertEquals(1, engine(p).first.analyseLines(START, 3).size)
+    }
+
+    @Test
+    fun analyseLinesCrashMidSearchThrowsAndRestartResetsMultiPv() = runTest {
+        val dying = FakeProcess(script({ it.out.close() }))
+        val fresh = FakeProcess(script(threeLines))
+        val e = engine(dying, fresh).first
+        try {
+            e.analyseLines(START, 3)
+            fail("expected crash")
+        } catch (_: EngineCrashedException) {
+        }
+        assertEquals(3, e.analyseLines(START, 3).size)
+        assertTrue("setoption name MultiPV value 3" in fresh.commands)
+    }
 }
