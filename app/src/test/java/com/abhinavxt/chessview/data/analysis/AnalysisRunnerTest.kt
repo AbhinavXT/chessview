@@ -5,6 +5,7 @@ import com.abhinavxt.chessview.data.database.AnalysisDao
 import com.abhinavxt.chessview.data.database.GameAnalysisEntity
 import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
+import com.abhinavxt.chessview.engine.EngineCrashedException
 import com.abhinavxt.chessview.engine.EngineEval
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -76,6 +77,56 @@ class AnalysisRunnerTest {
         assertTrue(AnalysisRunner(dao, {}, { second += it; script.getValue(it) }).analyse(game()).isSuccess)
         assertEquals(fens.drop(2), second)
         assertNotNull(dao.game!!.completedAt)
+    }
+
+    @Test fun retrySucceedsAfterOneCrashButTwoFail() = runTest {
+        var crashes = 1
+        val ok = AnalysisRunner(FakeDao(), {}, { if (crashes-- > 0) throw EngineCrashedException("x") else script.getValue(it) })
+        assertTrue(ok.analyse(game()).isSuccess)
+        val bad = AnalysisRunner(FakeDao(), {}, { throw EngineCrashedException("x") }).analyse(game())
+        assertTrue(bad.exceptionOrNull() is EngineCrashedException)
+    }
+
+    @Test fun cancellationPropagates() = runTest {
+        try { AnalysisRunner(FakeDao(), {}, { throw CancellationException() }).analyse(game()); fail() } catch (_: CancellationException) {}
+    }
+
+    @Test fun rerunOfCompletedGameMakesNoEngineCalls() = runTest {
+        val dao = FakeDao()
+        AnalysisRunner(dao, {}, { script.getValue(it) }).analyse(game())
+        val before = dao.plies.values.map { it.classification }
+        var calls = 0
+        assertTrue(AnalysisRunner(dao, { calls++ }, { calls++; script.getValue(it) }).analyse(game()).isSuccess)
+        assertEquals(0, calls)
+        assertEquals(before, dao.plies.values.map { it.classification })
+    }
+
+    @Test fun firstPlyIsBestWhenItMatchesEngine() = runTest {
+        val dao = FakeDao()
+        val s = script + (fens[0] to script.getValue(fens[0]).copy(bestMove = "f2f3"))
+        AnalysisRunner(dao, {}, { s.getValue(it) }).analyse(game())
+        assertEquals("BEST", dao.plies[0]!!.classification)
+    }
+
+    @Test fun nullScoreIsNeverSavedAndRowsWithoutScoreAreRedone() = runTest {
+        val dao = FakeDao()
+        val noScore = EngineEval(null, null, null, emptyList(), 0)
+        assertTrue(AnalysisRunner(dao, {}, { noScore }).analyse(game()).isFailure)
+        assertTrue(dao.plies.isEmpty())
+        dao.upsertPly(PlyAnalysisEntity(1, 0, fens[0], "f2f3", "f3", null, null, null, "", 0, null))
+        assertTrue(AnalysisRunner(dao, {}, { script.getValue(it) }).analyse(game()).isSuccess)
+        assertNotNull(dao.plies[0]!!.cp)
+    }
+
+    @Test fun savedRowForOtherPositionIsReanalysed() = runTest {
+        val dao = FakeDao()
+        dao.upsertPly(PlyAnalysisEntity(1, 1, "wrong fen w - - 0 1", "e7e5", "e5", 999, null, null, "", 1, null))
+        assertTrue(AnalysisRunner(dao, {}, { script.getValue(it) }).analyse(game()).isSuccess)
+        assertEquals(fens[1], dao.plies[1]!!.fen)
+    }
+
+    @Test fun emptyGameFails() = runTest {
+        assertTrue(AnalysisRunner(FakeDao(), {}, { error("unused") }).analyse(game(pgn = "*")).isFailure)
     }
 
     @Test fun unreplayableGameFailsCleanly() = runTest {
