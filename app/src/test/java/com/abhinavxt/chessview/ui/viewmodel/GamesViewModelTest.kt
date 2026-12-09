@@ -51,7 +51,7 @@ class GamesViewModelTest {
         override suspend fun upsertArchive(archive: ArchiveEntity) {}
     }
 
-    private fun vm(api: Api, dao: Dao = Dao()) = GamesViewModel(GameRepository(api, dao), "me", dispatcher) {}
+    private fun vm(api: Api, dao: Dao = Dao()) = GamesViewModel(GameRepository(api, dao), "me", compute = dispatcher) {}
 
     private fun cgame(url: String) = ChessComGame(
         url = url, pgn = "1. e4", endTime = 1, timeClass = "rapid", timeControl = "600", fen = "f",

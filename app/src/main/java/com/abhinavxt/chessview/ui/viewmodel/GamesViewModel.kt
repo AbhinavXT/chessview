@@ -4,16 +4,23 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.abhinavxt.chessview.data.GameRepository
+import com.abhinavxt.chessview.chess.Ply
+import com.abhinavxt.chessview.chess.replayOrNull
 import com.abhinavxt.chessview.data.ImportProgress
+import com.abhinavxt.chessview.data.database.AnalysisDao
+import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.insights.GameFilter
 import com.abhinavxt.chessview.data.insights.Insights
 import com.abhinavxt.chessview.data.insights.MyGame
 import com.abhinavxt.chessview.data.insights.computeInsights
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +30,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface ImportUiState {
     data object Idle : ImportUiState
@@ -32,12 +41,59 @@ sealed interface ImportUiState {
     data class Failed(val message: String) : ImportUiState
 }
 
+/** Everything the review screen needs for one game; [plies] is empty when the game cannot be replayed. */
+data class Review(
+    val plies: List<Ply>,
+    val analysis: List<PlyAnalysisEntity>,
+    val running: Boolean,
+    val error: String?,
+    val standardRules: Boolean,
+)
+
+/**
+ * App-scoped owner of background analysis: the running set and errors live here, so a recreated Activity sees a job
+ * that is already running and cannot start a duplicate.
+ */
+class AnalysisHost(
+    val dao: AnalysisDao,
+    private val analyse: suspend (GameEntity) -> Result<Unit>,
+    private val scope: CoroutineScope,
+) {
+    val running = MutableStateFlow<Set<Long>>(emptySet())
+    val errors = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    /** Starts analysis unless this game is already running. Every failure becomes the error state; none crashes the process. */
+    fun start(g: GameEntity) {
+        synchronized(this) {
+            if (g.id in running.value) return
+            running.value += g.id
+        }
+        errors.value -= g.id
+        scope.launch {
+            try {
+                analyse(g).onFailure { fail(g.id, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fail(g.id, e)
+            } finally {
+                running.value -= g.id
+            }
+        }
+    }
+
+    private fun fail(id: Long, e: Throwable) {
+        errors.value += id to (e.message ?: "Analysis failed")
+    }
+}
+
 const val FAILURE_MESSAGE = "Couldn't reach chess.com. Check your connection and try again."
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GamesViewModel(
     private val repo: GameRepository,
     private val username: String,
+    private val analysisHost: AnalysisHost? = null,
     compute: CoroutineDispatcher = Dispatchers.Default,
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
@@ -65,6 +121,27 @@ class GamesViewModel(
     val importState: StateFlow<ImportUiState> = _importState
 
     fun game(url: String): MyGame? = insights.value?.byUrl?.get(url)
+
+    private val pliesCache = HashMap<String, List<Ply>>()
+
+    fun review(url: String): Flow<Review?> {
+        val host = analysisHost
+        val g = game(url)?.entity
+        if (host == null || g == null) return flowOf(null)
+        return combine(host.dao.observePlies(g.id), host.running, host.errors) { rows, run, errs ->
+            Review(replayed(g.pgn), rows, g.id in run, errs[g.id], g.rules == "chess")
+        }
+    }
+
+    private suspend fun replayed(pgn: String): List<Ply> = withContext(Dispatchers.Default) {
+        synchronized(pliesCache) { pliesCache[pgn] } ?: (replayOrNull(pgn) ?: emptyList()).also { synchronized(pliesCache) { pliesCache[pgn] = it } }
+    }
+
+    /** Runs in the app scope so it carries on when the screen is left; progress shows up as rows in Room. */
+    fun analyse(url: String) {
+        val g = game(url)?.entity ?: return
+        analysisHost?.start(g)
+    }
 
     private var quietImport = false
 
