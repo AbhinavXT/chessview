@@ -12,7 +12,7 @@ object Thresholds {
 }
 
 /** White's win% (0..100) from a White-POV eval. Lichess formula, cp clamped to +-1000. Mate wins outright. */
-fun winPercent(cp: Int?, mate: Int?, whiteToMove: Boolean = true): Double = when {
+fun winPercent(cp: Int?, mate: Int?, whiteToMove: Boolean): Double = when {
     // mate == 0 means the side to move is mated
     mate == 0 -> if (whiteToMove) 0.0 else 100.0
     mate != null -> if (mate > 0) 100.0 else 0.0
