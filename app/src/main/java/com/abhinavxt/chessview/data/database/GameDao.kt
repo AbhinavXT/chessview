@@ -13,6 +13,7 @@ interface GameDao {
     @Query("SELECT * FROM games ORDER BY endTime DESC") fun observeGames(): Flow<List<GameEntity>>
     @Query("SELECT COUNT(*) FROM games") fun observeCount(): Flow<Int>
     @Query("SELECT * FROM archives") suspend fun archives(): List<ArchiveEntity>
+    // Must stay IGNORE (or @Upsert): REPLACE deletes the game row and CASCADE would wipe its analysis.
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertGames(games: List<GameEntity>): List<Long> // -1 = already there
     @Upsert suspend fun upsertArchive(archive: ArchiveEntity)
 
