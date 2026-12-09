@@ -14,6 +14,7 @@ private val KNIGHT = listOf(-2 to -1, -2 to 1, -1 to -2, -1 to 2, 1 to -2, 1 to 
 private val KING = listOf(-1 to -1, -1 to 0, -1 to 1, 0 to -1, 0 to 1, 1 to -1, 1 to 0, 1 to 1)
 private val DIAG = listOf(-1 to -1, -1 to 1, 1 to -1, 1 to 1)
 private val ORTHO = listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+private val SLIDERS = listOf(DIAG, ORTHO)
 
 /** Immutable chess position (standard chess only; no Chess960). */
 class Position private constructor(
@@ -43,6 +44,8 @@ class Position private constructor(
                 }
                 require(c == 8) { "Bad FEN placement: $fen" }
             }
+            require(b.indices.none { (it < 8 || it >= 56) && b[it].uppercaseChar() == 'P' }) { "Bad FEN: pawn on back rank: $fen" }
+            require(b.count { it == 'K' } == 1 && b.count { it == 'k' } == 1) { "Bad FEN: need one king per side: $fen" }
             require(f[1] == "w" || f[1] == "b") { "Bad FEN side: $fen" }
             val ep = f.getOrNull(3)?.takeIf { it != "-" }
                 ?.let { require(Regex("[a-h][36]").matches(it)) { "Bad FEN ep: $fen" }; sqIndex(it) } ?: -1
@@ -70,17 +73,21 @@ class Position private constructor(
 
     private fun isWhite(p: Char) = p.isUpperCase()
 
+    /** Piece of the given colour at (r, c), or ' ' if off-board, empty or the other colour. */
+    private fun colourAt(r: Int, c: Int, white: Boolean): Char {
+        if (r !in 0..7 || c !in 0..7) return ' '
+        val p = b[r * 8 + c]
+        return if (p != ' ' && isWhite(p) == white) p.uppercaseChar() else ' '
+    }
+
     private fun attacked(sq: Int, byWhite: Boolean): Boolean {
         val r = sq / 8; val c = sq % 8
-        fun at(dr: Int, dc: Int): Char? {
-            val rr = r + dr; val cc = c + dc
-            return if (rr in 0..7 && cc in 0..7) b[rr * 8 + cc].takeIf { it != ' ' && isWhite(it) == byWhite } else null
-        }
         val pawnDr = if (byWhite) 1 else -1 // an attacking white pawn sits one row below (higher row index)
-        if (at(pawnDr, -1)?.uppercaseChar() == 'P' || at(pawnDr, 1)?.uppercaseChar() == 'P') return true
-        if (KNIGHT.any { (dr, dc) -> at(dr, dc)?.uppercaseChar() == 'N' }) return true
-        if (KING.any { (dr, dc) -> at(dr, dc)?.uppercaseChar() == 'K' }) return true
-        for ((dirs, kinds) in listOf(DIAG to "BQ", ORTHO to "RQ")) for ((dr, dc) in dirs) {
+        if (colourAt(r + pawnDr, c - 1, byWhite) == 'P' || colourAt(r + pawnDr, c + 1, byWhite) == 'P') return true
+        for ((dr, dc) in KNIGHT) if (colourAt(r + dr, c + dc, byWhite) == 'N') return true
+        for ((dr, dc) in KING) if (colourAt(r + dr, c + dc, byWhite) == 'K') return true
+        for (dirs in SLIDERS) for ((dr, dc) in dirs) {
+            val kinds = if (dirs === DIAG) "BQ" else "RQ"
             var rr = r + dr; var cc = c + dc
             while (rr in 0..7 && cc in 0..7) {
                 val p = b[rr * 8 + cc]
@@ -218,20 +225,26 @@ class Position private constructor(
         return sb.toString()
     }
 
-    fun uciToSan(uci: String): String {
-        val legal = legalMoveObjs()
-        val m = legal.firstOrNull { it.uci == uci } ?: throw IllegalArgumentException("Illegal move $uci in $fen")
+    internal fun sanOf(m: Move, legal: List<Move>): String {
         val n = apply(m)
         val suffix = if (!n.isCheck()) "" else if (n.legalMoveObjs().isEmpty()) "#" else "+"
         return baseSan(m, legal) + suffix
     }
 
-    /** Tolerant of check/mate suffixes, annotations (!?) and "0-0". Throws if illegal or ambiguous. */
-    fun sanToUci(san: String): String {
-        val want = san.trim().replace('0', 'O').trimEnd('+', '#', '!', '?')
+    fun uciToSan(uci: String): String {
         val legal = legalMoveObjs()
-        val hits = legal.filter { baseSan(it, legal) == want }
-        require(hits.size == 1) { "${if (hits.isEmpty()) "Illegal" else "Ambiguous"} SAN '$san' in $fen" }
-        return hits[0].uci
+        val m = legal.firstOrNull { it.uci == uci } ?: throw IllegalArgumentException("Illegal move $uci in $fen")
+        return sanOf(m, legal)
     }
+
+    /** Tolerant of check/mate suffixes, annotations (!?) and "0-0". Throws if illegal or ambiguous. */
+    internal fun parseSan(san: String, legal: List<Move>): Move {
+        val want = san.trim().replace('0', 'O').trimEnd('+', '#', '!', '?')
+        // Only moves landing on a square named in the SAN (or castling) can match; skip SAN building for the rest.
+        val hits = legal.filter { (want.startsWith("O") || want.contains(sqName(it.to))) && baseSan(it, legal) == want }
+        require(hits.size == 1) { "${if (hits.isEmpty()) "Illegal" else "Ambiguous"} SAN '$san' in $fen" }
+        return hits[0]
+    }
+
+    fun sanToUci(san: String): String = parseSan(san, legalMoveObjs()).uci
 }

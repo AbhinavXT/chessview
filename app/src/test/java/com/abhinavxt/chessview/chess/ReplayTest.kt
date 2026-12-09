@@ -36,4 +36,22 @@ class ReplayTest {
         val pgn = "[FEN \"4k3/8/8/8/8/8/4P3/4K3 w - - 0 1\"]\n[SetUp \"1\"]\n\n1. e4 Kd7 *"
         assertEquals(listOf("e2e4", "e8d7"), replayPgn(pgn).map { it.uci })
     }
+
+    @Test fun replayOrNullReturnsNullOnBadGame() {
+        assertEquals(null, replayOrNull("[Event \"x\"]\n\n1. e4 e5 2. Ke3 *"))
+        assertTrue(replayOrNull(res("game0.pgn")) != null)
+    }
+
+    @Test fun badFenKingsAndPawnsThrowIllegalArgument() {
+        for (f in listOf("8/8/8/8/8/8/8/8 w - - 0 1", "4k3/8/8/8/8/8/8/4K2K w - - 0 1", "P3k3/8/8/8/8/8/8/4K3 w - - 0 1", "4k3/8/8/8/8/8/8/4K2p w - - 0 1")) {
+            try { Position.fromFen(f); fail("accepted $f") } catch (_: IllegalArgumentException) {}
+        }
+    }
+
+    @Test fun timing() {
+        val games = listOf(0, 3, 12, 49, 55).map { res("game$it.pgn") }
+        val t = System.nanoTime()
+        repeat(200) { games.forEach { replayPgn(it) } }
+        println("replay of ${games.size} games x200: ${(System.nanoTime() - t) / 1_000_000} ms")
+    }
 }

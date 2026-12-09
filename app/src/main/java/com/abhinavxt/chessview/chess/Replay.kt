@@ -11,16 +11,20 @@ fun replay(initialFen: String, sans: List<String>): List<Ply> {
     var pos = Position.fromFen(initialFen)
     return sans.mapIndexed { i, san ->
         try {
-            val uci = pos.sanToUci(san)
-            val next = pos.play(uci)
-            Ply(i, pos.fen, uci, pos.uciToSan(uci), next.fen).also { pos = next }
+            val legal = pos.legalMoveObjs()
+            val m = pos.parseSan(san, legal)
+            val next = pos.apply(m)
+            Ply(i, pos.fen, m.uci, pos.sanOf(m, legal), next.fen).also { pos = next }
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException("Replay failed at ply $i ($san): ${e.message}", e)
         }
     }
 }
 
-/** Replays a game's PGN; honours a FEN header when present. */
+/** Like [replayPgn] but returns null for a game that cannot be replayed, so bulk runs carry on. */
+fun replayOrNull(pgn: String): List<Ply>? = try { replayPgn(pgn) } catch (_: IllegalArgumentException) { null }
+
+/** Replays a game's PGN; honours a FEN header when present. Throws IllegalArgumentException on bad FEN or an illegal/ambiguous move. */
 fun replayPgn(pgn: String): List<Ply> {
     val parsed = PgnParser.parse(pgn)
     return replay(parsed.headers["FEN"] ?: START_FEN, parsed.sanMoves)
