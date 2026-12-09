@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
@@ -59,8 +60,9 @@ private fun glyph(c: Char): String = when (c.lowercaseChar()) {
     else -> "♟︎" // VS15 keeps the pawn from rendering as emoji
 }
 
+/** [highlight] = from/to square indices (0 = a8, row-major) of the last move. */
 @Composable
-fun ChessBoard(fen: String, flipped: Boolean, modifier: Modifier = Modifier) {
+fun ChessBoard(fen: String, flipped: Boolean, modifier: Modifier = Modifier, highlight: Pair<Int, Int>? = null) {
     val cells = remember(fen) { parsePlacement(fen) }
     val desc = remember(cells) { describePosition(cells) }
     val measurer = rememberTextMeasurer()
@@ -75,6 +77,9 @@ fun ChessBoard(fen: String, flipped: Boolean, modifier: Modifier = Modifier) {
             val light = (row + col) % 2 == 0
             val topLeft = Offset(col * sq, row * sq)
             drawRect(if (light) BoardLight else BoardDark, topLeft, Size(sq, sq))
+            if (highlight != null && (idx == highlight.first || idx == highlight.second)) {
+                drawRect(Color(0x66FFEB3B), topLeft, Size(sq, sq))
+            }
             val coord = coordStyle.copy(color = if (light) BoardCoordOnLight else BoardCoordOnDark)
             if (col == 0) drawText(measurer, ('1' + (7 - idx / 8)).toString(), topLeft + Offset(sq * 0.05f, sq * 0.03f), coord)
             if (row == 7) {
