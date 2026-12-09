@@ -1,6 +1,7 @@
 package com.abhinavxt.chessview.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
@@ -12,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -62,24 +64,36 @@ private fun glyph(c: Char): String = when (c.lowercaseChar()) {
 
 /** [highlight] = from/to square indices (0 = a8, row-major) of the last move. */
 @Composable
-fun ChessBoard(fen: String, flipped: Boolean, modifier: Modifier = Modifier, highlight: Pair<Int, Int>? = null) {
+fun ChessBoard(
+    fen: String,
+    flipped: Boolean,
+    modifier: Modifier = Modifier,
+    highlight: Pair<Int, Int>? = null,
+    selected: Int? = null,
+    targets: Set<Int> = emptySet(),
+    onSquareTap: ((Int) -> Unit)? = null,
+) {
     val cells = remember(fen) { parsePlacement(fen) }
     val desc = remember(cells) { describePosition(cells) }
     val measurer = rememberTextMeasurer()
+    val tapModifier = if (onSquareTap == null) Modifier else Modifier.pointerInput(flipped, onSquareTap) {
+        detectTapGestures { o -> squareAtOffset(o.x, o.y, size.width.toFloat(), flipped)?.let(onSquareTap) }
+    }
     Canvas(
-        modifier.fillMaxWidth().widthIn(max = 480.dp).aspectRatio(1f).semantics { contentDescription = desc },
+        modifier.fillMaxWidth().widthIn(max = 480.dp).aspectRatio(1f).then(tapModifier).semantics { contentDescription = desc },
     ) {
         val sq = size.width / 8f
         val coordStyle = TextStyle(fontSize = (sq * 0.2f).toSp(), fontWeight = FontWeight.Bold)
         for (row in 0..7) for (col in 0..7) {
             // Screen (row from top, col from left) -> index into the a8-first array.
-            val idx = if (flipped) (7 - row) * 8 + (7 - col) else row * 8 + col
+            val idx = squareAt(row, col, flipped)
             val light = (row + col) % 2 == 0
             val topLeft = Offset(col * sq, row * sq)
             drawRect(if (light) BoardLight else BoardDark, topLeft, Size(sq, sq))
             if (highlight != null && (idx == highlight.first || idx == highlight.second)) {
                 drawRect(Color(0x66FFEB3B), topLeft, Size(sq, sq))
             }
+            if (idx == selected) drawRect(Color(0x6600B0FF), topLeft, Size(sq, sq))
             val coord = coordStyle.copy(color = if (light) BoardCoordOnLight else BoardCoordOnDark)
             if (col == 0) drawText(measurer, ('1' + (7 - idx / 8)).toString(), topLeft + Offset(sq * 0.05f, sq * 0.03f), coord)
             if (row == 7) {
@@ -87,7 +101,13 @@ fun ChessBoard(fen: String, flipped: Boolean, modifier: Modifier = Modifier, hig
                 val l = measurer.measure(file, coord)
                 drawText(measurer, file, topLeft + Offset(sq - l.size.width - sq * 0.05f, sq - l.size.height - sq * 0.03f), coord)
             }
-            val piece = cells[idx] ?: continue
+            val piece = cells[idx]
+            if (idx in targets) {
+                val c = topLeft + Offset(sq / 2f, sq / 2f)
+                if (piece != null) drawCircle(Color(0x99000000), sq * 0.46f, c, style = Stroke(width = sq * 0.07f))
+                else drawCircle(Color(0x66000000), sq * 0.15f, c)
+            }
+            if (piece == null) continue
             val white = piece.isUpperCase()
             val base = TextStyle(fontSize = (sq * 0.82f).toSp())
             val g = glyph(piece)
