@@ -24,6 +24,7 @@ class AnalysisRunnerTest {
         var game: GameAnalysisEntity? = null
         override fun observePlies(gameId: Long): Flow<List<PlyAnalysisEntity>> = flowOf(plies.values.toList())
         override suspend fun plies(gameId: Long) = plies.values.toList()
+        override suspend fun completedGameIds() = listOfNotNull(game?.takeIf { it.completedAt != null }?.gameId)
         override suspend fun upsertPly(ply: PlyAnalysisEntity) { plies[ply.ply] = ply }
         override suspend fun upsertPlies(plies: List<PlyAnalysisEntity>) = plies.forEach { upsertPly(it) }
         override fun observeGameAnalysis(gameId: Long): Flow<GameAnalysisEntity?> = flowOf(game)

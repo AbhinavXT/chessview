@@ -1,0 +1,80 @@
+package com.abhinavxt.chessview.data.database
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PuzzleDaoTest {
+    private lateinit var db: AppDatabase
+    private lateinit var dao: PuzzleDao
+
+    @Before fun setUp() {
+        db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), AppDatabase::class.java).build()
+        dao = db.puzzleDao()
+    }
+
+    @After fun tearDown() = db.close()
+
+    private fun puzzle(ply: Int, solution: String = "e2e4", gameId: Long = 1) = PuzzleEntity(
+        gameId = gameId, ply = ply, fen = "fen$ply", played = "a2a3", classification = "BLUNDER", winDrop = 30.0,
+        solution = solution, accepted = solution, pv = solution, createdAt = 1,
+    )
+
+    @Test fun replaceForGameTwiceGivesSameRows() = runBlocking {
+        val fresh = listOf(puzzle(3), puzzle(5))
+        dao.replaceForGame(1, fresh)
+        dao.replaceForGame(1, fresh)
+        assertEquals(fresh, dao.forGame(1).sortedBy { it.ply })
+    }
+
+    @Test fun progressSurvivesContentUpdate() = runBlocking {
+        dao.replaceForGame(1, listOf(puzzle(3)))
+        dao.recordResult(1, 3, failed = 1, result = "FAILED", now = 50, box = 0, dueAt = 50)
+        dao.replaceForGame(1, listOf(puzzle(3, solution = "d2d4")))
+        val p = dao.forGame(1).single()
+        assertEquals("d2d4", p.solution)
+        assertEquals(1, p.attempts)
+        assertEquals(1, p.failures)
+        assertEquals("FAILED", p.lastResult)
+        assertEquals(50L, p.lastAttemptAt)
+    }
+
+    @Test fun staleUnattemptedDeletedAttemptedKept() = runBlocking {
+        dao.replaceForGame(1, listOf(puzzle(3), puzzle(5), puzzle(7)))
+        dao.recordResult(1, 5, failed = 0, result = "SOLVED", now = 10, box = 1, dueAt = 99)
+        dao.replaceForGame(1, listOf(puzzle(3)))
+        assertEquals(listOf(3, 5), dao.forGame(1).map { it.ply }.sorted())
+    }
+
+    @Test fun reimportOfExistingGameLeavesPuzzlesIntact() = runBlocking {
+        val g = GameEntity(
+            url = "u1", pgn = "1. e4 e5", endTime = 1, timeClass = "rapid", timeControl = "600", rules = "chess",
+            rated = true, initialFen = "start", finalFen = "end",
+            whiteUsername = "a", whiteRating = 1000, whiteResult = "win",
+            blackUsername = "b", blackRating = 1000, blackResult = "resigned",
+            whiteAccuracy = null, blackAccuracy = null, archiveUrl = "arch", importedAt = 0,
+        )
+        val id = db.gameDao().insertGames(listOf(g)).single()
+        dao.replaceForGame(id, listOf(puzzle(3, gameId = id)))
+        db.gameDao().insertGames(listOf(g))
+        assertEquals(1, dao.forGame(id).size)
+    }
+
+    @Test fun dueAndStats() = runBlocking {
+        dao.replaceForGame(1, listOf(puzzle(3), puzzle(5)))
+        dao.recordResult(1, 5, failed = 0, result = "SOLVED", now = 10, box = 1, dueAt = 1000)
+        assertEquals(listOf(3), dao.due(100, 10).map { it.ply })
+        assertEquals(PuzzleStats(total = 2, due = 1, solved = 1, failed = 0), dao.observeStats(100).first())
+        assertNull(dao.forGame(1).single { it.ply == 3 }.lastResult)
+    }
+}
