@@ -2,6 +2,7 @@ package com.abhinavxt.chessview
 
 import android.content.Context
 import com.abhinavxt.chessview.data.GameRepository
+import com.abhinavxt.chessview.data.analysis.AnalysisRunner
 import com.abhinavxt.chessview.data.chesscom.ChessComClient
 import com.abhinavxt.chessview.data.database.AppDatabase
 import com.abhinavxt.chessview.engine.NativeUciProcessFactory
@@ -20,6 +21,8 @@ class AppContainer(context: Context) {
 
     private val database = AppDatabase.create(context)
     val gameRepository = GameRepository(ChessComClient("ChessView/1 (personal Android app)"), database.gameDao())
+
+    val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { engine.analyse(it) }) }
 
     private val autoImportDone = AtomicBoolean(false)
 
