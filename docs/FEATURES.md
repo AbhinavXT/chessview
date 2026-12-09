@@ -6,3 +6,4 @@
 - Stats: W/D/L overall, by colour and by time control; rating chart per time control with peak and current rating; current and longest streaks; average accuracy; how games are won and lost; best win; most-played opponents.
 - Openings: W/D/L per opening family and colour, sorted by games played; tap to list those games.
 - Appearance: light and dark "club room" theme, adaptive app icon with themed-icon support.
+- Licence: the app is GPL-3 and bundles the unmodified official Stockfish sf_19 (GPL-3) for on-device analysis; source at https://github.com/official-stockfish/Stockfish/tree/sf_19.

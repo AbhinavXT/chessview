@@ -1,4 +1,8 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     alias(libs.plugins.android.application)
@@ -6,6 +10,49 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.room)
+}
+
+// Official Stockfish Android build, shipped as libstockfish.so (the only exec-able location since Android 10).
+abstract class FetchStockfish @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:Input abstract val tag: Property<String>
+    @get:Input abstract val sha256: Property<String>
+    @get:Internal abstract val cacheDir: DirectoryProperty
+    @get:OutputDirectory abstract val outDir: DirectoryProperty
+
+    @TaskAction
+    fun fetch() {
+        val dir = cacheDir.get().asFile.also { it.mkdirs() }
+        val tgz = File(dir, "stockfish-android-arm64-universal.tar.gz")
+        fun ok() = tgz.exists() && sha256Of(tgz) == sha256.get()
+        if (!ok()) {
+            val url = "https://github.com/official-stockfish/Stockfish/releases/download/${tag.get()}/stockfish-android-arm64-universal.tar.gz"
+            URI(url).toURL().openStream().use { i -> tgz.outputStream().use { i.copyTo(it) } }
+            if (!ok()) {
+                val got = sha256Of(tgz)
+                tgz.delete()
+                throw GradleException("Stockfish sha256 mismatch: expected ${sha256.get()}, got $got")
+            }
+        }
+        val dest = File(outDir.get().asFile, "arm64-v8a").also { it.mkdirs() }.resolve("libstockfish.so")
+        dest.outputStream().use { o ->
+            exec.exec {
+                commandLine("tar", "-xzOf", tgz.path, "stockfish/stockfish-android-arm64-universal")
+                standardOutput = o
+            }
+        }
+    }
+
+    private fun sha256Of(f: File) = MessageDigest.getInstance("SHA-256").let { md ->
+        f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; md.update(b, 0, n) } }
+        md.digest().joinToString("") { "%02x".format(it) }
+    }
+}
+
+val fetchStockfish = tasks.register<FetchStockfish>("fetchStockfish") {
+    tag.set("sf_19")
+    sha256.set("ebb24051aa4a222b4daaf049b882ecf1163d370c128fe02316602643f4d5e426")
+    cacheDir.set(gradle.gradleUserHomeDir.resolve("caches/chessview-stockfish/sf_19"))
+    outDir.set(layout.buildDirectory.dir("stockfish"))
 }
 
 // Release signing values live in keystore.properties (git-ignored); without it the release APK is unsigned.
@@ -26,6 +73,7 @@ android {
         versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
@@ -49,9 +97,19 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += "**/libstockfish.so"
+        }
+    }
     buildFeatures {
         compose = true
     }
+}
+
+androidComponents {
+    onVariants { v -> v.sources.jniLibs?.addGeneratedSourceDirectory(fetchStockfish, FetchStockfish::outDir) }
 }
 
 room {
