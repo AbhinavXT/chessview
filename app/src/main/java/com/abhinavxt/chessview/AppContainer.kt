@@ -7,7 +7,11 @@ import com.abhinavxt.chessview.data.chesscom.ChessComClient
 import com.abhinavxt.chessview.data.database.AppDatabase
 import com.abhinavxt.chessview.engine.NativeUciProcessFactory
 import com.abhinavxt.chessview.engine.StockfishEngine
+import com.abhinavxt.chessview.ui.viewmodel.AnalysisHost
 import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import java.util.concurrent.atomic.AtomicBoolean
 
 // shortcut: hardcoded single user, add a settings field when someone else uses the app
@@ -23,6 +27,11 @@ class AppContainer(context: Context) {
     val gameRepository = GameRepository(ChessComClient("ChessView/1 (personal Android app)"), database.gameDao())
 
     val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { engine.analyse(it) }) }
+
+    /** Outlives every screen so an analysis carries on after the user leaves the game. */
+    val analysisHost by lazy {
+        AnalysisHost(database.analysisDao(), analysisRunner, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    }
 
     private val autoImportDone = AtomicBoolean(false)
 

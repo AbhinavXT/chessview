@@ -14,7 +14,7 @@ import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
     private val viewModel: GamesViewModel by viewModels {
-        viewModelFactory { initializer { GamesViewModel(container.gameRepository, CHESS_COM_USERNAME) } }
+        viewModelFactory { initializer { GamesViewModel(container.gameRepository, CHESS_COM_USERNAME, container.analysisHost) } }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
