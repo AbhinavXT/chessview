@@ -4,9 +4,11 @@ import java.io.IOException
 import java.util.Collections
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -22,12 +24,18 @@ import org.junit.Test
 private const val START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 private const val BLACK_TO_MOVE = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
 
-private class FakeProcess(private val script: (String, FakeProcess) -> Unit) : UciProcess {
+private class FakeProcess(
+    private val script: (String, FakeProcess) -> Unit,
+    private val throwOnClose: Boolean = false,
+) : UciProcess {
     val out = Channel<String>(Channel.UNLIMITED)
     val commands: MutableList<String> = Collections.synchronizedList(mutableListOf())
     var destroyed = false
     var dead = false
-    override val lines: Flow<String> = out.receiveAsFlow()
+    override val lines: Flow<String> = flow {
+        for (l in out) emit(l)
+        if (throwOnClose) throw IOException("Stream closed")
+    }
 
     override fun send(command: String) {
         if (dead) throw IOException("dead")
@@ -149,7 +157,8 @@ class StockfishEngineTest {
 
     @Test
     fun cancellationSendsStopAndKeepsEngineUsable() = runTest {
-        val p = FakeProcess(script({}, stop = { it.reply("bestmove e2e4") }))
+        var goes = 0
+        val p = FakeProcess(script({ if (++goes == 2) it.reply("bestmove d2d4") }, stop = { it.reply("bestmove e2e4") }))
         val (e, starts) = engine(p)
         val job = launch { e.analyse(START) }
         runCurrent()
@@ -157,6 +166,7 @@ class StockfishEngineTest {
         advanceUntilIdle()
         assertEquals("stop", p.commands.last())
         assertTrue(!p.destroyed)
+        assertEquals("d2d4", e.analyse(START).bestMove)
         assertEquals(1, starts.size)
     }
 
@@ -184,7 +194,9 @@ class StockfishEngineTest {
 
     @Test
     fun concurrentCallsNeverInterleave() = runTest {
-        val p = FakeProcess(script({ it.reply("info depth 1 score cp 1 pv e2e4", "bestmove e2e4") }))
+        val p = FakeProcess(script({ pr ->
+            launch { delay(100); pr.reply("info depth 1 score cp 1 pv e2e4", "bestmove e2e4") }
+        }))
         val (e, _) = engine(p)
         val a = async { e.analyse("fenA w - - 0 1") }
         val b = async { e.analyse("fenB w - - 0 1") }
@@ -198,5 +210,45 @@ class StockfishEngineTest {
         val p = FakeProcess(script())
         engine(p).first.newGame()
         assertEquals(listOf("ucinewgame", "isready"), p.commands.takeLast(2))
+    }
+
+    @Test
+    fun ioExceptionFromReadAfterKillDoesNotEscape() = runTest {
+        val p = FakeProcess(script({}), throwOnClose = true)
+        val (e, _) = engine(p)
+        val job = launch { e.analyse(START) }
+        runCurrent()
+        job.cancel()
+        advanceUntilIdle()
+        assertTrue(p.destroyed)
+    }
+
+    @Test
+    fun callersOwnTimeoutIsCancellationAndKeepsProcess() = runTest {
+        val p = FakeProcess(script({}, stop = { it.reply("bestmove e2e4") }))
+        val (e, _) = engine(p)
+        val r = async { runCatching { withTimeout(500) { e.analyse(START) } } }
+        advanceUntilIdle()
+        assertTrue(r.await().exceptionOrNull() is kotlinx.coroutines.TimeoutCancellationException)
+        assertTrue(!p.destroyed)
+    }
+
+    @Test
+    fun cancellingNewGameDoesNotSendStop() = runTest {
+        val p = FakeProcess(script())
+        val (e, _) = engine(p)
+        e.analyse(START)
+        val job = launch { e.newGame() }
+        runCurrent()
+        job.cancel()
+        advanceUntilIdle()
+        assertTrue("stop" !in p.commands)
+        assertTrue(!p.destroyed)
+    }
+
+    @Test
+    fun noInfoGivesNullCp() = runTest {
+        val p = FakeProcess(script({ it.reply("bestmove e2e4") }))
+        assertNull(engine(p).first.analyse(START).cpWhite)
     }
 }

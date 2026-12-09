@@ -8,7 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -16,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class EngineEval(
     val cpWhite: Int?,
@@ -45,15 +45,16 @@ class StockfishEngine(
     private var reader: Job? = null
 
     suspend fun analyse(fen: String, limits: SearchLimits = SearchLimits.REVIEW): EngineEval =
-        mutex.withLock { withContext(dispatcher) { guarded { search(it, fen, limits) } } }
+        mutex.withLock { withContext(dispatcher) { guarded(stopOnCancel = true) { search(it, fen, limits) } } }
 
     suspend fun newGame() {
         mutex.withLock {
             withContext(dispatcher) {
-                guarded {
+                guarded(stopOnCancel = false) {
                     it.send("ucinewgame")
                     it.send("isready")
-                    withTimeout(HANDSHAKE_MS) { waitFor { l -> l == "readyok" } }
+                    withTimeoutOrNull(HANDSHAKE_MS) { waitFor { l -> l == "readyok" }; true }
+                        ?: throw EngineCrashedException("timeout")
                 }
             }
         }
@@ -65,14 +66,12 @@ class StockfishEngine(
     }
 
     /** Starts the process if needed, runs [block], and leaves a clean engine state on every failure. */
-    private suspend fun <T> guarded(block: suspend (UciProcess) -> T): T {
+    private suspend fun <T> guarded(stopOnCancel: Boolean, block: suspend (UciProcess) -> T): T {
         try {
             return block(ensureStarted())
-        } catch (e: TimeoutCancellationException) {
-            stopAndDrain()
-            throw EngineCrashedException("timeout")
         } catch (e: CancellationException) {
-            withContext(NonCancellable) { stopAndDrain() }
+            // Only a caller's cancellation or timeout lands here; the engine's own timeouts throw EngineCrashedException.
+            if (stopOnCancel) withContext(NonCancellable) { stopAndDrain() }
             throw e
         } catch (e: IOException) {
             kill()
@@ -89,22 +88,22 @@ class StockfishEngine(
         reader = scope.launch {
             try {
                 p.lines.collect { ch.trySend(it) }
+            } catch (_: IOException) {
+                // destroy() closes stdout under a blocked read: same as EOF
             } finally {
                 ch.close()
             }
         }
         try {
-            withTimeout(HANDSHAKE_MS) {
+            withTimeoutOrNull(HANDSHAKE_MS) {
                 p.send("uci")
                 waitFor { it == "uciok" }
                 p.send("setoption name Threads value 2")
                 p.send("setoption name Hash value 64")
                 p.send("isready")
                 waitFor { it == "readyok" }
-            }
-        } catch (e: TimeoutCancellationException) {
-            kill()
-            throw EngineCrashedException("handshake timeout")
+                true
+            } ?: throw EngineCrashedException("handshake timeout")
         } catch (e: Throwable) {
             kill()
             throw e
@@ -117,12 +116,17 @@ class StockfishEngine(
         p.send("go depth ${limits.depth} movetime ${limits.maxMillis}")
         var last: UciInfo? = null
         var best: UciBestMove? = null
-        withTimeout(limits.maxMillis + SEARCH_GRACE_MS) {
+        val finished = withTimeoutOrNull(limits.maxMillis + SEARCH_GRACE_MS) {
             waitFor { line ->
                 UciParser.parseInfo(line)?.takeIf { it.multipv == null || it.multipv == 1 }?.let { last = it }
                 best = UciParser.parseBestMove(line)
                 best != null
             }
+            true
+        }
+        if (finished == null) {
+            stopAndDrain()
+            throw EngineCrashedException("timeout")
         }
         return toWhitePov(fen, last, best?.move)
     }
@@ -131,7 +135,7 @@ class StockfishEngine(
     private fun toWhitePov(fen: String, info: UciInfo?, bestMove: String?): EngineEval {
         val sign = if (fen.split(' ').getOrNull(1) == "b") -1 else 1
         return EngineEval(
-            cpWhite = if (info == null) 0 else info.cp?.times(sign),
+            cpWhite = info?.cp?.times(sign),
             mateWhite = info?.mate?.times(sign),
             bestMove = bestMove,
             pv = info?.pv.orEmpty(),
