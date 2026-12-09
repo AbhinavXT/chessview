@@ -1,0 +1,202 @@
+package com.abhinavxt.chessview.engine
+
+import java.io.IOException
+import java.util.Collections
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+private const val START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+private const val BLACK_TO_MOVE = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+
+private class FakeProcess(private val script: (String, FakeProcess) -> Unit) : UciProcess {
+    val out = Channel<String>(Channel.UNLIMITED)
+    val commands: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    var destroyed = false
+    var dead = false
+    override val lines: Flow<String> = out.receiveAsFlow()
+
+    override fun send(command: String) {
+        if (dead) throw IOException("dead")
+        commands += command
+        script(command, this)
+    }
+
+    override fun destroy() {
+        destroyed = true
+        out.close()
+    }
+
+    fun reply(vararg l: String) = l.forEach { out.trySend(it) }
+}
+
+/** Standard handshake replies plus [go] answering a `go` command. */
+private fun script(go: (FakeProcess) -> Unit = { it.reply("bestmove e2e4") }, stop: (FakeProcess) -> Unit = {}) =
+    { c: String, p: FakeProcess ->
+        when {
+            c == "uci" -> p.reply("id name Fake", "uciok")
+            c == "isready" -> p.reply("readyok")
+            c.startsWith("go") -> go(p)
+            c == "stop" -> stop(p)
+        }
+    }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class StockfishEngineTest {
+    private fun TestScope.engine(vararg procs: FakeProcess): Pair<StockfishEngine, MutableList<Int>> {
+        val starts = mutableListOf<Int>()
+        val queue = procs.toMutableList()
+        val e = StockfishEngine({ starts += 1; queue.removeAt(0) }, StandardTestDispatcher(testScheduler))
+        return e to starts
+    }
+
+    @Test
+    fun handshakeThenSearch() = runTest {
+        val p = FakeProcess(script({ it.reply("info depth 16 score cp 30 pv e2e4 e7e5", "bestmove e2e4 ponder e7e5") }))
+        val (e, _) = engine(p)
+        val r = e.analyse(START)
+        assertEquals(
+            listOf(
+                "uci", "setoption name Threads value 2", "setoption name Hash value 64", "isready",
+                "position fen $START", "go depth 16 movetime 3000",
+            ),
+            p.commands,
+        )
+        assertEquals(EngineEval(30, null, "e2e4", listOf("e2e4", "e7e5"), 16), r)
+    }
+
+    @Test
+    fun blackToMoveScoreIsNegated() = runTest {
+        val p = FakeProcess(script({ it.reply("info depth 10 score cp 50 pv e7e5", "bestmove e7e5") }))
+        val r = engine(p).first.analyse(BLACK_TO_MOVE)
+        assertEquals(-50, r.cpWhite)
+        assertNull(r.mateWhite)
+    }
+
+    @Test
+    fun blackMatedInThreeBecomesWhiteMatesInThree() = runTest {
+        val p = FakeProcess(script({ it.reply("info depth 10 score mate -3 pv e7e5", "bestmove e7e5") }))
+        val r = engine(p).first.analyse(BLACK_TO_MOVE)
+        assertEquals(3, r.mateWhite)
+        assertNull(r.cpWhite)
+    }
+
+    @Test
+    fun onlyMultipvOneIsKept() = runTest {
+        val p = FakeProcess(script({
+            it.reply("info depth 10 multipv 1 score cp 10 pv e2e4", "info depth 10 multipv 2 score cp 99 pv d2d4", "bestmove e2e4")
+        }))
+        assertEquals(10, engine(p).first.analyse(START).cpWhite)
+    }
+
+    @Test
+    fun bestMoveNoneGivesNullBestMove() = runTest {
+        val p = FakeProcess(script({ it.reply("info depth 0 score mate 0", "bestmove (none)") }))
+        val r = engine(p).first.analyse("7k/5KQ1/8/8/8/8/8/8 b - - 0 1")
+        assertNull(r.bestMove)
+        assertEquals(0, r.mateWhite)
+    }
+
+    @Test
+    fun eofMidSearchCrashesThenNextCallRestarts() = runTest {
+        val dying = FakeProcess(script({ it.out.close() }))
+        val fresh = FakeProcess(script())
+        val (e, starts) = engine(dying, fresh)
+        try {
+            e.analyse(START)
+            fail("expected crash")
+        } catch (_: EngineCrashedException) {
+        }
+        assertTrue(dying.destroyed)
+        assertEquals("e2e4", e.analyse(START).bestMove)
+        assertEquals(2, starts.size)
+    }
+
+    @Test
+    fun criticalErrorIsACrash() = runTest {
+        val p = FakeProcess(script({ it.reply("info string CRITICAL ERROR bad fen") }))
+        try {
+            engine(p).first.analyse(START)
+            fail("expected crash")
+        } catch (_: EngineCrashedException) {
+        }
+        assertTrue(p.destroyed)
+    }
+
+    @Test
+    fun sendFailureIsACrash() = runTest {
+        val p = FakeProcess(script({ it.dead = true; it.out.trySend("") }))
+        val (e, _) = engine(p)
+        try {
+            e.analyse(START)
+            fail("expected crash")
+        } catch (_: EngineCrashedException) {
+        }
+    }
+
+    @Test
+    fun cancellationSendsStopAndKeepsEngineUsable() = runTest {
+        val p = FakeProcess(script({}, stop = { it.reply("bestmove e2e4") }))
+        val (e, starts) = engine(p)
+        val job = launch { e.analyse(START) }
+        runCurrent()
+        job.cancel()
+        advanceUntilIdle()
+        assertEquals("stop", p.commands.last())
+        assertTrue(!p.destroyed)
+        assertEquals(1, starts.size)
+    }
+
+    @Test
+    fun unresponsiveStopKillsProcess() = runTest {
+        val p = FakeProcess(script({}))
+        val (e, _) = engine(p)
+        val job = launch { e.analyse(START) }
+        runCurrent()
+        job.cancel()
+        advanceUntilIdle()
+        assertTrue(p.destroyed)
+    }
+
+    @Test
+    fun timeoutThrowsCrashAndKillsIfNoBestmove() = runTest {
+        val p = FakeProcess(script({}))
+        val (e, _) = engine(p)
+        val d = async { runCatching { e.analyse(START, SearchLimits(1, 100)) } }
+        advanceUntilIdle()
+        assertTrue(d.await().exceptionOrNull() is EngineCrashedException)
+        assertTrue(p.commands.contains("stop"))
+        assertTrue(p.destroyed)
+    }
+
+    @Test
+    fun concurrentCallsNeverInterleave() = runTest {
+        val p = FakeProcess(script({ it.reply("info depth 1 score cp 1 pv e2e4", "bestmove e2e4") }))
+        val (e, _) = engine(p)
+        val a = async { e.analyse("fenA w - - 0 1") }
+        val b = async { e.analyse("fenB w - - 0 1") }
+        a.await(); b.await()
+        val searches = p.commands.filter { it.startsWith("position") || it.startsWith("go") }
+        assertEquals(listOf("position fen fenA w - - 0 1", "go depth 16 movetime 3000", "position fen fenB w - - 0 1", "go depth 16 movetime 3000"), searches)
+    }
+
+    @Test
+    fun newGameSendsUcinewgameThenIsready() = runTest {
+        val p = FakeProcess(script())
+        engine(p).first.newGame()
+        assertEquals(listOf("ucinewgame", "isready"), p.commands.takeLast(2))
+    }
+}

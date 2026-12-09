@@ -1,0 +1,176 @@
+package com.abhinavxt.chessview.engine
+
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+data class EngineEval(
+    val cpWhite: Int?,
+    val mateWhite: Int?,
+    val bestMove: String?,
+    val pv: List<String>,
+    val depth: Int,
+)
+
+data class SearchLimits(val depth: Int, val maxMillis: Long) {
+    companion object {
+        val REVIEW = SearchLimits(depth = 16, maxMillis = 3_000)
+    }
+}
+
+class EngineCrashedException(message: String) : IOException(message)
+
+/** One shared engine process; every public call is serialised by [mutex] and runs on [dispatcher]. */
+class StockfishEngine(
+    private val factory: UciProcessFactory,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val mutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private var process: UciProcess? = null
+    private var lines: Channel<String>? = null
+    private var reader: Job? = null
+
+    suspend fun analyse(fen: String, limits: SearchLimits = SearchLimits.REVIEW): EngineEval =
+        mutex.withLock { withContext(dispatcher) { guarded { search(it, fen, limits) } } }
+
+    suspend fun newGame() {
+        mutex.withLock {
+            withContext(dispatcher) {
+                guarded {
+                    it.send("ucinewgame")
+                    it.send("isready")
+                    withTimeout(HANDSHAKE_MS) { waitFor { l -> l == "readyok" } }
+                }
+            }
+        }
+    }
+
+    fun close() {
+        kill()
+        scope.cancel()
+    }
+
+    /** Starts the process if needed, runs [block], and leaves a clean engine state on every failure. */
+    private suspend fun <T> guarded(block: suspend (UciProcess) -> T): T {
+        try {
+            return block(ensureStarted())
+        } catch (e: TimeoutCancellationException) {
+            stopAndDrain()
+            throw EngineCrashedException("timeout")
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { stopAndDrain() }
+            throw e
+        } catch (e: IOException) {
+            kill()
+            throw e as? EngineCrashedException ?: EngineCrashedException("engine IO failed: ${e.message}")
+        }
+    }
+
+    private suspend fun ensureStarted(): UciProcess {
+        process?.let { return it }
+        val p = factory.start()
+        val ch = Channel<String>(Channel.UNLIMITED)
+        process = p
+        lines = ch
+        reader = scope.launch {
+            try {
+                p.lines.collect { ch.trySend(it) }
+            } finally {
+                ch.close()
+            }
+        }
+        try {
+            withTimeout(HANDSHAKE_MS) {
+                p.send("uci")
+                waitFor { it == "uciok" }
+                p.send("setoption name Threads value 2")
+                p.send("setoption name Hash value 64")
+                p.send("isready")
+                waitFor { it == "readyok" }
+            }
+        } catch (e: TimeoutCancellationException) {
+            kill()
+            throw EngineCrashedException("handshake timeout")
+        } catch (e: Throwable) {
+            kill()
+            throw e
+        }
+        return p
+    }
+
+    private suspend fun search(p: UciProcess, fen: String, limits: SearchLimits): EngineEval {
+        p.send("position fen $fen")
+        p.send("go depth ${limits.depth} movetime ${limits.maxMillis}")
+        var last: UciInfo? = null
+        var best: UciBestMove? = null
+        withTimeout(limits.maxMillis + SEARCH_GRACE_MS) {
+            waitFor { line ->
+                UciParser.parseInfo(line)?.takeIf { it.multipv == null || it.multipv == 1 }?.let { last = it }
+                best = UciParser.parseBestMove(line)
+                best != null
+            }
+        }
+        return toWhitePov(fen, last, best?.move)
+    }
+
+    /** The only place scores change point of view: UCI reports for the side to move. */
+    private fun toWhitePov(fen: String, info: UciInfo?, bestMove: String?): EngineEval {
+        val sign = if (fen.split(' ').getOrNull(1) == "b") -1 else 1
+        return EngineEval(
+            cpWhite = if (info == null) 0 else info.cp?.times(sign),
+            mateWhite = info?.mate?.times(sign),
+            bestMove = bestMove,
+            pv = info?.pv.orEmpty(),
+            depth = info?.depth ?: 0,
+        )
+    }
+
+    /** Reads lines until [done] returns true; receiving from the channel is cancellable, unlike readLine. */
+    private suspend fun waitFor(done: (String) -> Boolean) {
+        val ch = lines ?: throw EngineCrashedException("engine not running")
+        while (true) {
+            val line = ch.receiveCatching().getOrNull() ?: throw EngineCrashedException("engine exited")
+            if ("CRITICAL ERROR" in line) throw EngineCrashedException(line)
+            if (done(line)) return
+        }
+    }
+
+    private suspend fun stopAndDrain() {
+        val p = process ?: return
+        try {
+            p.send("stop")
+            withTimeout(STOP_MS) { waitFor { UciParser.parseBestMove(it) != null } }
+        } catch (e: Exception) {
+            kill() // unresponsive or dead: the next call starts a fresh process
+        }
+    }
+
+    private fun kill() {
+        process?.destroy()
+        reader?.cancel()
+        lines?.close()
+        process = null
+        lines = null
+        reader = null
+    }
+
+    private companion object {
+        const val HANDSHAKE_MS = 5_000L
+        const val SEARCH_GRACE_MS = 5_000L
+        const val STOP_MS = 2_000L
+    }
+}
