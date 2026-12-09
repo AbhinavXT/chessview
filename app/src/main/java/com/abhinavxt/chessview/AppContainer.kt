@@ -30,7 +30,7 @@ class AppContainer(context: Context) {
 
     /** Outlives every screen so an analysis carries on after the user leaves the game. */
     val analysisHost by lazy {
-        AnalysisHost(database.analysisDao(), analysisRunner, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        AnalysisHost(database.analysisDao(), { analysisRunner.analyse(it) }, CoroutineScope(SupervisorJob() + Dispatchers.Default))
     }
 
     private val autoImportDone = AtomicBoolean(false)

@@ -12,7 +12,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -60,11 +62,7 @@ private fun RowScope.Cell(i: Int, moves: List<String>, selected: Int, labels: Li
     val label = labels.getOrNull(i)
     val isSel = i == selected
     val glyph = labelGlyph(label)
-    val colour = when (label) {
-        Classification.BLUNDER -> MaterialTheme.colorScheme.error
-        Classification.MISTAKE, Classification.INACCURACY -> MaterialTheme.colorScheme.tertiary
-        else -> MaterialTheme.colorScheme.primary
-    }
+    val colour = classificationColour(label)
     Row(
         Modifier.weight(0.4f)
             .background(if (isSel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
@@ -72,6 +70,7 @@ private fun RowScope.Cell(i: Int, moves: List<String>, selected: Int, labels: Li
             .padding(horizontal = Spacing.xs, vertical = Spacing.xs)
             .semantics(mergeDescendants = true) {
                 this.selected = isSel
+                if (onSelect != null) role = Role.Button
                 contentDescription = "Move ${i / 2 + 1}, ${if (i % 2 == 0) "White" else "Black"} ${moves[i]}" + (label?.let { ", ${labelName(it)}" } ?: "")
             },
     ) {

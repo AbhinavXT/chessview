@@ -7,7 +7,6 @@ import com.abhinavxt.chessview.data.GameRepository
 import com.abhinavxt.chessview.chess.Ply
 import com.abhinavxt.chessview.chess.replayOrNull
 import com.abhinavxt.chessview.data.ImportProgress
-import com.abhinavxt.chessview.data.analysis.AnalysisRunner
 import com.abhinavxt.chessview.data.database.AnalysisDao
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.database.GameEntity
@@ -16,6 +15,7 @@ import com.abhinavxt.chessview.data.insights.Insights
 import com.abhinavxt.chessview.data.insights.MyGame
 import com.abhinavxt.chessview.data.insights.computeInsights
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +50,42 @@ data class Review(
     val standardRules: Boolean,
 )
 
-/** What the view model needs to analyse in the background: the DAO, the runner and an app-lifetime scope. */
-class AnalysisHost(val dao: AnalysisDao, val runner: AnalysisRunner, val scope: CoroutineScope)
+/**
+ * App-scoped owner of background analysis: the running set and errors live here, so a recreated Activity sees a job
+ * that is already running and cannot start a duplicate.
+ */
+class AnalysisHost(
+    val dao: AnalysisDao,
+    private val analyse: suspend (GameEntity) -> Result<Unit>,
+    private val scope: CoroutineScope,
+) {
+    val running = MutableStateFlow<Set<Long>>(emptySet())
+    val errors = MutableStateFlow<Map<Long, String>>(emptyMap())
+
+    /** Starts analysis unless this game is already running. Every failure becomes the error state; none crashes the process. */
+    fun start(g: GameEntity) {
+        synchronized(this) {
+            if (g.id in running.value) return
+            running.value += g.id
+        }
+        errors.value -= g.id
+        scope.launch {
+            try {
+                analyse(g).onFailure { fail(g.id, it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fail(g.id, e)
+            } finally {
+                running.value -= g.id
+            }
+        }
+    }
+
+    private fun fail(id: Long, e: Throwable) {
+        errors.value += id to (e.message ?: "Analysis failed")
+    }
+}
 
 const val FAILURE_MESSAGE = "Couldn't reach chess.com. Check your connection and try again."
 
@@ -88,15 +122,13 @@ class GamesViewModel(
 
     fun game(url: String): MyGame? = insights.value?.byUrl?.get(url)
 
-    private val errors = MutableStateFlow<Map<Long, String>>(emptyMap())
-    private val running = MutableStateFlow<Set<Long>>(emptySet())
     private val pliesCache = HashMap<String, List<Ply>>()
 
     fun review(url: String): Flow<Review?> {
         val host = analysisHost
         val g = game(url)?.entity
         if (host == null || g == null) return flowOf(null)
-        return combine(host.dao.observePlies(g.id), running, errors) { rows, run, errs ->
+        return combine(host.dao.observePlies(g.id), host.running, host.errors) { rows, run, errs ->
             Review(replayed(g.pgn), rows, g.id in run, errs[g.id], g.rules == "chess")
         }
     }
@@ -107,21 +139,8 @@ class GamesViewModel(
 
     /** Runs in the app scope so it carries on when the screen is left; progress shows up as rows in Room. */
     fun analyse(url: String) {
-        val host = analysisHost ?: return
         val g = game(url)?.entity ?: return
-        if (g.id in running.value) return
-        running.value += g.id
-        errors.value -= g.id
-        host.scope.launch {
-            try {
-                host.runner.analyse(g).onFailure { e ->
-                    Log.w("GamesViewModel", "Analysis failed", e)
-                    errors.value += g.id to (e.message ?: "Analysis failed")
-                }
-            } finally {
-                running.value -= g.id
-            }
-        }
+        analysisHost?.start(g)
     }
 
     private var quietImport = false

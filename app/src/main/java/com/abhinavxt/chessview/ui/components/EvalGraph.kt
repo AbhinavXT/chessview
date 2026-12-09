@@ -1,7 +1,7 @@
 package com.abhinavxt.chessview.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,7 +62,7 @@ fun EvalGraph(winPercents: List<Float?>, current: Int, onSelect: (Int) -> Unit, 
     Canvas(
         modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = desc }
             .pointerInput(n) { detectTapGestures { onSelect(plyAt(it.x, size.width.toFloat(), n)) } }
-            .pointerInput(n) { detectDragGestures { change, _ -> onSelect(plyAt(change.position.x, size.width.toFloat(), n)) } },
+            .pointerInput(n) { detectHorizontalDragGestures { change, _ -> onSelect(plyAt(change.position.x, size.width.toFloat(), n)) } },
     ) {
         fun x(i: Int) = if (n <= 1) size.width / 2 else size.width * i / (n - 1)
         fun y(v: Float) = size.height * (1 - v / 100f)

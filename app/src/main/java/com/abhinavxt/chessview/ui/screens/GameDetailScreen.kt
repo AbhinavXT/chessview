@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,12 +31,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,7 @@ import com.abhinavxt.chessview.R
 import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.chess.sqIndex
 import com.abhinavxt.chessview.data.analysis.Classification
+import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.insights.MyGame
 import com.abhinavxt.chessview.data.insights.Outcome
 import com.abhinavxt.chessview.data.insights.PgnParser
@@ -53,6 +57,9 @@ import com.abhinavxt.chessview.ui.components.BackTopBar
 import com.abhinavxt.chessview.ui.components.ChessBoard
 import com.abhinavxt.chessview.ui.components.EmptyState
 import com.abhinavxt.chessview.ui.components.EvalGraph
+import com.abhinavxt.chessview.ui.components.classificationColour
+import com.abhinavxt.chessview.ui.components.evalText
+import com.abhinavxt.chessview.ui.components.verdictText
 import com.abhinavxt.chessview.ui.components.winSeries
 import com.abhinavxt.chessview.ui.components.MoveList
 import com.abhinavxt.chessview.ui.components.ResultBadge
@@ -65,6 +72,7 @@ import com.abhinavxt.chessview.ui.theme.Numeric
 import com.abhinavxt.chessview.ui.theme.Spacing
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.Review
+import kotlinx.coroutines.launch
 
 @Composable
 fun GameDetailScreen(vm: GamesViewModel, url: String, onBack: () -> Unit) {
@@ -160,8 +168,13 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, onAnalys
 @Composable
 private fun PortraitDetail(rs: ReviewState, me: String, moves: List<String>, modifier: Modifier = Modifier) {
     val g = rs.game
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // Selecting from the list or graph scrolls back up so the board stays in view.
+    val picked = ReviewState(g, rs.review, rs.cur, { i -> rs.onSelect(i); scope.launch { listState.animateScrollToItem(0) } }, rs.onAnalyse)
     LazyColumn(
         modifier.fillMaxSize(),
+        state = listState,
         contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.l),
         verticalArrangement = Arrangement.spacedBy(Spacing.m),
     ) {
@@ -173,7 +186,7 @@ private fun PortraitDetail(rs: ReviewState, me: String, moves: List<String>, mod
         }
         item { PlayerStrip(g.side, me, g.myRating, g.myAccuracy) }
         item { StepControls(rs) }
-        detailCards(rs, moves)
+        detailCards(picked, moves)
     }
 }
 
@@ -191,12 +204,14 @@ private fun StepControls(rs: ReviewState) {
 
 @Composable
 private fun StepButton(glyph: String, desc: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.semantics { contentDescription = desc }, enabled = enabled) { Text(glyph, style = MaterialTheme.typography.titleLarge) }
+    IconButton(onClick, Modifier.semantics { contentDescription = desc }, enabled = enabled) {
+        Text(glyph, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge)
+    }
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.detailCards(rs: ReviewState, moves: List<String>) {
     val g = rs.game
-    if (rs.plies.isNotEmpty()) item { ReviewCard(rs) }
+    item { ReviewCard(rs, moves) }
     item { ResultCard(g) }
     item {
         InfoCard {
@@ -216,17 +231,30 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailCards(rs: Revie
 }
 
 @Composable
-private fun ReviewCard(rs: ReviewState) {
+private fun ReviewCard(rs: ReviewState, moves: List<String>) {
     val review = rs.review ?: return
+    if (rs.plies.isEmpty()) {
+        InfoCard {
+            Text("Review", style = MaterialTheme.typography.titleMedium)
+            Text("This game's moves could not be replayed, so it cannot be stepped through or analysed.", style = MaterialTheme.typography.bodyMedium)
+        }
+        return
+    }
     val total = rs.plies.size + 1
     val rows = review.analysis
+    val byPly = remember(rows) { rows.associateBy { it.ply } }
     val complete = rows.size >= total && rows.firstOrNull()?.classification != null
     InfoCard {
         Text("Review", style = MaterialTheme.typography.titleMedium)
         if (rows.isNotEmpty()) EvalGraph(remember(rows, total) { winSeries(rows, total) }, rs.cur, rs.onSelect)
-        rows.firstOrNull { it.ply == rs.cur }?.let { row ->
+        MoveVerdict(byPly[rs.cur - 1], byPly[rs.cur], moves.getOrNull(rs.cur - 1))
+        byPly[rs.cur]?.let { row ->
             val line = remember(row) { bestLine(row.fen, row.pv) }
-            if (line.isNotEmpty()) Text("Best: $line", style = MaterialTheme.typography.bodyMedium.merge(Numeric))
+            if (line.isNotEmpty()) {
+                val who = if (row.fen.split(' ').getOrNull(1) == "b") "Black" else "White"
+                Text("Best line from here", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$who to move: $line", style = MaterialTheme.typography.bodyMedium.merge(Numeric))
+            }
         }
         when {
             !review.standardRules -> {
@@ -242,6 +270,22 @@ private fun ReviewCard(rs: ReviewState) {
                 Button(rs.onAnalyse) { Text(if (review.error != null) "Retry" else "Analyse game") }
             }
         }
+    }
+}
+
+/** What was played at the selected move and, when it was weak, what the engine preferred; [before]/[after] are the rows around it. */
+@Composable
+private fun MoveVerdict(before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, played: String?) {
+    val c = before?.classification?.let { Classification.valueOf(it) } ?: return
+    val whiteMoved = before.fen.split(' ').getOrNull(1) != "b"
+    val better = remember(before) { before.bestMove?.let { bestLine(before.fen, it, 1).ifEmpty { null } } }
+    val text = verdictText(before.san ?: played ?: "", c, better)
+    val colour = classificationColour(c)
+    Text(text, style = MaterialTheme.typography.titleSmall, color = colour)
+    if (after != null && c != Classification.BEST && c != Classification.GOOD) {
+        val a = evalText(before.cp, before.mate, whiteMoved, whiteMoved)
+        val b = evalText(after.cp, after.mate, whiteMoved, !whiteMoved)
+        Text("Eval $a \u2192 $b", style = MaterialTheme.typography.bodyMedium.merge(Numeric), color = colour)
     }
 }
 
