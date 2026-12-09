@@ -31,3 +31,11 @@ fun classify(move: String, bestMove: String?, drop: Double): Classification = wh
     drop >= Thresholds.INACCURACY -> Classification.INACCURACY
     else -> Classification.GOOD
 }
+
+/** Puzzle selection and answer checking, in mover win% points. */
+object PuzzleRules {
+    const val MIN_WIN_BEFORE = 10.0 // skip positions already lost
+    const val ACCEPT = 5.0 // a move this close to the best line counts as solved (= inaccuracy bound)
+    const val LINES = 3 // MultiPV width at generation
+    const val MAX_ACCEPTED = 2 // more accepted lines than this = no single idea to find; skip
+}
