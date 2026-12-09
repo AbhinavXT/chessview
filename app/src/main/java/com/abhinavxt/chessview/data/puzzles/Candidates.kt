@@ -1,0 +1,48 @@
+package com.abhinavxt.chessview.data.puzzles
+
+import com.abhinavxt.chessview.data.analysis.Classification
+import com.abhinavxt.chessview.data.analysis.PuzzleRules
+import com.abhinavxt.chessview.data.analysis.winDrop
+import com.abhinavxt.chessview.data.analysis.winPercent
+import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
+import com.abhinavxt.chessview.engine.EngineEval
+
+data class Candidate(val ply: Int, val fen: String, val played: String, val classification: String, val winDrop: Double)
+
+enum class Verdict { CORRECT_BEST, CORRECT_OK, PLAYED, WRONG }
+
+private fun whiteToMove(fen: String) = fen.split(' ').getOrNull(1) != "b"
+
+/** My mistakes and blunders (rules 1-4 of the design); the MultiPV check happens later. */
+fun puzzleCandidates(game: GameEntity, plies: List<PlyAnalysisEntity>, me: String): List<Candidate> {
+    val byPly = plies.associateBy { it.ply }
+    return plies.mapNotNull { p ->
+        val white = whiteToMove(p.fen)
+        val mine = (if (white) game.whiteUsername else game.blackUsername).equals(me, ignoreCase = true)
+        val cls = p.classification
+        val move = p.move
+        if (!mine || move == null || (cls != Classification.MISTAKE.name && cls != Classification.BLUNDER.name)) return@mapNotNull null
+        if (p.bestMove == null || p.bestMove == move) return@mapNotNull null
+        val next = byPly[p.ply + 1] ?: return@mapNotNull null
+        val before = winPercent(p.cp, p.mate, white)
+        val after = winPercent(next.cp, next.mate, !white)
+        val moverBefore = if (white) before else 100 - before
+        if (moverBefore < PuzzleRules.MIN_WIN_BEFORE) return@mapNotNull null
+        Candidate(p.ply, p.fen, move, cls, winDrop(before, after, white))
+    }
+}
+
+/** UCI moves of [lines] (best first) within ACCEPT win% of line 1, for the side to move in [fen]. */
+fun acceptedMoves(fen: String, lines: List<EngineEval>): List<String> {
+    val white = whiteToMove(fen)
+    fun win(e: EngineEval) = winPercent(e.cpWhite, e.mateWhite, white).let { if (white) it else 100 - it }
+    val best = lines.firstOrNull() ?: return emptyList()
+    return lines.filter { win(best) - win(it) <= PuzzleRules.ACCEPT }.mapNotNull { it.bestMove }
+}
+
+fun judge(solution: String, accepted: List<String>, played: String, uci: String): Verdict = when {
+    uci in accepted -> if (uci == solution) Verdict.CORRECT_BEST else Verdict.CORRECT_OK
+    uci == played -> Verdict.PLAYED
+    else -> Verdict.WRONG
+}
