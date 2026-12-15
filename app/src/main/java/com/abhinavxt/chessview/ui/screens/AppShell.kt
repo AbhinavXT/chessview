@@ -29,19 +29,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.ui.components.PlayerMenu
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.ImportUiState
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 import kotlinx.coroutines.launch
 
 private enum class PlayerDialog { None, Add, Manage }
 
 @Composable
-fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
+fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel) {
     val nav = rememberNavState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -71,6 +75,9 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
         view.keepScreenOn = running
         onDispose { view.keepScreenOn = false }
     }
+
+    val inTactics = nav.current is Route.TacticsSession
+    LaunchedEffect(inTactics) { if (!inTactics) tactics.end() } // leaving the session discards it
 
     BackHandler(enabled = nav.stack.isNotEmpty() || nav.tab != Tab.Games) { nav.back() }
 
@@ -110,6 +117,12 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
             when (val r = nav.current) {
                 is Route.Game -> GameDetailScreen(vm, r.url, r.ply, onBack = { nav.back() })
                 Route.PuzzleSession -> PuzzleSessionScreen(puzzles, openGameAt, onBack = { nav.back() })
+                is Route.TacticsSession -> {
+                    val context = LocalContext.current
+                    TacticsSessionScreen(tactics, r.theme, onOpenLichess = { id ->
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lichess.org/training/$id")))
+                    }, onBack = { nav.back() })
+                }
                 is Route.OpeningGames -> OpeningGamesScreen(vm, r.family, r.side, openGame, onBack = { nav.back() })
                 null -> holder.SaveableStateProvider(nav.tab.name) {
                     when (nav.tab) {

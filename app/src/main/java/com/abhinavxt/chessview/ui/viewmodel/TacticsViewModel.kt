@@ -1,0 +1,213 @@
+package com.abhinavxt.chessview.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.abhinavxt.chessview.chess.Position
+import com.abhinavxt.chessview.chess.sqIndex
+import com.abhinavxt.chessview.data.database.LichessPuzzleDao
+import com.abhinavxt.chessview.data.database.LichessPuzzleEntity
+import com.abhinavxt.chessview.data.puzzles.LineStep
+import com.abhinavxt.chessview.data.puzzles.NAMES
+import com.abhinavxt.chessview.data.puzzles.PuzzleRating
+import com.abhinavxt.chessview.data.puzzles.TacticsImportState
+import com.abhinavxt.chessview.data.puzzles.nextReview
+import com.abhinavxt.chessview.data.puzzles.pickTheme
+import com.abhinavxt.chessview.data.puzzles.startFen
+import com.abhinavxt.chessview.data.puzzles.step
+import com.abhinavxt.chessview.data.puzzles.themeName
+import com.abhinavxt.chessview.data.puzzles.themeStats
+import com.abhinavxt.chessview.data.puzzles.trainableThemes
+import com.abhinavxt.chessview.data.puzzles.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlin.random.Random
+
+enum class TPhase { IDLE, LOADING, ASK, WRONG, SOLVED, SHOWN, EMPTY }
+
+/** Everything the Lichess session screen draws; the screen never reads [LichessPuzzleEntity]. */
+data class TacticsUi(
+    val phase: TPhase = TPhase.IDLE,
+    val fen: String = "",
+    val flipped: Boolean = false,
+    val highlight: Pair<Int, Int>? = null,
+    val prompt: String = "",
+    val rating: String = "",
+    val title: String = "",
+    val themes: String? = null, // hidden until the puzzle is answered, as they give the answer away
+    val puzzleId: String = "",
+    val locked: Boolean = false, // an animation is running
+    val counted: Boolean = true, // false once the first attempt failed
+)
+
+private const val MAX_REVIEWS = 3
+private val WINDOWS = listOf(150, 400, 5000)
+
+private fun squares(uci: String) = sqIndex(uci.substring(0, 2)) to sqIndex(uci.substring(2, 4))
+
+class TacticsViewModel(
+    private val dao: LichessPuzzleDao,
+    private val importState: StateFlow<TacticsImportState>,
+    private val startImport: () -> Unit,
+    loadRating: () -> PuzzleRating,
+    private val saveRating: (PuzzleRating) -> Unit,
+    private val random: Random = Random.Default,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val replyDelayMs: Long = 400,
+) : ViewModel() {
+    private val _ui = MutableStateFlow(TacticsUi())
+    val ui: StateFlow<TacticsUi> = _ui
+
+    private var rating = loadRating()
+    private var theme: String? = null
+    private var job: Job? = null
+    private val served = HashSet<String>()
+    private var reviews = 0
+
+    // current puzzle
+    private var puzzle: LichessPuzzleEntity? = null
+    private var moves = emptyList<String>()
+    private var fen = ""      // position the solver is to move in
+    private var idx = 1       // index of the solver's next expected move
+    private var failed = false
+    private var recorded = false
+
+    /** Starts a session unless one is running (rotation and process restore re-enter here). */
+    fun ensureStarted(theme: String?) {
+        if (_ui.value.phase != TPhase.IDLE) return
+        this.theme = theme
+        served.clear(); reviews = 0
+        next()
+    }
+
+    /** Back to idle; the next [ensureStarted] begins a fresh session. */
+    fun end() {
+        job?.cancel(); puzzle = null
+        _ui.value = TacticsUi()
+    }
+
+    fun next() {
+        job?.cancel()
+        _ui.value = TacticsUi(phase = TPhase.LOADING, title = "Preparing puzzles…", rating = ratingText())
+        job = viewModelScope.launch {
+            startImport()
+            val s = importState.first { it is TacticsImportState.Done || it is TacticsImportState.Error }
+            if (s is TacticsImportState.Error) { _ui.value = TacticsUi(phase = TPhase.EMPTY, title = s.message); return@launch }
+            val p = pick()
+            if (p == null) { _ui.value = TacticsUi(phase = TPhase.EMPTY, title = "You have tried every puzzle here."); return@launch }
+            load(p)
+        }
+    }
+
+    private suspend fun pick(): LichessPuzzleEntity? {
+        val t = now()
+        if (reviews < MAX_REVIEWS) {
+            // A just-failed puzzle is due again at once (box 0), so skip what this session already served.
+            dao.dueReviews(t, served.size + 1).firstOrNull { it.id !in served }?.let { reviews++; return it }
+        }
+        val exclude = served.toList()
+        val r = rating.display
+        val fixed = theme
+        if (fixed != null) return pickIn(fixed, r, exclude)
+        val stats = themeStats(dao.observeAttempted().first().map { Triple(it.themes, it.attempts, it.failures) })
+        val candidates = NAMES.keys.toMutableList()
+        while (candidates.isNotEmpty()) {
+            val th = pickTheme(stats, candidates, random) ?: return null
+            pickIn(th, r, exclude)?.let { return it }
+            candidates.remove(th) // exhausted for this rating, try another theme
+        }
+        return null
+    }
+
+    private suspend fun pickIn(theme: String, r: Int, exclude: List<String>): LichessPuzzleEntity? {
+        for (w in WINDOWS) dao.pickNew(theme, r - w, r + w, exclude)?.let { return it }
+        return null
+    }
+
+    private suspend fun load(p: LichessPuzzleEntity) {
+        served += p.id
+        puzzle = p; moves = p.moves.split(' '); failed = false; recorded = false; idx = 1
+        _ui.value = TacticsUi(
+            phase = TPhase.LOADING, fen = p.fen, flipped = p.fen.split(' ')[1] == "w", // the solver is the side not to move in p.fen
+            rating = ratingText(p), puzzleId = p.id, locked = true, prompt = "Get ready…",
+        )
+        delay(replyDelayMs + 100)
+        fen = startFen(p.fen, moves[0])
+        _ui.value = _ui.value.copy(phase = TPhase.ASK, fen = fen, highlight = squares(moves[0]), locked = false, prompt = prompt())
+    }
+
+    private fun prompt() = "Find the best move for ${if (fen.split(' ')[1] == "w") "White" else "Black"}"
+
+    private fun ratingText(p: LichessPuzzleEntity? = puzzle) =
+        "Your rating ${rating.display}${if (rating.provisional) " ?" else ""}" + (p?.let { " · Puzzle ${it.rating}" } ?: "")
+
+    private fun revealThemes() = puzzle?.let { p -> trainableThemes(p.themes).joinToString(", ") { themeName(it) } }
+
+    fun submit(uci: String) {
+        val p = puzzle ?: return
+        val cur = _ui.value
+        if (cur.phase != TPhase.ASK || cur.locked) return
+        job = viewModelScope.launch {
+            val before = fen
+            val after = Position.fromFen(before).play(uci).fen
+            when (val r = step(before, moves, idx, uci)) {
+                LineStep.Wrong -> {
+                    record(p, false)
+                    _ui.value = cur.copy(phase = TPhase.WRONG, fen = after, highlight = squares(uci), locked = true, counted = false, rating = ratingText())
+                    delay(600)
+                    _ui.value = _ui.value.copy(fen = before, highlight = null, locked = false)
+                }
+                LineStep.Solved -> {
+                    if (!failed) record(p, true)
+                    _ui.value = cur.copy(phase = TPhase.SOLVED, fen = after, highlight = squares(uci), themes = revealThemes(), counted = !failed, rating = ratingText())
+                }
+                is LineStep.Continue -> {
+                    _ui.value = cur.copy(fen = after, highlight = squares(uci), locked = true)
+                    delay(replyDelayMs)
+                    fen = Position.fromFen(after).play(r.reply).fen
+                    idx += 2
+                    _ui.value = _ui.value.copy(fen = fen, highlight = squares(r.reply), locked = false)
+                }
+            }
+        }
+    }
+
+    fun tryAgain() {
+        if (_ui.value.phase == TPhase.WRONG && !_ui.value.locked) _ui.value = _ui.value.copy(phase = TPhase.ASK, highlight = null)
+    }
+
+    /** Plays the rest of the line. Revealing before solving counts as a failure. */
+    fun showSolution() {
+        val p = puzzle ?: return
+        val cur = _ui.value
+        if (cur.locked || cur.phase !in setOf(TPhase.ASK, TPhase.WRONG)) return
+        record(p, false)
+        job = viewModelScope.launch {
+            _ui.value = cur.copy(phase = TPhase.SHOWN, fen = fen, locked = true, counted = false, themes = revealThemes(), rating = ratingText())
+            var i = idx
+            while (i < moves.size) {
+                fen = Position.fromFen(fen).play(moves[i]).fen
+                _ui.value = _ui.value.copy(fen = fen, highlight = squares(moves[i]))
+                i++
+                if (i < moves.size) delay(replyDelayMs)
+            }
+            _ui.value = _ui.value.copy(locked = false)
+        }
+    }
+
+    /** First result per puzzle only: it alone feeds the rating and the Leitner box; retries are practice. */
+    private fun record(p: LichessPuzzleEntity, solved: Boolean) {
+        if (!solved) failed = true
+        if (recorded) return
+        recorded = true
+        val t = now()
+        val (box, dueAt) = nextReview(p.box, solved, t)
+        if (p.attempts == 0) { rating = rating.update(p.rating, solved); saveRating(rating) }
+        viewModelScope.launch {
+            dao.recordResult(p.id, if (solved) 0 else 1, if (solved) "SOLVED" else "FAILED", t, box, dueAt)
+        }
+    }
+}
