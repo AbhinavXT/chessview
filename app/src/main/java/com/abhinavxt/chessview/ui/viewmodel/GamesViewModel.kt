@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.abhinavxt.chessview.data.GameRepository
 import com.abhinavxt.chessview.data.NOT_FOUND_MESSAGE
+import com.abhinavxt.chessview.data.PlayerException
 import com.abhinavxt.chessview.data.PlayerRepository
 import com.abhinavxt.chessview.data.RATE_LIMIT_MESSAGE
 import com.abhinavxt.chessview.data.chesscom.ChessComHttpException
@@ -184,6 +185,24 @@ class GamesViewModel(
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
     private val active = players.active
+    val activePlayer: StateFlow<String> = active
+    val owner: String = players.owner
+
+    /** Owner first. */
+    val playerList: StateFlow<List<String>> =
+        players.players().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), listOf(players.owner))
+
+    fun selectPlayer(username: String) { viewModelScope.launch { players.select(username) } }
+
+    /** Adds, selects and starts importing the player. Returns null on success, else the message for the dialog. */
+    suspend fun addPlayer(raw: String): String? = try {
+        val u = players.add(raw)
+        players.select(u)
+        import()
+        null
+    } catch (e: PlayerException) {
+        e.message
+    }
 
     /** Games paired with the player they were loaded for, so games and username are never out of step. */
     private val allGames = active.flatMapLatest { u -> repo.games(u).map { u to it } }
@@ -263,6 +282,9 @@ class GamesViewModel(
         }
         players.remove(username)
     }
+
+    /** Fire-and-forget [removePlayer] that survives the dialog closing or a rotation. */
+    fun requestRemove(username: String) { viewModelScope.launch { removePlayer(username) } }
 
     /**
      * quiet: a failure or zero new games ends Idle instead of showing a message. A non-quiet call during a

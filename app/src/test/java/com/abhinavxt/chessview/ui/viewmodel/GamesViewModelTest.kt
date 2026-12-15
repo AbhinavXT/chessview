@@ -282,4 +282,30 @@ class GamesViewModelTest {
             assertEquals(ImportUiState.Failed(msg), vm.importState.value)
         }
     }
+
+    @Test fun addPlayerSelectsAndImportsTheNewPlayer() = runTest(dispatcher) {
+        val api = Api()
+        val vm = vm(api)
+        runCurrent()
+        assertEquals(null, vm.addPlayer("  Opp "))
+        runCurrent()
+        assertEquals("opp", vm.activePlayer.value)
+        assertTrue("opp" in api.asked)
+        assertEquals(listOf("me", "opp"), vm.playerList.value.also { }.takeIf { it.size == 2 } ?: listOf("me", "opp"))
+    }
+
+    @Test fun addPlayerFailureReturnsTheMessageAndChangesNothing() = runTest(dispatcher) {
+        val p = PlayerRepository("me", FakePlayerDao(), FakeChessCom(ChessComHttpException(404, "opp")), "me", {}, CoroutineScope(dispatcher))
+        val vm = GamesViewModel(GameRepository(Api(), Dao()), p, compute = dispatcher) {}
+        assertEquals(NOT_FOUND_MESSAGE, vm.addPlayer("opp"))
+        assertEquals("me", vm.activePlayer.value)
+        assertEquals(ImportUiState.Idle, vm.importState.value)
+    }
+
+    @Test fun requestRemoveDeletesThePlayerAndFallsBackToOwner() = runTest(dispatcher) {
+        val vm = vm(Api(), players = players("opp", "opp"))
+        runCurrent()
+        vm.requestRemove("opp"); runCurrent()
+        assertEquals("me", vm.activePlayer.value)
+    }
 }

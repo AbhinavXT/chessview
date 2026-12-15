@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -66,7 +67,8 @@ internal fun groupByMonth(games: List<MyGame>, zone: ZoneId = ZoneId.systemDefau
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GamesScreen(vm: GamesViewModel, onOpenGame: (url: String) -> Unit) {
+fun GamesScreen(vm: GamesViewModel, playerMenu: @Composable RowScope.() -> Unit, onOpenGame: (url: String) -> Unit) {
+    val player by vm.activePlayer.collectAsStateWithLifecycle()
     val importState by vm.importState.collectAsStateWithLifecycle()
     val insights by vm.insights.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
@@ -86,12 +88,13 @@ fun GamesScreen(vm: GamesViewModel, onOpenGame: (url: String) -> Unit) {
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-        topBar = { TabTopBar("Games", importState, onSync = { vm.import() }, scrollBehavior = scroll) },
+        topBar = { TabTopBar("Games", importState, onSync = { vm.import() }, actions = playerMenu, scrollBehavior = scroll) },
     ) { p ->
         val ins = insights
         when {
             ins == null || groups == null -> Box(Modifier.fillMaxSize().padding(p), Alignment.Center) { CircularProgressIndicator() }
-            ins.games.isEmpty() -> EmptyState("No games yet", "Pull down or tap sync to import your chess.com games.", Modifier.padding(p), "Import" to { vm.import() })
+            ins.games.isEmpty() -> if (importState is ImportUiState.Running) EmptyState("Importing $player\u2019s games\u2026", "This can take a while for a long history. Games appear as each month arrives.", Modifier.padding(p))
+            else EmptyState("No games for $player yet", "Pull down or tap sync to import their chess.com games.", Modifier.padding(p), "Import" to { vm.import() })
             else -> PullToRefreshBox(
                 isRefreshing = importState is ImportUiState.Running,
                 onRefresh = { vm.import() },

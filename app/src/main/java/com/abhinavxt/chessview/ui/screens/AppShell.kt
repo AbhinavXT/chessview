@@ -2,6 +2,11 @@ package com.abhinavxt.chessview.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import com.abhinavxt.chessview.ui.components.PlayerMenu
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
@@ -40,6 +45,16 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
     val scope = rememberCoroutineScope()
     val holder = rememberSaveableStateHolder()
     val state by vm.importState.collectAsStateWithLifecycle()
+    val active by vm.activePlayer.collectAsStateWithLifecycle()
+    val playerList by vm.playerList.collectAsStateWithLifecycle()
+    var dialog by rememberSaveable { mutableStateOf("") } // "", "add" or "manage"
+    val playerMenu: @Composable RowScope.() -> Unit = {
+        PlayerMenu(active, playerList, vm.owner, vm::selectPlayer, onAdd = { dialog = "add" }, onManage = { dialog = "manage" })
+    }
+    when (dialog) {
+        "add" -> AddPlayerDialog(vm::addPlayer, onDismiss = { dialog = "" })
+        "manage" -> ManagePlayersDialog(playerList, vm.owner, vm::requestRemove, onDismiss = { dialog = "" })
+    }
 
     val batch by puzzles.batch.collectAsStateWithLifecycle()
     val running = batch != null && batch?.finished != true
@@ -90,10 +105,10 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
                 is Route.OpeningGames -> OpeningGamesScreen(vm, r.family, r.side, openGame, onBack = { nav.back() })
                 null -> holder.SaveableStateProvider(nav.tab.name) {
                     when (nav.tab) {
-                        Tab.Games -> GamesScreen(vm, openGame)
-                        Tab.Stats -> StatsScreen(vm, openGame)
-                        Tab.Puzzles -> PuzzlesScreen(puzzles) { nav.push(Route.PuzzleSession) }
-                        Tab.Openings -> OpeningsScreen(vm) { family, side -> nav.push(Route.OpeningGames(family, side)) }
+                        Tab.Games -> GamesScreen(vm, playerMenu, openGame)
+                        Tab.Stats -> StatsScreen(vm, playerMenu, openGame)
+                        Tab.Puzzles -> PuzzlesScreen(puzzles, active, playerMenu) { nav.push(Route.PuzzleSession) }
+                        Tab.Openings -> OpeningsScreen(vm, playerMenu) { family, side -> nav.push(Route.OpeningGames(family, side)) }
                     }
                 }
             }
