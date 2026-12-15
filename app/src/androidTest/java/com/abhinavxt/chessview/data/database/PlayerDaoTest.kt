@@ -81,9 +81,45 @@ class PlayerDaoTest {
 
     @Test fun removingAPlayerWithUnderscoreLeavesLookalikeArchives() = runBlocking {
         val g = db.gameDao()
+        dao.insert(PlayerEntity("a_b", 1))
         g.upsertArchive(ArchiveEntity("https://api.chess.com/pub/player/a_b/games/2024/01", null, 1))
         g.upsertArchive(ArchiveEntity("https://api.chess.com/pub/player/axb/games/2024/01", null, 1))
         dao.removePlayer("a_b", keep = listOf("2im2im"))
         assertEquals(listOf("https://api.chess.com/pub/player/axb/games/2024/01"), g.archives().map { it.url })
+    }
+
+    @Test fun removePlayerLeavesUnrelatedGamesAndDeletesOnlyTheirs() = runBlocking {
+        val g = db.gameDao()
+        val (xy, bz) = g.insertGames(listOf(game("xy", "X", "Y"), game("bz", "B", "Z")))
+        analyse(xy); analyse(bz)
+        db.puzzleDao().insertNew(listOf(puzzle(xy, 2, "w"), puzzle(bz, 2, "b"), puzzle(bz, 3, "w")))
+        dao.insert(PlayerEntity("b", 1))
+
+        dao.removePlayer("B", keep = listOf("2im2im"))
+
+        assertEquals(1, db.analysisDao().plies(xy).size)
+        assertEquals(1, db.puzzleDao().forGame(xy).size)
+        assertEquals(emptyList<PlyAnalysisEntity>(), db.analysisDao().plies(bz))
+        assertEquals(emptyList<PuzzleEntity>(), db.puzzleDao().forGame(bz))
+        assertEquals(listOf("xy"), g.observeGames("x").first().map { it.url })
+        assertEquals(emptyList<GameEntity>(), g.observeGames("z").first())
+    }
+
+    @Test fun removingAnUntrackedUsernameDeletesNothing() = runBlocking {
+        val g = db.gameDao()
+        val (own, q) = g.insertGames(listOf(game("own", "2im2im", "y"), game("q", "Q", "z")))
+        analyse(own); analyse(q)
+        db.puzzleDao().insertNew(listOf(puzzle(own, 2, "w"), puzzle(q, 2, "w")))
+        g.upsertArchive(ArchiveEntity("https://api.chess.com/pub/player/2im2im/games/2024/01", null, 1))
+
+        dao.removePlayer("2im2im", keep = emptyList())
+        dao.removePlayer("Q", keep = listOf("2im2im"))
+
+        assertEquals(1, db.analysisDao().plies(own).size)
+        assertEquals(1, db.analysisDao().plies(q).size)
+        assertEquals(1, db.puzzleDao().forGame(own).size)
+        assertEquals(1, db.puzzleDao().forGame(q).size)
+        assertEquals(1, g.archives().size)
+        assertEquals(1, g.observeGames("q").first().size)
     }
 }
