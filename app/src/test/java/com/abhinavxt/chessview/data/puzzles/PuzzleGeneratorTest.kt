@@ -29,7 +29,7 @@ class PuzzleGeneratorTest {
     // ply 0: my blunder; ply 1 follows; ply 2: my blunder; ply 3 follows; final ply has no move
     private val plies = listOf(
         ply(0, start, 100, "BLUNDER"), ply(1, blackFen, -400, "GOOD"),
-        ply(2, start.replace("w KQkq", "w KQkq") + " ", 100, "MISTAKE", "a2a3"), ply(3, blackFen, -300, "GOOD"),
+        ply(2, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 1", 100, "MISTAKE", "a2a3"), ply(3, blackFen, -300, "GOOD"),
         ply(4, start, 0, null, null),
     )
 
@@ -96,8 +96,13 @@ class PuzzleGeneratorTest {
 
     @Test fun playedNeverAccepted() = runBlocking {
         val db = FakePuzzles()
-        PuzzleGenerator(FakeAnalysis(plies), db, "2im2im", { listOf(ev(100, "g1f3"), ev(99, "e2e4"), ev(-300, "b2b4")) }).generate(game)
-        assertTrue(db.rows.none { "e2e4" in it.accepted.split(' ') && it.played == "e2e4" })
+        var n = 0
+        // ply 0 played e2e4, which sits as line 2 within ACCEPT of the best line
+        val withPlayed = listOf(ev(100, "g1f3"), ev(99, "e2e4"), ev(-300, "b2b4"))
+        PuzzleGenerator(FakeAnalysis(plies), db, "2im2im", { if (n++ == 0) withPlayed else unique }).generate(game)
+        val p0 = db.rows.single { it.ply == 0 }
+        assertEquals("e2e4", p0.played)
+        assertEquals("g1f3", p0.accepted)
     }
 
     @Test fun crashRetriedOnceThenThrowsWithNothingWritten() = runBlocking {
@@ -109,7 +114,7 @@ class PuzzleGeneratorTest {
 
         val db2 = FakePuzzles()
         var c2 = 0
-        val bad = PuzzleGenerator(FakeAnalysis(plies), db2, "2im2im", { if (c2++ < 2 && true) throw EngineCrashedException("x") else unique })
+        val bad = PuzzleGenerator(FakeAnalysis(plies), db2, "2im2im", { if (c2++ < 2) throw EngineCrashedException("x") else unique })
         try { bad.generate(game); fail() } catch (_: EngineCrashedException) {}
         assertEquals(0, db2.writes)
     }
@@ -117,7 +122,7 @@ class PuzzleGeneratorTest {
     @Test fun incompleteAnalysisDoesNothing() = runBlocking {
         val db = FakePuzzles()
         val partial = plies.map { if (it.ply == 1) it.copy(classification = null) else it }
-        PuzzleGenerator(FakeAnalysis(partial), db, "2im2im", { fail(); unique }).generate(game)
+        PuzzleGenerator(FakeAnalysis(partial), db, "2im2im", { throw AssertionError("engine must not be called") }).generate(game)
         assertEquals(0, db.writes)
     }
 
