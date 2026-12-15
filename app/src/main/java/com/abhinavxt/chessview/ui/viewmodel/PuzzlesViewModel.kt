@@ -1,0 +1,181 @@
+package com.abhinavxt.chessview.ui.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.abhinavxt.chessview.chess.Position
+import com.abhinavxt.chessview.chess.sqIndex
+import com.abhinavxt.chessview.data.database.GameDao
+import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.database.PuzzleDao
+import com.abhinavxt.chessview.data.database.PuzzleEntity
+import com.abhinavxt.chessview.data.database.PuzzleStats
+import com.abhinavxt.chessview.data.puzzles.Verdict
+import com.abhinavxt.chessview.data.puzzles.judge
+import com.abhinavxt.chessview.ui.components.bestLine
+import com.abhinavxt.chessview.data.puzzles.nextReview
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+const val SESSION_SIZE = 10
+
+/** Everything the session screen draws for one puzzle; the screen never reads [PuzzleEntity]. */
+data class PuzzleCard(
+    val fen: String,
+    val flipped: Boolean,
+    val prompt: String,
+    val highlight: Pair<Int, Int>?,
+    val gameUrl: String?,
+    val gamePly: Int?,
+)
+
+/** What to show after a move or after "Show solution". [fenAfter] is the board with the move played. */
+data class PuzzleOutcome(
+    val verdict: Verdict?, // null for a revealed solution
+    val correct: Boolean,
+    val title: String,
+    val detail: String?,
+    val fenAfter: String,
+    val highlight: Pair<Int, Int>?,
+)
+
+private fun squares(uci: String) = if (uci.length >= 4) sqIndex(uci.substring(0, 2)) to sqIndex(uci.substring(2, 4)) else null
+
+private fun mark(c: String) = if (c == "BLUNDER") "??" else "?"
+
+private fun playOrNull(fen: String, uci: String) = try { Position.fromFen(fen).play(uci).fen } catch (_: IllegalArgumentException) { fen }
+
+private fun sanOrUci(fen: String, uci: String) = try { Position.fromFen(fen).uciToSan(uci) } catch (_: IllegalArgumentException) { uci }
+
+/** The queue is a snapshot taken at the start: answering never changes it. */
+class PuzzleSession(val id: Int, val puzzles: List<PuzzleEntity>, val games: Map<Long, GameEntity>) {
+    val cards: List<PuzzleCard> = puzzles.map { p ->
+        val g = games[p.gameId]
+        val flipped = p.fen.split(' ').getOrNull(1) == "b"
+        val move = p.fen.split(' ').getOrNull(5)?.toIntOrNull() ?: (p.ply / 2 + 1)
+        val opp = g?.let { if (flipped) it.whiteUsername else it.blackUsername }
+        val prompt = "Move $move" + (opp?.let { " vs $it" } ?: "") + " · You played ${sanOrUci(p.fen, p.played)}${mark(p.classification)} " +
+            "(${p.classification.lowercase()}). Find a better move."
+        PuzzleCard(p.fen, flipped, prompt, squares(p.played), g?.url, p.ply)
+    }
+
+    /** Pure: the same answer always maps to the same outcome. */
+    fun outcome(index: Int, uci: String): PuzzleOutcome {
+        val p = puzzles[index]
+        val v = judge(p.solution, p.accepted.split(' '), p.played, uci)
+        val ok = v == Verdict.CORRECT_BEST || v == Verdict.CORRECT_OK
+        val (title, detail) = when (v) {
+            Verdict.CORRECT_BEST -> "Correct" to null
+            Verdict.CORRECT_OK -> "Correct" to "Best was ${sanOrUci(p.fen, p.solution)}"
+            Verdict.PLAYED -> "That's the move you played" to null
+            Verdict.WRONG -> "Not quite" to null
+        }
+        return PuzzleOutcome(v, ok, title, detail, playOrNull(p.fen, uci), squares(uci))
+    }
+
+    fun solution(index: Int): PuzzleOutcome {
+        val p = puzzles[index]
+        val line = bestLine(p.fen, p.pv).ifEmpty { sanOrUci(p.fen, p.solution) }
+        return PuzzleOutcome(null, false, "Solution", line, playOrNull(p.fen, p.solution), squares(p.solution))
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PuzzlesViewModel(
+    private val puzzleDao: PuzzleDao,
+    private val gameDao: GameDao,
+    private val host: AnalysisHost,
+    private val backfill: suspend (List<GameEntity>) -> Unit,
+    private val claimBackfill: () -> Boolean,
+    private val appScope: CoroutineScope,
+    private val now: () -> Long = System::currentTimeMillis,
+) : ViewModel() {
+    private val statsAt = MutableStateFlow(now())
+
+    /** Re-subscribed by [refresh], since "due" is relative to the time of subscription. */
+    val stats: StateFlow<PuzzleStats?> = statsAt.flatMapLatest { puzzleDao.observeStats(it) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val batch: StateFlow<BatchProgress?> = host.batch
+
+    /** Games a batch would analyse right now (at most [BATCH_SIZE]). */
+    val pending = MutableStateFlow(0)
+
+    private val baseline = MutableStateFlow(0)
+
+    /** Puzzles created since the batch was started. */
+    val newPuzzles: StateFlow<Int> = combine(stats, baseline) { s, b -> ((s?.total ?: 0) - b).coerceAtLeast(0) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Call when the tab is shown: backfills once per process, then re-reads the counts. */
+    fun onTabShown() {
+        if (claimBackfill()) appScope.launch {
+            try {
+                backfill(gameDao.observeGames().first())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("PuzzlesViewModel", "Backfill failed", e)
+            }
+        }
+        refresh()
+    }
+
+    fun refresh() {
+        statsAt.value = now()
+        viewModelScope.launch { pending.value = gameDao.unanalysed(BATCH_SIZE).size }
+    }
+
+    fun startBatch() {
+        baseline.value = stats.value?.total ?: 0
+        viewModelScope.launch { host.startBatch(gameDao.unanalysed(BATCH_SIZE)) }
+    }
+
+    fun cancelBatch() = host.cancelBatch()
+
+    private val _session = MutableStateFlow<PuzzleSession?>(null)
+    val session: StateFlow<PuzzleSession?> = _session
+
+    /** First-answer result per queue index: true = solved. */
+    private val _results = MutableStateFlow<Map<Int, Boolean>>(emptyMap())
+    val results: StateFlow<Map<Int, Boolean>> = _results
+
+    private var sessionCount = 0
+
+    /** Loads the queue (lowest box first), then calls [onReady]; [practise] ignores due dates. */
+    fun startSession(practise: Boolean, onReady: () -> Unit = {}) {
+        viewModelScope.launch {
+            val queue = puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE)
+            val games = gameDao.observeGames().first().filter { g -> queue.any { it.gameId == g.id } }.associateBy { it.id }
+            _results.value = emptyMap()
+            _session.value = PuzzleSession(++sessionCount, queue, games)
+            onReady()
+        }
+    }
+
+    /** Judges [uci] for puzzle [index]. Only the first answer to a puzzle is recorded; later ones are practice. */
+    fun answer(index: Int, uci: String): PuzzleOutcome {
+        val s = _session.value ?: error("No session")
+        val out = s.outcome(index, uci)
+        val p = s.puzzles[index]
+        synchronized(this) {
+            if (index in _results.value) return out
+            _results.value += index to out.correct
+        }
+        val t = now()
+        val (box, dueAt) = nextReview(p.box, out.correct, t)
+        viewModelScope.launch {
+            puzzleDao.recordResult(p.gameId, p.ply, if (out.correct) 0 else 1, if (out.correct) "SOLVED" else "FAILED", t, box, dueAt)
+        }
+        return out
+    }
+}

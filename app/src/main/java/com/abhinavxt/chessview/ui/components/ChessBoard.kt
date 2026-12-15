@@ -76,7 +76,10 @@ fun ChessBoard(
     onSquareTap: ((Int) -> Unit)? = null,
 ) {
     val cells = remember(fen) { parsePlacement(fen) }
-    val desc = remember(cells) { describePosition(cells) }
+    val desc = remember(cells, fen, onSquareTap != null) {
+        if (onSquareTap == null) describePosition(cells)
+        else "${if (fen.split(' ').getOrNull(1) == "b") "Black" else "White"} to move. Tap a piece, then a square. " + describePosition(cells).removePrefix("Final position. ")
+    }
     val measurer = rememberTextMeasurer()
     val latestTap by rememberUpdatedState(onSquareTap)
     val tapModifier = if (onSquareTap == null) Modifier else Modifier.pointerInput(flipped) {

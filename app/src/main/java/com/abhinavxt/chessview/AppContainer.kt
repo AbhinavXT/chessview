@@ -28,11 +28,15 @@ class AppContainer(context: Context) {
     }
 
     private val database = AppDatabase.create(context)
+    val gameDao = database.gameDao()
+    val puzzleDao = database.puzzleDao()
     val gameRepository = GameRepository(ChessComClient("ChessView/1 (personal Android app)"), database.gameDao())
 
     val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { engine.analyse(it) }) }
 
-    /** Outlives every screen so an analysis carries on after the user leaves the game. */
+    /** Outlives every screen: analysis and the puzzle backfill carry on after the user leaves. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     val analysisHost by lazy {
         AnalysisHost(database.analysisDao(), { g ->
             analysisRunner.analyse(g).onSuccess {
@@ -41,7 +45,7 @@ class AppContainer(context: Context) {
                     Log.w("PuzzleGenerator", "Generation failed for game ${g.id}", e)
                 }
             }
-        }, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        }, appScope)
     }
 
     val puzzleGenerator by lazy {

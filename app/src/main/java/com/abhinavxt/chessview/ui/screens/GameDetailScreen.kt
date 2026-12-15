@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.R
-import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.chess.sqIndex
 import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
@@ -61,6 +60,7 @@ import com.abhinavxt.chessview.ui.components.classificationColour
 import com.abhinavxt.chessview.ui.components.evalText
 import com.abhinavxt.chessview.ui.components.verdictText
 import com.abhinavxt.chessview.ui.components.winSeries
+import com.abhinavxt.chessview.ui.components.bestLine
 import com.abhinavxt.chessview.ui.components.MoveList
 import com.abhinavxt.chessview.ui.components.ResultBadge
 import com.abhinavxt.chessview.ui.components.SideDot
@@ -75,7 +75,7 @@ import com.abhinavxt.chessview.ui.viewmodel.Review
 import kotlinx.coroutines.launch
 
 @Composable
-fun GameDetailScreen(vm: GamesViewModel, url: String, onBack: () -> Unit) {
+fun GameDetailScreen(vm: GamesViewModel, url: String, initialPly: Int?, onBack: () -> Unit) {
     val insights by vm.insights.collectAsStateWithLifecycle()
     val g = insights?.byUrl?.get(url)
     val context = LocalContext.current
@@ -99,7 +99,7 @@ fun GameDetailScreen(vm: GamesViewModel, url: String, onBack: () -> Unit) {
             else -> {
                 val moves = remember(g.url) { PgnParser.parse(g.entity.pgn).sanMoves }
                 val review by remember(url) { vm.review(url) }.collectAsStateWithLifecycle(null)
-                GameDetail(g, moves, review, { vm.analyse(url) }, Modifier.padding(padding))
+                GameDetail(g, moves, review, initialPly, { vm.analyse(url) }, Modifier.padding(padding))
             }
         }
     }
@@ -137,9 +137,9 @@ private class ReviewState(
 }
 
 @Composable
-private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, onAnalyse: () -> Unit, modifier: Modifier) {
+private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialPly: Int?, onAnalyse: () -> Unit, modifier: Modifier) {
     val me = if (g.side == Side.White) g.entity.whiteUsername else g.entity.blackUsername
-    var sel by rememberSaveable(g.url) { mutableStateOf<Int?>(null) } // null = final position
+    var sel by rememberSaveable(g.url) { mutableStateOf(initialPly) } // null = final position
     val n = review?.plies?.size ?: 0
     val rs = ReviewState(g, review, (sel ?: n).coerceIn(0, n), { sel = it.coerceIn(0, n) }, onAnalyse)
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -288,12 +288,6 @@ private fun MoveVerdict(before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, p
         Text("Eval $a \u2192 $b", style = MaterialTheme.typography.bodyMedium.merge(Numeric), color = colour)
     }
 }
-
-/** The stored engine line as SAN, at most [max] moves; empty if it cannot be converted. */
-internal fun bestLine(fen: String, pv: String, max: Int = 6): String = try {
-    var pos = Position.fromFen(fen)
-    pv.split(' ').filter { it.isNotEmpty() }.take(max).map { u -> pos.uciToSan(u).also { pos = pos.play(u) } }.joinToString(" ")
-} catch (_: IllegalArgumentException) { "" }
 
 private fun Side.other() = if (this == Side.White) Side.Black else Side.White
 

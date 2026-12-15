@@ -17,15 +17,19 @@ enum class Tab(val label: String, @DrawableRes val icon: Int) {
     Games("Games", R.drawable.ic_games),
     Stats("Stats", R.drawable.ic_stats),
     Openings("Openings", R.drawable.ic_openings),
+    Puzzles("Puzzles", R.drawable.ic_puzzles),
 }
 
 sealed interface Route {
-    data class Game(val url: String) : Route
+    /** [ply] = position index to open the review at; null = final position. */
+    data class Game(val url: String, val ply: Int? = null) : Route
+    data object PuzzleSession : Route
     data class OpeningGames(val family: String, val side: Side) : Route
 }
 
 internal fun Route.encode(): String = when (this) {
-    is Route.Game -> "game|$url"
+    is Route.Game -> if (ply == null) "game|$url" else "gameat|$ply|$url"
+    Route.PuzzleSession -> "puzzles"
     is Route.OpeningGames -> "opening|${side.name}|$family"
 }
 
@@ -33,6 +37,8 @@ internal fun decodeRoute(s: String): Route? {
     val p = s.split('|', limit = 3)
     return when (p[0]) {
         "game" -> if (p.size >= 2) Route.Game(p.drop(1).joinToString("|")) else null
+        "gameat" -> if (p.size == 3) p[1].toIntOrNull()?.let { Route.Game(p[2], it) } else null
+        "puzzles" -> Route.PuzzleSession
         "opening" -> if (p.size == 3) Side.entries.firstOrNull { it.name == p[1] }?.let { Route.OpeningGames(p[2], it) } else null
         else -> null
     }
