@@ -75,6 +75,13 @@ class GameRepositoryTest {
         assertEquals(3, dao.games.size)
     }
 
+    @Test fun monthHttpErrorPropagatesAndKeepsEarlierMonths() = runTest {
+        val dao = FakeDao()
+        val api = FakeApi(months, failOn = "m2", failure = ChessComHttpException(429, "m2"))
+        try { GameRepository(api, dao).importGames("me"); fail() } catch (e: ChessComHttpException) { assertEquals(429, e.code) }
+        assertEquals(setOf("a", "b"), dao.games.keys)
+    }
+
     @Test fun networkErrorKeepsEarlierMonths() = runTest {
         val dao = FakeDao()
         try { GameRepository(FakeApi(months, failOn = "m2"), dao).importGames("me"); fail() } catch (e: IOException) {}

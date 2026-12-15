@@ -22,8 +22,12 @@ class GameRepository(
     fun games(): Flow<List<GameEntity>> = dao.observeGames()
 
     /**
-     * Returns the number of new games. The name is normalised (callers validate with isValid before adding a player); an unknown or closed account surfaces as ChessComHttpException (404/410) with nothing saved. Any failure surfaces as IOException (other exceptions are wrapped, cause kept; cancellation passes through);
-     * months already saved stay saved. Network I/O runs on the client's IO dispatcher, Room suspends off-main.
+     * Returns the number of new games. The name is normalised (callers validate with isValid before adding a
+     * player); an unknown or closed account surfaces as ChessComHttpException (404/410) with nothing saved.
+     * A ChessComHttpException may also come from a month URL (for example 429), not only the player lookup.
+     * Any failure surfaces as IOException (other exceptions are wrapped, cause kept; cancellation passes
+     * through); months already saved stay saved. Network I/O runs on the client's IO dispatcher, Room
+     * suspends off-main.
      */
     suspend fun importGames(username: String, onProgress: (ImportProgress) -> Unit = {}): Int {
         try {
