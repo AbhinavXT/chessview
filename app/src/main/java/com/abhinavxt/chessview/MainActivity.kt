@@ -15,7 +15,8 @@ import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
     private val viewModel: GamesViewModel by viewModels {
-        viewModelFactory { initializer { GamesViewModel(container.gameRepository, container.playerRepository, container.analysisHost) } }
+        viewModelFactory { initializer { GamesViewModel(container.gameRepository, container.playerRepository, container.analysisHost,
+            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }) } }
     }
 
     private val puzzlesViewModel: PuzzlesViewModel by viewModels {

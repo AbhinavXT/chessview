@@ -26,6 +26,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.resetMain
@@ -281,5 +283,112 @@ class GamesViewModelTest {
             vm.import(); runCurrent()
             assertEquals(ImportUiState.Failed(msg), vm.importState.value)
         }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class EngineLinesViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private val start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    private val afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+
+    private class Fake(val gate: CompletableDeferred<Unit>? = null, val cp: Int = 30) {
+        val calls = mutableListOf<String>()
+        var cancelled = 0
+        val fn: suspend (String) -> List<com.abhinavxt.chessview.engine.EngineEval> = { fen ->
+            calls += fen
+            try { gate?.await() } catch (e: kotlinx.coroutines.CancellationException) { cancelled++; throw e }
+            listOf(com.abhinavxt.chessview.engine.EngineEval(cp, null, "e2e4", listOf("e2e4", "e7e5"), 18))
+        }
+    }
+
+    private fun vm(f: Fake, show: Boolean = true, lines: suspend (String) -> List<com.abhinavxt.chessview.engine.EngineEval> = f.fn) = GamesViewModel(
+        GameRepository(object : ChessComApi {
+            override suspend fun archiveUrls(username: String) = emptyList<String>()
+            override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> = Fetched.Fresh(emptyList(), null)
+        }, object : GameDao {
+            override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(emptyList())
+            override fun observeCount(): Flow<Int> = flowOf(0)
+            override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
+            override suspend fun archives(): List<ArchiveEntity> = emptyList()
+            override suspend fun insertGames(games: List<GameEntity>): List<Long> = emptyList()
+            override suspend fun upsertArchive(archive: ArchiveEntity) {}
+        }),
+        PlayerRepository("me", FakePlayerDao(), FakeChessCom(), "me", {}, CoroutineScope(dispatcher)),
+        compute = dispatcher, lines = lines, initialShowLines = show,
+    ) {}
+
+    @Test fun rapidRequestsMakeOneCall() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f)
+        vm.requestLines(start); vm.requestLines(afterE4); vm.requestLines(start)
+        advanceUntilIdle()
+        assertEquals(listOf(start), f.calls)
+        assertTrue(vm.linesState.value is LinesUi.Ready)
+    }
+
+    @Test fun cacheHitMakesNoCall() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f)
+        vm.requestLines(start); advanceUntilIdle()
+        vm.requestLines(afterE4); advanceUntilIdle()
+        vm.requestLines(start)
+        assertTrue(vm.linesState.value is LinesUi.Ready)
+        advanceUntilIdle()
+        assertEquals(2, f.calls.size)
+    }
+
+    @Test fun newRequestCancelsRunningSearch() = runTest(dispatcher) {
+        val f = Fake(CompletableDeferred()); val vm = vm(f)
+        vm.requestLines(start); advanceTimeBy(LINES_DEBOUNCE_MS + 1); runCurrent()
+        assertEquals(1, f.calls.size)
+        vm.requestLines(afterE4); runCurrent()
+        assertEquals(1, f.cancelled)
+    }
+
+    @Test fun blackToMoveEvalIsWhitePov() = runTest(dispatcher) {
+        val f = Fake(cp = 120); val vm = vm(f)
+        vm.requestLines(afterE4); advanceUntilIdle()
+        val r = vm.linesState.value as LinesUi.Ready
+        assertEquals("+1.2", r.lines.first().eval)
+        assertEquals(18, r.depth)
+    }
+
+    @Test fun offMakesNoCallsAndTurningOnRequestsLast() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f, show = false)
+        vm.requestLines(start); advanceUntilIdle()
+        assertEquals(0, f.calls.size)
+        assertEquals(LinesUi.Off, vm.linesState.value)
+        vm.setShowLines(true); advanceUntilIdle()
+        assertEquals(listOf(start), f.calls)
+    }
+
+    @Test fun initialStateIsIdleAndCancelResets() = runTest(dispatcher) {
+        val f = Fake(CompletableDeferred()); val vm = vm(f)
+        assertEquals(LinesUi.Idle, vm.linesState.value)
+        vm.requestLines(start); advanceTimeBy(LINES_DEBOUNCE_MS + 1); runCurrent()
+        vm.cancelLines(); runCurrent()
+        assertEquals(1, f.cancelled)
+        assertEquals(LinesUi.Idle, vm.linesState.value)
+    }
+
+    @Test fun mateAndStalemateSkipTheEngine() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f)
+        vm.requestLines("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"); advanceUntilIdle()
+        assertEquals("Stalemate", (vm.linesState.value as LinesUi.Ready).note)
+        vm.requestLines("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1"); advanceUntilIdle()
+        assertEquals("Checkmate", (vm.linesState.value as LinesUi.Ready).note)
+        assertEquals(0, f.calls.size)
+    }
+
+    @Test fun crashShowsFriendlyErrorAndIsNotCached() = runTest(dispatcher) {
+        var n = 0
+        val ok = Fake()
+        val vm = vm(Fake().let { ok }, lines = { fen -> if (n++ == 0) throw java.io.IOException("boom") else ok.fn(fen) })
+        vm.requestLines(start); advanceUntilIdle()
+        assertEquals(LinesUi.Error("Engine lines unavailable, try again"), vm.linesState.value)
+        vm.requestLines(start); advanceUntilIdle()
+        assertTrue(vm.linesState.value is LinesUi.Ready)
     }
 }
