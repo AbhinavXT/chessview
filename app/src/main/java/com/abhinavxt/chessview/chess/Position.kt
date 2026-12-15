@@ -98,9 +98,35 @@ class Position private constructor(
         return false
     }
 
+    /** FEN letter of the piece on [sq] (e.g. "e4"), or null when empty. */
+    fun pieceAt(sq: String): Char? = b[sqIndex(sq)].takeIf { it != ' ' }
+
+    /** Squares of [byWhite]'s pieces that attack [sq]; same geometry as [attacked], so pins are ignored. */
+    fun attackersOf(sq: String, byWhite: Boolean): List<String> {
+        val s = sqIndex(sq); val r = s / 8; val c = s % 8
+        val out = ArrayList<String>()
+        fun at(rr: Int, cc: Int, kind: Char) { if (colourAt(rr, cc, byWhite) == kind) out.add(sqName(rr * 8 + cc)) }
+        val pawnDr = if (byWhite) 1 else -1
+        at(r + pawnDr, c - 1, 'P'); at(r + pawnDr, c + 1, 'P')
+        for ((dr, dc) in KNIGHT) at(r + dr, c + dc, 'N')
+        for ((dr, dc) in KING) at(r + dr, c + dc, 'K')
+        for (dirs in SLIDERS) for ((dr, dc) in dirs) {
+            val kinds = if (dirs === DIAG) "BQ" else "RQ"
+            var rr = r + dr; var cc = c + dc
+            while (rr in 0..7 && cc in 0..7) {
+                val p = b[rr * 8 + cc]
+                if (p != ' ') { if (isWhite(p) == byWhite && p.uppercaseChar() in kinds) out.add(sqName(rr * 8 + cc)); break }
+                rr += dr; cc += dc
+            }
+        }
+        return out
+    }
+
     private fun kingSq(white: Boolean) = b.indexOf(if (white) 'K' else 'k')
 
     fun isCheck(): Boolean = kingSq(whiteToMove).let { it >= 0 && attacked(it, !whiteToMove) }
+
+    fun isCheckmate(): Boolean = isCheck() && legalMoveObjs().isEmpty()
 
     private fun pseudoMoves(): List<Move> {
         val out = ArrayList<Move>()

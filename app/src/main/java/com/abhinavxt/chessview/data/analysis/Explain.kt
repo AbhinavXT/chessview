@@ -1,0 +1,148 @@
+package com.abhinavxt.chessview.data.analysis
+
+import com.abhinavxt.chessview.chess.Position
+import com.abhinavxt.chessview.chess.VALUE
+import com.abhinavxt.chessview.chess.forkTargets
+import com.abhinavxt.chessview.chess.isHanging
+import com.abhinavxt.chessview.chess.materialSwing
+import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
+import kotlin.math.abs
+
+enum class ExplanationKind { MISSED_MATE, ALLOWS_MATE, HANGS_PIECE, BAD_CAPTURE, ALLOWS_FORK, MISSED_FORK, MISSED_MATERIAL, ALLOWS }
+
+/** [arrow] is a UCI move to draw: green for what was missed, red for what is allowed. */
+data class Explanation(val kind: ExplanationKind, val text: String, val arrow: String?)
+
+private const val MIN_HANGING_VALUE = 3 // a minor piece or better
+private const val MIN_MATERIAL_SWING = 2 // two pawns' worth
+private val NAMES = mapOf('P' to "pawn", 'N' to "knight", 'B' to "bishop", 'R' to "rook", 'Q' to "queen", 'K' to "king")
+
+/** True when a White-POV [mate] score (0 = side to move is mated) is a win for the given colour. */
+private fun mateFavours(mate: Int?, whiteToMove: Boolean, forWhite: Boolean): Boolean =
+    mate != null && (if (mate == 0) !whiteToMove else mate > 0) == forWhite
+
+private fun pv(row: PlyAnalysisEntity) = row.pv.split(' ').filter { it.isNotEmpty() }
+
+/** SAN of [ucis] played from [fen]; black moves get a leading ellipsis, white moves do not. */
+private fun sanLine(fen: String, ucis: List<String>): String {
+    var pos = Position.fromFen(fen)
+    return ucis.joinToString(" ") { u ->
+        val san = pos.uciToSan(u)
+        (if (pos.whiteToMove) san else "…$san").also { pos = pos.play(u) }
+    }
+}
+
+private fun isCapture(pos: Position, uci: String): Boolean {
+    val from = pos.pieceAt(uci.substring(0, 2)) ?: return false
+    val target = pos.pieceAt(uci.substring(2, 4))
+    return target != null || (from.uppercaseChar() == 'P' && uci[0] != uci[2])
+}
+
+private fun forkText(pos: Position, uci: String, targets: List<String>): String {
+    val hit = targets.joinToString(" and ") { sq ->
+        val name = NAMES.getValue(pos.play(uci).pieceAt(sq)!!.uppercaseChar())
+        if (name == "king") "the king" else "the $name on $sq"
+    }
+    return "${sanLine(pos.fen, listOf(uci))} hits $hit"
+}
+
+/**
+ * One plain-language reason for a move, or null. [before] is the row of the position the move was played from and
+ * [after] the next row (its best move and pv are the opponent's reply). First matching rule wins; a rule that throws
+ * on odd data is skipped.
+ */
+fun explain(before: PlyAnalysisEntity, after: PlyAnalysisEntity, classification: Classification?): Explanation? {
+    if (classification == null) return null
+    val played = before.move ?: return null
+    val bad = classification == Classification.MISTAKE || classification == Classification.BLUNDER
+    val notBest = classification != Classification.BEST
+    val rules: List<() -> Explanation?> = listOf(
+        { missedMate(before, after, notBest) },
+        { allowsMate(before, after) },
+        { if (bad) hangsPiece(before, after, played) else null },
+        { if (bad) badCapture(before, after, played) else null },
+        { if (bad) allowsFork(after) else null },
+        { if (notBest) missedFork(before) else null },
+        { if (bad) missedMaterial(before, after, played) else null },
+        { if (bad) allows(after) else null },
+    )
+    return rules.firstNotNullOfOrNull { rule -> try { rule() } catch (_: RuntimeException) { null } }
+}
+
+private fun missedMate(before: PlyAnalysisEntity, after: PlyAnalysisEntity, notBest: Boolean): Explanation? {
+    val white = Position.fromFen(before.fen).whiteToMove
+    val best = before.bestMove ?: return null
+    if (!notBest || before.mate == null || before.mate == 0) return null
+    if (!mateFavours(before.mate, white, white) || mateFavours(after.mate, !white, white)) return null
+    return Explanation(ExplanationKind.MISSED_MATE, "Missed mate in ${abs(before.mate)}: ${sanLine(before.fen, listOf(best))}", best)
+}
+
+private fun allowsMate(before: PlyAnalysisEntity, after: PlyAnalysisEntity): Explanation? {
+    val white = Position.fromFen(before.fen).whiteToMove
+    val mate = after.mate ?: return null
+    if (!mateFavours(mate, !white, !white) || mateFavours(before.mate, white, !white)) return null
+    val line = pv(after).ifEmpty { listOfNotNull(after.bestMove) }.take(minOf(2 * abs(mate) - 1, 6))
+    if (line.isEmpty()) return null
+    return Explanation(ExplanationKind.ALLOWS_MATE, "Allows mate in ${abs(mate)}: ${sanLine(after.fen, line)}", line[0])
+}
+
+private fun hangsPiece(before: PlyAnalysisEntity, after: PlyAnalysisEntity, played: String): Explanation? {
+    val pos = Position.fromFen(after.fen)
+    val best = after.bestMove ?: return null
+    val x = best.substring(2, 4)
+    val piece = pos.pieceAt(x) ?: return null
+    if (pos.whiteToMove == piece.isUpperCase() || (VALUE[piece.uppercaseChar()] ?: 0) < MIN_HANGING_VALUE) return null
+    if (!isHanging(pos, x)) return null
+    val name = NAMES.getValue(piece.uppercaseChar())
+    val take = sanLine(after.fen, listOf(best))
+    val text = when {
+        x == played.substring(2, 4) -> "Moves the $name to $x, where it can be taken ($take)"
+        pos.attackersOf(x, piece.isUpperCase()).isEmpty() -> "Leaves the $name on $x unprotected ($take)"
+        else -> "Leaves the $name on $x attacked by a cheaper piece ($take)"
+    }
+    return Explanation(ExplanationKind.HANGS_PIECE, text, best)
+}
+
+private fun badCapture(before: PlyAnalysisEntity, after: PlyAnalysisEntity, played: String): Explanation? {
+    if (!isCapture(Position.fromFen(before.fen), played)) return null
+    val reply = pv(after)
+    if (reply.isEmpty()) return null
+    val swing = materialSwing(before.fen, listOf(played) + reply, 4) ?: return null
+    if (swing > -MIN_MATERIAL_SWING) return null
+    val text = "${sanLine(before.fen, listOf(played))} loses material: ${sanLine(after.fen, reply.take(1))}"
+    return Explanation(ExplanationKind.BAD_CAPTURE, text, reply[0])
+}
+
+private fun allowsFork(after: PlyAnalysisEntity): Explanation? {
+    val best = after.bestMove ?: return null
+    val pos = Position.fromFen(after.fen)
+    val targets = forkTargets(pos, best)
+    if (targets.size < 2) return null
+    return Explanation(ExplanationKind.ALLOWS_FORK, "Allows a fork: ${forkText(pos, best, targets)}", best)
+}
+
+private fun missedFork(before: PlyAnalysisEntity): Explanation? {
+    val best = before.bestMove ?: return null
+    val pos = Position.fromFen(before.fen)
+    val targets = forkTargets(pos, best)
+    if (targets.size < 2) return null
+    return Explanation(ExplanationKind.MISSED_FORK, "Missed a fork: ${forkText(pos, best, targets)}", best)
+}
+
+private fun missedMaterial(before: PlyAnalysisEntity, after: PlyAnalysisEntity, played: String): Explanation? {
+    val bestLine = pv(before)
+    if (bestLine.isEmpty()) return null
+    val gain = materialSwing(before.fen, bestLine, 3) ?: return null
+    if (gain < MIN_MATERIAL_SWING) return null
+    val got = materialSwing(before.fen, listOf(played) + pv(after), 3) ?: return null
+    if (got >= gain - 1) return null
+    return Explanation(ExplanationKind.MISSED_MATERIAL, "Missed winning material: ${sanLine(before.fen, bestLine.take(1))}", bestLine[0])
+}
+
+private fun allows(after: PlyAnalysisEntity): Explanation? {
+    val line = pv(after).ifEmpty { listOfNotNull(after.bestMove) }.take(3)
+    if (line.isEmpty()) return null
+    val first = sanLine(after.fen, line.take(1))
+    val text = if (line.size > 1) "Allows $first (best reply: ${sanLine(after.fen, line)})" else "Allows $first"
+    return Explanation(ExplanationKind.ALLOWS, text, line[0])
+}

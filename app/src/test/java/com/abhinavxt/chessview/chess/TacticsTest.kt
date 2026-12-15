@@ -1,0 +1,62 @@
+package com.abhinavxt.chessview.chess
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class TacticsTest {
+    private fun pos(fen: String) = Position.fromFen(fen)
+
+    @Test fun materialCounts() {
+        assertEquals(39, material(Position.START, true))
+        assertEquals(39, material(Position.START, false))
+        assertEquals(0, material(pos("4k3/8/8/8/8/8/8/4K3 w - - 0 1"), true))
+    }
+
+    @Test fun hanging() = listOf(
+        // fen, square, expected
+        Triple("4k3/1b6/8/8/8/5N2/8/4K3 w - - 0 1", "f3", true), // attacked by bishop, undefended
+        Triple("4k3/1b6/8/8/8/5N2/6P1/4K3 w - - 0 1", "f3", false), // defended, equal-value attacker
+        Triple("4k3/8/8/8/4p3/5N2/6P1/4K3 w - - 0 1", "f3", true), // defended but attacked by a pawn
+        Triple("4k3/8/8/8/8/5N2/8/4K3 w - - 0 1", "f3", false), // not attacked
+        Triple("4k3/8/8/8/8/8/8/4K3 w - - 0 1", "e4", false), // empty
+        Triple("4k3/8/8/8/8/8/4q3/4K3 w - - 0 1", "e2", true), // queen attacked by the king, undefended
+        Triple("4r1k1/8/8/8/8/8/4q3/3QK3 w - - 0 1", "e2", false), // queen defended by the rook, attackers not cheaper
+        Triple("4k3/8/8/8/8/4b3/8/4K3 w - - 0 1", "e1", false), // kings are never hanging
+    ).forEach { (fen, sq, want) -> assertEquals("$sq in $fen", want, isHanging(pos(fen), sq)) }
+
+    @Test fun forkPositives() {
+        // Knight fork of king and rook, white then black.
+        assertEquals(listOf("e8", "a8"), forkTargets(pos("r3k3/8/4N3/8/8/8/8/4K3 w - - 0 1"), "e6c7"))
+        assertEquals(listOf("e1", "a1"), forkTargets(pos("4k3/8/8/8/8/4n3/8/R3K3 b - - 0 1"), "e3c2"))
+        // Pawn fork of a bishop and a knight (the pawn is defended).
+        assertEquals(listOf("d6", "f6"), forkTargets(pos("6k1/8/3b1n2/8/3PP3/8/8/6K1 w - - 0 1"), "e4e5"))
+    }
+
+    @Test fun forkNegatives() {
+        // Two defended pawns are not worth a fork.
+        assertEquals(emptyList<String>(), forkTargets(pos("6k1/1p1p4/p3p3/3N4/8/8/8/6K1 w - - 0 1"), "d5c7"))
+        // Only one target.
+        assertEquals(listOf("e8"), forkTargets(pos("4k3/8/4N3/8/8/8/8/4K3 w - - 0 1"), "e6c7"))
+        // The forking knight (with check) can be taken by the queen.
+        assertEquals(emptyList<String>(), forkTargets(pos("r3k3/3q4/4N3/8/8/8/8/4K3 w - - 0 1"), "e6c7"))
+        // Illegal move and king moves give nothing.
+        assertEquals(emptyList<String>(), forkTargets(pos("r3k3/8/4N3/8/8/8/8/4K3 w - - 0 1"), "e6e7"))
+        assertEquals(emptyList<String>(), forkTargets(pos("r3k3/8/8/8/8/8/8/4K3 w - - 0 1"), "e1e2"))
+    }
+
+    @Test fun swing() {
+        val fen = "4r1k1/8/8/4p3/8/6B1/8/4R1K1 w - - 0 1"
+        assertEquals(-4, materialSwing(fen, listOf("e1e5", "e8e5"), 4)) // Rxe5 Rxe5
+        assertEquals(1, materialSwing(fen, listOf("e1e5", "e8e5", "g3e5"), 4)) // ... Bxe5
+        assertEquals(1, materialSwing(fen, listOf("e1e5"), 4)) // one-ply line
+        assertEquals(1, materialSwing(fen, listOf("e1e5", "e8e5", "g3e5", "g8f8", "e5d4"), 4)) // 4 plies on a longer line backs off to 3
+        assertNull(materialSwing(fen, listOf("e1e9"), 4)) // illegal
+        assertNull(materialSwing(fen, emptyList(), 4))
+        assertNull(materialSwing(fen, listOf("a1a2"), 4))
+    }
+
+    @Test fun swingForBlack() {
+        assertEquals(-4, materialSwing("4r1k1/8/6b1/8/4P3/8/8/4R1K1 b - - 0 1", listOf("e8e4", "e1e4"), 4))
+    }
+}
