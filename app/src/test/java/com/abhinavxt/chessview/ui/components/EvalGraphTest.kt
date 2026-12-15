@@ -42,4 +42,17 @@ class EvalGraphTest {
         assertEquals("e4 e5 Nf3", bestLine(start, "e2e4 e7e5 g1f3"))
         assertEquals("", bestLine(start, "e2e5"))
     }
+
+    @Test fun plyAtDragClampsAtBothEdgesAndSinglePoint() {
+        assertEquals(0, plyAt(-1000f, 300f, 40))
+        assertEquals(39, plyAt(1000f, 300f, 40))
+        assertEquals(0, plyAt(10f, 300f, 1))
+        assertEquals(0, plyAt(10f, 0f, 5))
+    }
+
+    @Test fun markersAreMistakesAndBlundersAtTheResultingPosition() {
+        val labels = listOf(Classification.BEST, Classification.MISTAKE, null, Classification.INACCURACY, Classification.BLUNDER)
+        assertEquals(listOf(2 to Classification.MISTAKE, 5 to Classification.BLUNDER), markerPlies(labels))
+        assertEquals(emptyList<Any>(), markerPlies(emptyList()))
+    }
 }

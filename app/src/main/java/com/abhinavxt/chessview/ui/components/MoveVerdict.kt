@@ -1,17 +1,47 @@
 package com.abhinavxt.chessview.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import com.abhinavxt.chessview.ui.theme.ChessviewTheme
+import com.abhinavxt.chessview.ui.theme.classification
+import com.abhinavxt.chessview.ui.theme.of
 import com.abhinavxt.chessview.data.analysis.Classification
 import kotlin.math.abs
 
 /** Colour used for a classification's mark and verdict text. */
 @Composable
-fun classificationColour(c: Classification?): Color = when (c) {
-    Classification.BLUNDER -> MaterialTheme.colorScheme.error
-    Classification.MISTAKE, Classification.INACCURACY -> MaterialTheme.colorScheme.tertiary
-    else -> MaterialTheme.colorScheme.primary
+fun classificationColour(c: Classification?): Color = MaterialTheme.classification.of(c)
+
+/** Glyph inside a badge: the move mark, or a tick for a plain good move. */
+internal fun badgeGlyph(c: Classification): String = labelGlyph(c) ?: "✓"
+
+/** Small filled circle with the classification glyph; [size] is the diameter. */
+@Composable
+fun ClassificationBadge(c: Classification, modifier: Modifier = Modifier, size: Dp = 18.dp) {
+    Box(
+        modifier.size(size).background(classificationColour(c), CircleShape)
+            .clearAndSetSemantics { contentDescription = labelName(c) },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(badgeGlyph(c), color = MaterialTheme.classification.onBadge, fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    }
 }
 
 /**
@@ -41,4 +71,11 @@ internal fun verdictText(san: String, c: Classification, better: String?): Strin
         Classification.BEST -> "$head Best move"
         Classification.GOOD -> "$head Good move"
     }
+}
+
+@Preview(showBackground = true)
+@Preview(showBackground = true, uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun ClassificationBadgePreview() = ChessviewTheme {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Classification.entries.forEach { ClassificationBadge(it, size = 24.dp) } }
 }
