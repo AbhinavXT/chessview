@@ -9,6 +9,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.insights.Outcome
 
 val LightColorScheme: ColorScheme = lightColorScheme(
@@ -74,6 +75,39 @@ val LocalResultColors = staticCompositionLocalOf { LightResultColors }
 
 val MaterialTheme.results: ResultColors
     @Composable @ReadOnlyComposable get() = LocalResultColors.current
+
+/**
+ * Move-quality palette. Light text contrast on surface / surfaceContainer: best 5.0/4.5, good 5.1/4.6, inaccuracy 5.2/4.7,
+ * mistake 5.1/4.6, blunder 6.0/5.4; white badge text on each is above 4.5. Dark colours are well above 4.5 on both.
+ */
+@Immutable
+data class ClassificationColors(
+    val best: Color, val good: Color, val inaccuracy: Color, val mistake: Color, val blunder: Color,
+    val onBadge: Color,
+)
+
+fun ClassificationColors.of(c: Classification?) = when (c) {
+    Classification.BEST -> best
+    Classification.INACCURACY -> inaccuracy
+    Classification.MISTAKE -> mistake
+    Classification.BLUNDER -> blunder
+    Classification.GOOD, null -> good
+}
+
+val LightClassificationColors = ClassificationColors(
+    best = Color(0xFF1B7A43), good = Color(0xFF5A6E62), inaccuracy = Color(0xFF856300),
+    mistake = Color(0xFFAB4F0A), blunder = Color(0xFFBA1A1A), onBadge = Color(0xFFFFFFFF),
+)
+
+val DarkClassificationColors = ClassificationColors(
+    best = Color(0xFF6FD39A), good = Color(0xFF9DB3A6), inaccuracy = Color(0xFFF2C14E),
+    mistake = Color(0xFFFFA05C), blunder = Color(0xFFFF8A7A), onBadge = Color(0xFF141310),
+)
+
+val LocalClassificationColors = staticCompositionLocalOf { LightClassificationColors }
+
+val MaterialTheme.classification: ClassificationColors
+    @Composable @ReadOnlyComposable get() = LocalClassificationColors.current
 
 // Board and pieces are the same in both modes.
 val BoardLight = Color(0xFFEBE3CC)
