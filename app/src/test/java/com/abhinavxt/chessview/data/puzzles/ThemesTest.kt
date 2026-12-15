@@ -1,0 +1,39 @@
+package com.abhinavxt.chessview.data.puzzles
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class ThemesTest {
+    @Test fun names() {
+        assertEquals("Mate in 2", themeName("mateIn2"))
+        assertEquals("X-ray attack", themeName("xRayAttack"))
+        assertEquals("Hanging piece", themeName("hangingPiece"))
+        assertEquals("Fork", themeName("fork"))
+        assertEquals("Back rank mate", themeName("backRankMate"))
+    }
+
+    @Test fun weights() {
+        assertEquals(0.5, weight(null), 1e-9)
+        assertEquals(0.7, weight(ThemeStat(8, 6)), 1e-9)
+        assertEquals(1.0 / 6, weight(ThemeStat(10, 1)), 1e-9)
+    }
+
+    @Test fun statsCountEachTrainableTagOnly() {
+        val s = themeStats(listOf(Triple(" fork short middlegame ", 2, 1), Triple(" fork pin ", 1, 0)))
+        assertEquals(ThemeStat(3, 1), s["fork"])
+        assertEquals(ThemeStat(1, 0), s["pin"])
+        assertNull(s["short"])
+    }
+
+    @Test fun pickFavoursWeakThemeAndNeverMeta() {
+        val stats = mapOf("fork" to ThemeStat(10, 9), "pin" to ThemeStat(10, 1))
+        val rnd = Random(42)
+        val picks = List(1000) { pickTheme(stats, listOf("fork", "pin", "short"), rnd) }
+        assertTrue(picks.count { it == "fork" } >= 600)
+        assertTrue(picks.none { it == "short" })
+        assertNull(pickTheme(stats, listOf("short", "opening"), rnd))
+    }
+}
