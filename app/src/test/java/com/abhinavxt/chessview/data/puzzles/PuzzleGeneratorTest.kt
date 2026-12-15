@@ -40,6 +40,7 @@ class PuzzleGeneratorTest {
         override suspend fun upsertPlies(plies: List<PlyAnalysisEntity>) = TODO()
         override fun observeGameAnalysis(gameId: Long) = TODO()
         override suspend fun completedGameIds() = completed
+        override suspend fun gameAnalysis(gameId: Long) = TODO()
         override suspend fun upsertGameAnalysis(analysis: com.abhinavxt.chessview.data.database.GameAnalysisEntity) = TODO()
     }
 

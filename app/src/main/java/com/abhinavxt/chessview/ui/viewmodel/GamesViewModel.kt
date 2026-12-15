@@ -13,6 +13,7 @@ import com.abhinavxt.chessview.chess.Ply
 import com.abhinavxt.chessview.chess.replayOrNull
 import com.abhinavxt.chessview.data.ImportProgress
 import com.abhinavxt.chessview.data.database.AnalysisDao
+import com.abhinavxt.chessview.engine.SearchLimits
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.insights.GameFilter
@@ -78,14 +79,15 @@ data class BatchProgress(val done: Int, val total: Int, val currentGameId: Long?
  */
 class AnalysisHost(
     val dao: AnalysisDao,
-    private val analyse: suspend (GameEntity) -> Result<Unit>,
+    private val analyse: suspend (GameEntity, SearchLimits) -> Result<Unit>,
     private val scope: CoroutineScope,
+    private val defaultLimits: () -> SearchLimits = { SearchLimits.REVIEW },
 ) {
     val running = MutableStateFlow<Set<Long>>(emptySet())
     val errors = MutableStateFlow<Map<Long, String>>(emptyMap())
 
     /** Starts analysis unless this game is already running. Every failure becomes the error state; none crashes the process. */
-    fun start(g: GameEntity) {
+    fun start(g: GameEntity, limits: SearchLimits = defaultLimits()) {
         synchronized(this) {
             if (g.id in running.value) return
             running.value += g.id
@@ -93,7 +95,7 @@ class AnalysisHost(
         errors.value -= g.id
         scope.launch {
             try {
-                analyse(g).onFailure { fail(g.id, it) }
+                analyse(g, limits).onFailure { fail(g.id, it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -113,7 +115,8 @@ class AnalysisHost(
         synchronized(this) {
             if (batchJob?.isActive == true) return
             _batch.value = BatchProgress(0, games.size, null)
-            val job = scope.launch(start = CoroutineStart.LAZY) { runBatch(games) }
+            val limits = defaultLimits()
+            val job = scope.launch(start = CoroutineStart.LAZY) { runBatch(games, limits) }
             batchJob = job
             job.start()
         }
@@ -128,7 +131,7 @@ class AnalysisHost(
         }
     }
 
-    private suspend fun runBatch(games: List<GameEntity>) {
+    private suspend fun runBatch(games: List<GameEntity>, limits: SearchLimits) {
         val job = currentCoroutineContext()[Job]!!
         // Writes are dropped once cancelBatch has run, so a cancelled batch can never repopulate the state.
         fun publish(p: BatchProgress?) = synchronized(this) { if (batchJob === job && job.isActive) _batch.value = p }
@@ -137,7 +140,7 @@ class AnalysisHost(
                 currentCoroutineContext().ensureActive()
                 if (g.id !in dao.completedGameIds()) {
                     publish(BatchProgress(i, games.size, g.id))
-                    runOne(g)
+                    runOne(g, limits)
                 }
             }
             publish(BatchProgress(games.size, games.size, null, finished = true))
@@ -149,14 +152,14 @@ class AnalysisHost(
         }
     }
 
-    private suspend fun runOne(g: GameEntity) {
+    private suspend fun runOne(g: GameEntity, limits: SearchLimits) {
         synchronized(this) {
             if (g.id in running.value) return
             running.value += g.id
         }
         errors.value -= g.id
         try {
-            analyse(g).onFailure { fail(g.id, it) }
+            analyse(g, limits).onFailure { fail(g.id, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -287,9 +290,10 @@ class GamesViewModel(
     }
 
     /** Runs in the app scope so it carries on when the screen is left; progress shows up as rows in Room. */
-    fun analyse(url: String) {
+    fun analyse(url: String, deep: Boolean? = null) {
         val g = game(url)?.entity ?: return
-        analysisHost?.start(g)
+        val h = analysisHost ?: return
+        if (deep == null) h.start(g) else h.start(g, if (deep) SearchLimits.DEEP else SearchLimits.REVIEW)
     }
 
     private var quietImport = false
