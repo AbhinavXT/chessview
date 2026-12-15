@@ -12,7 +12,12 @@ import com.abhinavxt.chessview.chess.Ply
 import com.abhinavxt.chessview.chess.replayOrNull
 import com.abhinavxt.chessview.data.ImportProgress
 import com.abhinavxt.chessview.data.database.AnalysisDao
+import com.abhinavxt.chessview.engine.EngineEval
 import com.abhinavxt.chessview.engine.SearchLimits
+import com.abhinavxt.chessview.ui.components.EngineLine
+import com.abhinavxt.chessview.ui.components.bestLine
+import com.abhinavxt.chessview.ui.components.evalText
+import kotlinx.coroutines.delay
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.insights.GameFilter
@@ -65,6 +70,18 @@ data class Review(
 )
 
 const val BATCH_SIZE = 20
+
+/** What the engine-lines panel shows for the position last requested. */
+sealed interface LinesUi {
+    data object Off : LinesUi
+    /** [first] is line 1 from the stored row (if given), shown until the live result arrives. */
+    data class Loading(val first: EngineLine? = null) : LinesUi
+    data class Ready(val lines: List<EngineLine>, val depth: Int) : LinesUi
+    data class Error(val message: String) : LinesUi
+}
+
+const val LINES_DEBOUNCE_MS = 250L
+const val LINES_CACHE_SIZE = 300
 
 /** [currentGameId] is null between games and once [finished]; cancelling clears the whole state to null. */
 data class BatchProgress(val done: Int, val total: Int, val currentGameId: Long?, val finished: Boolean = false)
@@ -184,6 +201,10 @@ class GamesViewModel(
     private val players: PlayerRepository,
     private val analysisHost: AnalysisHost? = null,
     compute: CoroutineDispatcher = Dispatchers.Default,
+    /** Top-3 engine lines for a FEN, White POV; runs through the shared engine (serialised, off the main thread). */
+    private val lines: suspend (String) -> List<EngineEval> = { emptyList() },
+    initialShowLines: Boolean = true,
+    private val saveShowLines: (Boolean) -> Unit = {},
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
     private val active = players.active
@@ -217,6 +238,53 @@ class GamesViewModel(
                 _filter.value = GameFilter()
                 synchronized(pliesCache) { pliesCache.clear() }
                 if (importUser != it) cancelImport() // an import already started for the new player (select then import) stays
+            }
+        }
+    }
+
+    private val _showLines = MutableStateFlow(initialShowLines)
+    val showLines: StateFlow<Boolean> = _showLines
+    private val _linesState = MutableStateFlow<LinesUi>(if (initialShowLines) LinesUi.Loading() else LinesUi.Off)
+    val linesState: StateFlow<LinesUi> = _linesState
+    private var linesJob: Job? = null
+    private var linesFen: String? = null
+    private var linesSeed: EngineLine? = null
+    private val linesCache = object : LinkedHashMap<String, LinesUi.Ready>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LinesUi.Ready>) = size > LINES_CACHE_SIZE
+    }
+
+    fun setShowLines(on: Boolean) {
+        _showLines.value = on
+        saveShowLines(on)
+        val fen = linesFen
+        if (on && fen != null) requestLines(fen, linesSeed) else if (!on) { linesJob?.cancel(); _linesState.value = LinesUi.Off }
+    }
+
+    /**
+     * Shows the top 3 lines for [fen]: a newer request cancels the older one (including a running search), a short
+     * debounce makes fast stepping free, and results are cached by FEN. The search queues behind the engine's current
+     * ply, so a running batch analysis is delayed by at most one ply, never starved. [seed] is line 1 from the stored row.
+     */
+    fun requestLines(fen: String, seed: EngineLine? = null) {
+        linesJob?.cancel()
+        linesFen = fen
+        linesSeed = seed
+        if (!_showLines.value) { _linesState.value = LinesUi.Off; return }
+        linesCache[fen]?.let { _linesState.value = it; return }
+        _linesState.value = LinesUi.Loading(seed)
+        linesJob = viewModelScope.launch {
+            delay(LINES_DEBOUNCE_MS)
+            _linesState.value = try {
+                val whiteToMove = fen.split(' ').getOrNull(1) != "b"
+                val evals = lines(fen)
+                LinesUi.Ready(
+                    evals.map { EngineLine(evalText(it.cpWhite, it.mateWhite, true, whiteToMove), bestLine(fen, it.pv.joinToString(" "), 8)) },
+                    evals.minOfOrNull { it.depth } ?: 0,
+                ).also { linesCache[fen] = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LinesUi.Error(e.message ?: "Engine lines unavailable")
             }
         }
     }
