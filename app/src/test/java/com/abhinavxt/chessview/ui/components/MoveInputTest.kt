@@ -23,6 +23,13 @@ class MoveInputTest {
         assertEquals(TapResult.Cleared, m.tap(sq("e7"))) // opponent piece
     }
 
+    @Test fun tappingSelectedPieceDeselects() {
+        val m = MoveInput(start)
+        m.tap(sq("e2"))
+        assertEquals(TapResult.Cleared, m.tap(sq("e2")))
+        assertEquals(TapResult.Selected(sq("e2"), setOf(sq("e3"), sq("e4"))), m.tap(sq("e2")))
+    }
+
     @Test fun illegalTargetIgnored() {
         val m = MoveInput(start)
         m.tap(sq("e2"))

@@ -18,6 +18,7 @@ class MoveInput(fen: String) {
 
     fun tap(idx: Int): TapResult {
         selected?.let { from ->
+            if (from == idx) { selected = null; return TapResult.Cleared }
             val hits = legal.filter { it.first == from && it.second == idx }
             if (hits.size > 1) { selected = null; return TapResult.NeedsPromotion(from, idx) } // one hit per promotion piece
             hits.firstOrNull()?.let { selected = null; return TapResult.Move(it.third) }

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -76,8 +78,9 @@ fun ChessBoard(
     val cells = remember(fen) { parsePlacement(fen) }
     val desc = remember(cells) { describePosition(cells) }
     val measurer = rememberTextMeasurer()
-    val tapModifier = if (onSquareTap == null) Modifier else Modifier.pointerInput(flipped, onSquareTap) {
-        detectTapGestures { o -> squareAtOffset(o.x, o.y, size.width.toFloat(), flipped)?.let(onSquareTap) }
+    val latestTap by rememberUpdatedState(onSquareTap)
+    val tapModifier = if (onSquareTap == null) Modifier else Modifier.pointerInput(flipped) {
+        detectTapGestures { o -> squareAtOffset(o.x, o.y, size.width.toFloat(), flipped)?.let { latestTap?.invoke(it) } }
     }
     Canvas(
         modifier.fillMaxWidth().widthIn(max = 480.dp).aspectRatio(1f).then(tapModifier).semantics { contentDescription = desc },
