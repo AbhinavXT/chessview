@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.ui.components
 
+import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.data.insights.EndReason
 import com.abhinavxt.chessview.data.insights.Outcome
 import com.abhinavxt.chessview.data.insights.Side
@@ -62,3 +63,9 @@ fun EndReason.label(): String = when (this) {
     EndReason.TimeoutVsInsufficient -> "Timeout vs insufficient material"
     EndReason.Other -> "Other"
 }
+
+/** The stored engine line as SAN, at most [max] moves; empty if it cannot be converted. */
+internal fun bestLine(fen: String, pv: String, max: Int = 6): String = try {
+    var pos = Position.fromFen(fen)
+    pv.split(' ').filter { it.isNotEmpty() }.take(max).map { u -> pos.uciToSan(u).also { pos = pos.play(u) } }.joinToString(" ")
+} catch (_: IllegalArgumentException) { "" }

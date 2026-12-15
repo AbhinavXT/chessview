@@ -1,0 +1,129 @@
+package com.abhinavxt.chessview.ui.viewmodel
+
+import com.abhinavxt.chessview.data.database.AnalysisDao
+import com.abhinavxt.chessview.data.database.GameDao
+import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.database.PuzzleDao
+import com.abhinavxt.chessview.data.database.PuzzleEntity
+import com.abhinavxt.chessview.data.puzzles.Verdict
+import java.lang.reflect.Proxy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PuzzlesViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private val start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    private fun puzzle(ply: Int) = PuzzleEntity(
+        1, ply, start, "a2a3", "BLUNDER", 30.0, "e2e4", "e2e4 d2d4", "e2e4 e7e5", 0,
+    )
+
+    private class Recorded(val ply: Int, val result: String, val box: Int)
+
+    private class FakePuzzles(var rows: List<PuzzleEntity>) : PuzzleDao {
+        val recorded = mutableListOf<Recorded>()
+        override suspend fun due(now: Long, limit: Int) = rows.take(limit)
+        override suspend fun forGame(gameId: Long) = TODO()
+        override fun observeStats(now: Long) = emptyFlow<com.abhinavxt.chessview.data.database.PuzzleStats>()
+        override suspend fun recordResult(gameId: Long, ply: Int, failed: Int, result: String, now: Long, box: Int, dueAt: Long) {
+            recorded += Recorded(ply, result, box)
+        }
+        override suspend fun insertNew(puzzles: List<PuzzleEntity>) = TODO()
+        override suspend fun updateContent(
+            gameId: Long, ply: Int, fen: String, played: String, classification: String,
+            winDrop: Double, solution: String, accepted: String, pv: String,
+        ) = TODO()
+        override suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>) = TODO()
+    }
+
+    private val games = object : GameDao {
+        override fun observeGames(): Flow<List<GameEntity>> = flowOf(emptyList())
+        override fun observeCount(): Flow<Int> = flowOf(0)
+        override suspend fun unanalysed(limit: Int): List<GameEntity> = emptyList()
+        override suspend fun archives() = emptyList<com.abhinavxt.chessview.data.database.ArchiveEntity>()
+        override suspend fun insertGames(games: List<GameEntity>) = TODO()
+        override suspend fun upsertArchive(archive: com.abhinavxt.chessview.data.database.ArchiveEntity) = TODO()
+        override suspend fun saveMonth(archive: com.abhinavxt.chessview.data.database.ArchiveEntity, games: List<GameEntity>) = TODO()
+    }
+
+    private fun vm(dao: FakePuzzles): PuzzlesViewModel {
+        val analysis = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, _, _ -> null } as AnalysisDao
+        val host = AnalysisHost(analysis, { Result.success(Unit) }, CoroutineScope(Job()))
+        return PuzzlesViewModel(dao, games, host, {}, { false }, CoroutineScope(Job()), now = { 1_000L })
+    }
+
+    private fun PuzzlesViewModel.begin() {
+        startSession(false); dispatcher.scheduler.runCurrent()
+    }
+
+    @Test fun firstAnswerRecordsOnceAndRetryDoesNot() {
+        val dao = FakePuzzles(listOf(puzzle(0)))
+        val vm = vm(dao); vm.begin()
+        assertEquals(Verdict.WRONG, vm.answer(0, "h2h3").verdict)
+        assertEquals(Verdict.CORRECT_BEST, vm.answer(0, "e2e4").verdict) // retry: practice only
+        dispatcher.scheduler.runCurrent()
+        assertEquals(1, dao.recorded.size)
+        assertEquals("FAILED", dao.recorded[0].result)
+        assertEquals(0, dao.recorded[0].box)
+        assertEquals(mapOf(0 to false), vm.results.value)
+    }
+
+    @Test fun firstTrySolveMovesUpABox() {
+        val dao = FakePuzzles(listOf(puzzle(0)))
+        val vm = vm(dao); vm.begin()
+        vm.answer(0, "d2d4"); dispatcher.scheduler.runCurrent()
+        assertEquals("SOLVED", dao.recorded.single().result)
+        assertEquals(1, dao.recorded.single().box)
+    }
+
+    @Test fun queueIsASnapshot() {
+        val dao = FakePuzzles(listOf(puzzle(0), puzzle(2)))
+        val vm = vm(dao); vm.begin()
+        dao.rows = emptyList()
+        vm.answer(0, "e2e4"); dispatcher.scheduler.runCurrent()
+        assertEquals(listOf(0, 2), vm.session.value!!.puzzles.map { it.ply })
+    }
+
+    @Test fun openGameTargetsTheMoveAfterThePuzzlePosition() {
+        val vm = vm(FakePuzzles(listOf(puzzle(4)))); vm.begin()
+        assertEquals(5, vm.session.value!!.cards[0].gamePly)
+    }
+
+    @Test fun solutionIsLabelledAndCorrectShowsLine() {
+        val vm = vm(FakePuzzles(listOf(puzzle(0)))); vm.begin()
+        val s = vm.session.value!!
+        assertEquals("Best move: e4", s.solution(0).title)
+        assertEquals(true, s.solution(0).detail!!.startsWith("Line: e4"))
+        assertEquals(true, s.outcome(0, "e2e4").detail!!.startsWith("Line: "))
+    }
+
+    @Test fun verdictMapping() {
+        val vm = vm(FakePuzzles(listOf(puzzle(0)))); vm.begin()
+        val s = vm.session.value!!
+        assertEquals(Verdict.CORRECT_BEST, s.outcome(0, "e2e4").verdict)
+        assertEquals(Verdict.CORRECT_OK, s.outcome(0, "d2d4").verdict)
+        assertEquals(Verdict.PLAYED, s.outcome(0, "a2a3").verdict)
+        assertEquals(Verdict.WRONG, s.outcome(0, "h2h3").verdict)
+        assertTrue(s.outcome(0, "d2d4").correct)
+        assertFalse(s.outcome(0, "a2a3").correct)
+        assertEquals("Best was e4", s.outcome(0, "d2d4").detail)
+    }
+}

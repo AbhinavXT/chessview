@@ -76,7 +76,10 @@ fun ChessBoard(
     onSquareTap: ((Int) -> Unit)? = null,
 ) {
     val cells = remember(fen) { parsePlacement(fen) }
-    val desc = remember(cells) { describePosition(cells) }
+    val desc = remember(cells, fen, onSquareTap != null) {
+        if (onSquareTap == null) describePosition(cells)
+        else "${if (fen.split(' ').getOrNull(1) == "b") "Black" else "White"} to move. Tap a piece, then a square. " + describePosition(cells).removePrefix("Final position. ")
+    }
     val measurer = rememberTextMeasurer()
     val latestTap by rememberUpdatedState(onSquareTap)
     val tapModifier = if (onSquareTap == null) Modifier else Modifier.pointerInput(flipped) {
@@ -107,8 +110,9 @@ fun ChessBoard(
             val piece = cells[idx]
             if (idx in targets) {
                 val c = topLeft + Offset(sq / 2f, sq / 2f)
-                if (piece != null) drawCircle(Color(0x99000000), sq * 0.46f, c, style = Stroke(width = sq * 0.07f))
-                else drawCircle(Color(0x66000000), sq * 0.15f, c)
+                val dot = if (light) Color(0x80000000) else Color(0xB3FFFFFF) // dark on light squares, light on dark
+                if (piece != null) drawCircle(dot, sq * 0.46f, c, style = Stroke(width = sq * 0.07f))
+                else drawCircle(dot, sq * 0.15f, c)
             }
             if (piece == null) continue
             val white = piece.isUpperCase()

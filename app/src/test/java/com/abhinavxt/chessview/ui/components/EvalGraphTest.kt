@@ -2,7 +2,6 @@ package com.abhinavxt.chessview.ui.components
 
 import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
-import com.abhinavxt.chessview.ui.screens.bestLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.abhinavxt.chessview.ui.screens.AppShell
 import com.abhinavxt.chessview.ui.theme.ChessviewTheme
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
@@ -17,10 +18,21 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { GamesViewModel(container.gameRepository, CHESS_COM_USERNAME, container.analysisHost) } }
     }
 
+    private val puzzlesViewModel: PuzzlesViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                PuzzlesViewModel(
+                    container.puzzleDao, container.gameDao, container.analysisHost, container.puzzleGenerator::backfill,
+                    container::claimBackfill, container.appScope,
+                )
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (container.claimAutoImport()) viewModel.import(quiet = true, onComplete = container::autoImportCompleted)
-        setContent { ChessviewTheme { AppShell(viewModel) } }
+        setContent { ChessviewTheme { AppShell(viewModel, puzzlesViewModel) } }
     }
 }

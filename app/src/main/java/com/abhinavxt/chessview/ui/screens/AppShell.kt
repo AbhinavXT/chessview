@@ -18,25 +18,36 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.ImportUiState
+import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import kotlinx.coroutines.launch
 
 @Composable
-fun AppShell(vm: GamesViewModel) {
+fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
     val nav = rememberNavState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val holder = rememberSaveableStateHolder()
     val state by vm.importState.collectAsStateWithLifecycle()
+
+    val batch by puzzles.batch.collectAsStateWithLifecycle()
+    val running = batch != null && batch?.finished != true
+    val view = LocalView.current
+    DisposableEffect(running) {
+        view.keepScreenOn = running
+        onDispose { view.keepScreenOn = false }
+    }
 
     BackHandler(enabled = nav.stack.isNotEmpty() || nav.tab != Tab.Games) { nav.back() }
 
@@ -72,13 +83,16 @@ fun AppShell(vm: GamesViewModel) {
         // One horizontal inset (cutout, nav bar) for every screen, so top bars and content line up.
         Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val openGame = { url: String -> nav.push(Route.Game(url)) }
+            val openGameAt = { url: String, ply: Int -> nav.push(Route.Game(url, ply)) }
             when (val r = nav.current) {
-                is Route.Game -> GameDetailScreen(vm, r.url, onBack = { nav.back() })
+                is Route.Game -> GameDetailScreen(vm, r.url, r.ply, onBack = { nav.back() })
+                Route.PuzzleSession -> PuzzleSessionScreen(puzzles, openGameAt, onBack = { nav.back() })
                 is Route.OpeningGames -> OpeningGamesScreen(vm, r.family, r.side, openGame, onBack = { nav.back() })
                 null -> holder.SaveableStateProvider(nav.tab.name) {
                     when (nav.tab) {
                         Tab.Games -> GamesScreen(vm, openGame)
                         Tab.Stats -> StatsScreen(vm, openGame)
+                        Tab.Puzzles -> PuzzlesScreen(puzzles) { nav.push(Route.PuzzleSession) }
                         Tab.Openings -> OpeningsScreen(vm) { family, side -> nav.push(Route.OpeningGames(family, side)) }
                     }
                 }

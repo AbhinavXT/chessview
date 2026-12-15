@@ -11,6 +11,9 @@ class NavigationTest {
     @Test fun routeRoundTrip() {
         val routes = listOf(
             Route.Game("https://www.chess.com/game/live/1"),
+            Route.Game("https://www.chess.com/game/live/1", 12),
+            Route.Game("a|b", 0),
+            Route.PuzzleSession,
             Route.OpeningGames("Sicilian Defense", Side.Black),
             Route.OpeningGames("a|b", Side.White),
         )
@@ -18,7 +21,7 @@ class NavigationTest {
     }
 
     @Test fun junkDecodesToNull() {
-        listOf("", "x", "game", "opening|White", "opening|Purple|Foo").forEach { assertNull(it, decodeRoute(it)) }
+        listOf("", "x", "game", "gameat|x|u", "gameat|3", "opening|White", "opening|Purple|Foo").forEach { assertNull(it, decodeRoute(it)) }
     }
 
     @Test fun backOrder() {
