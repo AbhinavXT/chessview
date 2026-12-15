@@ -10,6 +10,7 @@ import com.abhinavxt.chessview.data.puzzles.PuzzleGenerator
 import com.abhinavxt.chessview.data.chesscom.ChessComClient
 import com.abhinavxt.chessview.data.database.AppDatabase
 import com.abhinavxt.chessview.engine.NativeUciProcessFactory
+import com.abhinavxt.chessview.engine.SearchLimits
 import com.abhinavxt.chessview.engine.StockfishEngine
 import com.abhinavxt.chessview.ui.viewmodel.AnalysisHost
 import java.io.File
@@ -45,17 +46,24 @@ class AppContainer(context: Context) {
         { prefs.edit().putString("active_player", it).apply() }, appScope,
     )
 
-    val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { engine.analyse(it) }) }
+    /** The Quick/Deep setting; applied to every analysis started without an explicit choice. */
+    var deepAnalysis: Boolean
+        get() = prefs.getBoolean("analysis.mode.deep", false)
+        set(v) { prefs.edit().putBoolean("analysis.mode.deep", v).apply() }
+
+    private fun defaultLimits() = if (deepAnalysis) SearchLimits.DEEP else SearchLimits.REVIEW
+
+    val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { fen, limits -> engine.analyse(fen, limits) }) }
 
     val analysisHost by lazy {
-        AnalysisHost(database.analysisDao(), { g ->
-            analysisRunner.analyse(g).onSuccess {
+        AnalysisHost(database.analysisDao(), { g, limits ->
+            analysisRunner.analyse(g, limits).onSuccess {
                 // A generation failure is not an analysis failure; backfill retries it.
                 try { puzzleGenerator.generate(g) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     Log.w("PuzzleGenerator", "Generation failed for game ${g.id}", e)
                 }
             }
-        }, appScope)
+        }, appScope, ::defaultLimits)
     }
 
     val puzzleGenerator by lazy {

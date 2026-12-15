@@ -28,6 +28,7 @@ data class EngineEval(
 data class SearchLimits(val depth: Int, val maxMillis: Long) {
     companion object {
         val REVIEW = SearchLimits(depth = 16, maxMillis = 3_000)
+        val DEEP = SearchLimits(depth = 20, maxMillis = 6_000)
     }
 }
 

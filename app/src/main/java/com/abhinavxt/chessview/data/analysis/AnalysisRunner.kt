@@ -17,16 +17,19 @@ import kotlinx.coroutines.withContext
 class AnalysisRunner(
     private val dao: AnalysisDao,
     private val newGame: suspend () -> Unit,
-    private val evaluate: suspend (fen: String) -> EngineEval,
+    private val evaluate: suspend (fen: String, limits: SearchLimits) -> EngineEval,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
 
     /** Returns failure (never throws) for an unreplayable game or a repeated engine crash; cancellation propagates. */
-    suspend fun analyse(game: GameEntity, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Result<Unit> =
-        mutex.withLock { run(game, onProgress) }
+    suspend fun analyse(
+        game: GameEntity,
+        limits: SearchLimits = SearchLimits.REVIEW,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Result<Unit> = mutex.withLock { run(game, limits, onProgress) }
 
-    private suspend fun run(game: GameEntity, onProgress: (Int, Int) -> Unit): Result<Unit> {
+    private suspend fun run(game: GameEntity, limits: SearchLimits, onProgress: (Int, Int) -> Unit): Result<Unit> {
         if (game.rules != "chess") return Result.failure(IllegalStateException("Only standard chess can be analysed"))
         val plies = withContext(Dispatchers.Default) { replayOrNull(game.pgn) }
         if (plies.isNullOrEmpty()) return Result.failure(IllegalStateException("This game's moves could not be replayed"))
@@ -35,15 +38,21 @@ class AnalysisRunner(
         val whiteToMove = fens.map { f -> f.split(' ').getOrNull(1)?.let { it == "w" } }
         if (null in whiteToMove) return Result.failure(IllegalStateException("Invalid position in game"))
         return try {
-            dao.upsertGameAnalysis(GameAnalysisEntity(game.id, ENGINE, SearchLimits.REVIEW.depth, null))
+            // Stored plies were searched to the previous run's depth; reuse them only if that is at least as deep.
+            val existing = dao.gameAnalysis(game.id)
+            val previous = existing?.depth ?: 0
+            val reuse = previous >= limits.depth
+            val depth = maxOf(previous, limits.depth).takeIf { reuse } ?: limits.depth // reused deep rows keep their label
+            // Keep the previous depth until completion, so a killed upgrade run is not mistaken for a finished one.
+            dao.upsertGameAnalysis(GameAnalysisEntity(game.id, ENGINE, existing?.depth ?: limits.depth, null))
             // A saved row is reusable only if it is for this position and holds a usable score.
-            val rows = dao.plies(game.id)
+            val rows = (if (reuse) dao.plies(game.id) else emptyList())
                 .filter { it.ply in 0 until total && it.fen == fens[it.ply] && (it.cp != null || it.mate != null) }
                 .associateBy { it.ply }.toMutableMap()
             if (rows.size < total) newGame()
             for (i in 0 until total) {
                 if (i !in rows) {
-                    val e = evaluateWithRetry(fens[i])
+                    val e = evaluateWithRetry(fens[i], limits)
                     val p = plies.getOrNull(i)
                     rows[i] = PlyAnalysisEntity(
                         game.id, i, fens[i], p?.uci, p?.san, e.cpWhite, e.mateWhite, e.bestMove,
@@ -60,18 +69,18 @@ class AnalysisRunner(
                     r.copy(classification = classify(move, r.bestMove, winDrop(win[i], win[i + 1], whiteToMove[i]!!)).name)
                 }
             }
-            dao.completeGame(game.id, classified, GameAnalysisEntity(game.id, ENGINE, SearchLimits.REVIEW.depth, now()))
+            dao.completeGame(game.id, classified, GameAnalysisEntity(game.id, ENGINE, depth, now()))
             Result.success(Unit)
         } catch (e: EngineCrashedException) {
             Result.failure(e)
         }
     }
 
-    private suspend fun evaluateWithRetry(fen: String): EngineEval =
-        try { evaluateChecked(fen) } catch (_: EngineCrashedException) { evaluateChecked(fen) }
+    private suspend fun evaluateWithRetry(fen: String, limits: SearchLimits): EngineEval =
+        try { evaluateChecked(fen, limits) } catch (_: EngineCrashedException) { evaluateChecked(fen, limits) }
 
     // No info line means no usable score; treat it like a crash so nothing unusable is saved.
-    private suspend fun evaluateChecked(fen: String): EngineEval = evaluate(fen).also {
+    private suspend fun evaluateChecked(fen: String, limits: SearchLimits): EngineEval = evaluate(fen, limits).also {
         if (it.cpWhite == null && it.mateWhite == null) throw EngineCrashedException("engine returned no score")
     }
 
