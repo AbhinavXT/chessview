@@ -1,7 +1,6 @@
 package com.abhinavxt.chessview.ui.viewmodel
 
 import android.util.Log
-import com.abhinavxt.chessview.CHESS_COM_USERNAME
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.abhinavxt.chessview.chess.Position
@@ -23,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -101,16 +101,17 @@ class PuzzleSession(val id: Int, val puzzles: List<PuzzleEntity>, val games: Map
 class PuzzlesViewModel(
     private val puzzleDao: PuzzleDao,
     private val gameDao: GameDao,
+    private val active: StateFlow<String>,
     private val host: AnalysisHost,
     private val backfill: suspend (List<GameEntity>) -> Unit,
-    private val claimBackfill: () -> Boolean,
+    private val claimBackfill: (String) -> Boolean,
     private val appScope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val statsAt = MutableStateFlow(now())
 
     /** Re-subscribed by [refresh], since "due" is relative to the time of subscription. */
-    val stats: StateFlow<PuzzleStats?> = statsAt.flatMapLatest { puzzleDao.observeStats(it, CHESS_COM_USERNAME) }
+    val stats: StateFlow<PuzzleStats?> = combine(statsAt, active, ::Pair).flatMapLatest { (at, u) -> puzzleDao.observeStats(at, u) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val batch: StateFlow<BatchProgress?> = host.batch
@@ -128,13 +129,15 @@ class PuzzlesViewModel(
     init {
         // Pending count goes stale when a batch finishes or is cancelled, whichever screen is showing.
         viewModelScope.launch { batch.map { it?.finished }.distinctUntilChanged().collect { refresh() } }
+        viewModelScope.launch { active.drop(1).collect { onTabShown() } }
     }
 
-    /** Call when the tab is shown: backfills once per process, then re-reads the counts. */
+    /** Call when the tab is shown: backfills once per process per player, then re-reads the counts. */
     fun onTabShown() {
-        if (claimBackfill()) appScope.launch {
+        val u = active.value
+        if (claimBackfill(u)) appScope.launch {
             try {
-                backfill(gameDao.observeGames(CHESS_COM_USERNAME).first())
+                backfill(gameDao.observeGames(u).first())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -147,12 +150,12 @@ class PuzzlesViewModel(
 
     fun refresh() {
         statsAt.value = now()
-        viewModelScope.launch { pending.value = gameDao.unanalysed(BATCH_SIZE).size }
+        viewModelScope.launch { pending.value = gameDao.unanalysed(active.value, BATCH_SIZE).size }
     }
 
     fun startBatch() {
         baseline.value = stats.value?.total ?: 0
-        viewModelScope.launch { host.startBatch(gameDao.unanalysed(BATCH_SIZE)) }
+        viewModelScope.launch { host.startBatch(gameDao.unanalysed(active.value, BATCH_SIZE)) }
     }
 
     fun cancelBatch() {
@@ -179,8 +182,8 @@ class PuzzlesViewModel(
         starting = true
         viewModelScope.launch {
           try {
-            val queue = puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE, CHESS_COM_USERNAME)
-            val games = gameDao.observeGames(CHESS_COM_USERNAME).first().filter { g -> queue.any { it.gameId == g.id } }.associateBy { it.id }
+            val queue = puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE, active.value)
+            val games = gameDao.observeGames(active.value).first().filter { g -> queue.any { it.gameId == g.id } }.associateBy { it.id }
             _results.value = emptyMap()
             _cursor.value = Cursor()
             _session.value = PuzzleSession(++sessionCount, queue, games)

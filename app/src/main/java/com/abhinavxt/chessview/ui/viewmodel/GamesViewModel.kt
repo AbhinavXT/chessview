@@ -4,6 +4,10 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.abhinavxt.chessview.data.GameRepository
+import com.abhinavxt.chessview.data.NOT_FOUND_MESSAGE
+import com.abhinavxt.chessview.data.PlayerRepository
+import com.abhinavxt.chessview.data.RATE_LIMIT_MESSAGE
+import com.abhinavxt.chessview.data.chesscom.ChessComHttpException
 import com.abhinavxt.chessview.chess.Ply
 import com.abhinavxt.chessview.chess.replayOrNull
 import com.abhinavxt.chessview.data.ImportProgress
@@ -20,6 +24,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import com.abhinavxt.chessview.data.normalise
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -29,6 +35,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
@@ -40,7 +49,7 @@ import kotlinx.coroutines.withContext
 
 sealed interface ImportUiState {
     data object Idle : ImportUiState
-    data class Running(val progress: ImportProgress?) : ImportUiState
+    data class Running(val username: String, val progress: ImportProgress?) : ImportUiState
     data class Done(val newGames: Int) : ImportUiState
     data class Failed(val message: String) : ImportUiState
 }
@@ -160,22 +169,32 @@ class AnalysisHost(
 
 const val FAILURE_MESSAGE = "Couldn't reach chess.com. Check your connection and try again."
 
+fun importErrorMessage(e: IOException): String = when ((e as? ChessComHttpException)?.code) {
+    404, 410 -> NOT_FOUND_MESSAGE
+    429 -> RATE_LIMIT_MESSAGE
+    else -> FAILURE_MESSAGE
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class GamesViewModel(
     private val repo: GameRepository,
-    private val username: String,
+    private val players: PlayerRepository,
     private val analysisHost: AnalysisHost? = null,
     compute: CoroutineDispatcher = Dispatchers.Default,
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
-    private val allGames = repo.games().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
+    private val active = players.active
+
+    /** Games paired with the player they were loaded for, so games and username are never out of step. */
+    private val allGames = active.flatMapLatest { u -> repo.games(u).map { u to it } }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val games: StateFlow<List<GameEntity>> =
-        allGames.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        allGames.map { it.second }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** null while computing: show a spinner, not an empty state. */
     val insights: StateFlow<Insights?> = allGames
-        .mapLatest { computeInsights(it, username) }
+        .mapLatest { (u, g) -> computeInsights(g, u) }
         .flowOn(compute)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
@@ -187,6 +206,17 @@ class GamesViewModel(
         combine(insights.filterNotNull(), _filter) { i, f -> i.games.filter(f::matches) }
             .flowOn(compute)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        // Switching player resets the filter and stops an import of the previous player (saved months stay saved).
+        viewModelScope.launch {
+            active.drop(1).collect {
+                _filter.value = GameFilter()
+                synchronized(pliesCache) { pliesCache.clear() }
+                if (importUser != it) cancelImport() // an import already started for the new player (select then import) stays
+            }
+        }
+    }
 
     private val _importState = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
     val importState: StateFlow<ImportUiState> = _importState
@@ -215,27 +245,51 @@ class GamesViewModel(
     }
 
     private var quietImport = false
+    private var importJob: Job? = null
+    private var importUser: String? = null
+
+    /** Stops a running import; months already saved stay saved. */
+    fun cancelImport() {
+        importJob?.cancel()
+        importJob = null
+        if (_importState.value is ImportUiState.Running) _importState.value = ImportUiState.Idle
+    }
+
+    /** Stops the player's import and waits for it, so nothing is saved after the rows are deleted, then removes the player. */
+    suspend fun removePlayer(username: String) {
+        if (importUser == normalise(username)) {
+            importJob?.cancelAndJoin()
+            cancelImport()
+        }
+        players.remove(username)
+    }
 
     /**
      * quiet: a failure or zero new games ends Idle instead of showing a message. A non-quiet call during a
      * running quiet import upgrades it. onComplete runs on success or IOException, not on cancellation.
      */
     fun import(quiet: Boolean = false, onComplete: () -> Unit = {}) {
-        if (_importState.value is ImportUiState.Running) {
-            if (!quiet) quietImport = false
-            return
+        val username = active.value
+        val running = _importState.value as? ImportUiState.Running
+        if (running != null) {
+            if (running.username == username) {
+                if (!quiet) quietImport = false
+                return
+            }
+            cancelImport() // the running import belongs to another player
         }
         quietImport = quiet
-        _importState.value = ImportUiState.Running(null)
-        viewModelScope.launch {
+        _importState.value = ImportUiState.Running(username, null)
+        importUser = username
+        importJob = viewModelScope.launch {
             _importState.value = try {
-                val n = repo.importGames(username) { _importState.value = ImportUiState.Running(it) }
+                val n = repo.importGames(username) { _importState.value = ImportUiState.Running(username, it) }
                 onComplete()
                 if (quietImport && n == 0) ImportUiState.Idle else ImportUiState.Done(n)
             } catch (e: IOException) {
                 onError(e)
                 onComplete()
-                if (quietImport) ImportUiState.Idle else ImportUiState.Failed(FAILURE_MESSAGE)
+                if (quietImport) ImportUiState.Idle else ImportUiState.Failed(importErrorMessage(e))
             }
         }
     }

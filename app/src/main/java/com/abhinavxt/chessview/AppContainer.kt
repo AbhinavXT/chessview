@@ -3,6 +3,7 @@ package com.abhinavxt.chessview
 import android.content.Context
 import android.util.Log
 import com.abhinavxt.chessview.data.GameRepository
+import com.abhinavxt.chessview.data.PlayerRepository
 import com.abhinavxt.chessview.data.analysis.AnalysisRunner
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
 import com.abhinavxt.chessview.data.puzzles.PuzzleGenerator
@@ -16,10 +17,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-// shortcut: hardcoded single user, add a settings field when someone else uses the app
-const val CHESS_COM_USERNAME = "2im2im"
+/** The permanent first player; other players are tracked in the `players` table. */
+const val OWNER = "2im2im"
 
 class AppContainer(context: Context) {
     // The binary ships as libstockfish.so so it is executable; the process starts on the first analyse.
@@ -30,12 +33,19 @@ class AppContainer(context: Context) {
     private val database = AppDatabase.create(context)
     val gameDao = database.gameDao()
     val puzzleDao = database.puzzleDao()
-    val gameRepository = GameRepository(ChessComClient("ChessView/1 (personal Android app)"), database.gameDao())
-
-    val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { engine.analyse(it) }) }
+    private val chessCom = ChessComClient("ChessView/1 (personal Android app)")
+    val gameRepository = GameRepository(chessCom, database.gameDao())
 
     /** Outlives every screen: analysis and the puzzle backfill carry on after the user leaves. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    val playerRepository = PlayerRepository(
+        OWNER, database.playerDao(), chessCom, prefs.getString("active_player", null),
+        { prefs.edit().putString("active_player", it).apply() }, appScope,
+    )
+
+    val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { engine.analyse(it) }) }
 
     val analysisHost by lazy {
         AnalysisHost(database.analysisDao(), { g ->
@@ -50,15 +60,15 @@ class AppContainer(context: Context) {
 
     val puzzleGenerator by lazy {
         PuzzleGenerator(
-            database.analysisDao(), database.puzzleDao(), CHESS_COM_USERNAME,
+            database.analysisDao(), database.puzzleDao(), { playerRepository.players().first().toSet() },
             { engine.analyseLines(it, PuzzleRules.LINES) }, log = { Log.i("PuzzleGenerator", it) },
         )
     }
 
-    private val backfillClaimed = AtomicBoolean(false)
+    private val backfillClaimed = ConcurrentHashMap.newKeySet<String>()
 
-    /** True once per process: the first caller runs the puzzle backfill. */
-    fun claimBackfill() = backfillClaimed.compareAndSet(false, true)
+    /** True once per process per player: the first caller runs that player's puzzle backfill. */
+    fun claimBackfill(username: String) = backfillClaimed.add(username)
 
     private val autoImportDone = AtomicBoolean(false)
 
