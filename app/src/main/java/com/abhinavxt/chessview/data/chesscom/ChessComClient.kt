@@ -2,6 +2,7 @@ package com.abhinavxt.chessview.data.chesscom
 
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,7 +10,7 @@ import kotlinx.coroutines.withContext
 class ChessComClient(private val userAgent: String) : ChessComApi {
 
     override suspend fun archiveUrls(username: String): List<String> {
-        val url = "https://api.chess.com/pub/player/${username.lowercase(Locale.ROOT)}/games/archives"
+        val url = archivesUrl(username)
         val fetched = get(url, null) as? Fetched.Fresh ?: error("304 without If-None-Match: $url")
         return ChessComJson.parseArchives(fetched.body)
     }
@@ -37,4 +38,10 @@ class ChessComClient(private val userAgent: String) : ChessComApi {
             conn.disconnect()
         }
     }
+}
+
+/** Percent-encodes the name as one path segment, so `/`, `?` or `..` cannot change the path or query. */
+internal fun archivesUrl(username: String): String {
+    val segment = URLEncoder.encode(username.lowercase(Locale.ROOT), "UTF-8").replace("+", "%20").replace(".", "%2E") // dots too, so ".." is not a path segment
+    return "https://api.chess.com/pub/player/$segment/games/archives"
 }
