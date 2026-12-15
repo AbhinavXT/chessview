@@ -21,12 +21,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 const val SESSION_SIZE = 10
+
+enum class Phase { ASK, CORRECT, WRONG, SHOWN }
+
+/** Where the user is in the session; lives here so it survives navigation and rotation. */
+data class Cursor(val index: Int = 0, val phase: Phase = Phase.ASK, val played: String? = null)
 
 /** Everything the session screen draws for one puzzle; the screen never reads [PuzzleEntity]. */
 data class PuzzleCard(
@@ -110,11 +117,17 @@ class PuzzlesViewModel(
     /** Games a batch would analyse right now (at most [BATCH_SIZE]). */
     val pending = MutableStateFlow(0)
 
-    private val baseline = MutableStateFlow(0)
+    /** Puzzle total when the current batch started; null when there is no batch result to report. */
+    private val baseline = MutableStateFlow<Int?>(null)
 
-    /** Puzzles created since the batch was started. */
-    val newPuzzles: StateFlow<Int> = combine(stats, baseline) { s, b -> ((s?.total ?: 0) - b).coerceAtLeast(0) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    /** Puzzles created by the batch that just ran; null when none to report. */
+    val newPuzzles: StateFlow<Int?> = combine(stats, baseline) { s, b -> b?.let { ((s?.total ?: 0) - it).coerceAtLeast(0) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        // Pending count goes stale when a batch finishes or is cancelled, whichever screen is showing.
+        viewModelScope.launch { batch.map { it?.finished }.distinctUntilChanged().collect { refresh() } }
+    }
 
     /** Call when the tab is shown: backfills once per process, then re-reads the counts. */
     fun onTabShown() {
@@ -127,6 +140,7 @@ class PuzzlesViewModel(
                 Log.w("PuzzlesViewModel", "Backfill failed", e)
             }
         }
+        baseline.value = null // leaving and returning dismisses the last batch result
         refresh()
     }
 
@@ -140,7 +154,10 @@ class PuzzlesViewModel(
         viewModelScope.launch { host.startBatch(gameDao.unanalysed(BATCH_SIZE)) }
     }
 
-    fun cancelBatch() = host.cancelBatch()
+    fun cancelBatch() {
+        baseline.value = null
+        host.cancelBatch()
+    }
 
     private val _session = MutableStateFlow<PuzzleSession?>(null)
     val session: StateFlow<PuzzleSession?> = _session
@@ -149,33 +166,67 @@ class PuzzlesViewModel(
     private val _results = MutableStateFlow<Map<Int, Boolean>>(emptyMap())
     val results: StateFlow<Map<Int, Boolean>> = _results
 
+    private val _cursor = MutableStateFlow(Cursor())
+    val cursor: StateFlow<Cursor> = _cursor
+
     private var sessionCount = 0
+    private var starting = false
 
     /** Loads the queue (lowest box first), then calls [onReady]; [practise] ignores due dates. */
     fun startSession(practise: Boolean, onReady: () -> Unit = {}) {
+        if (starting) return // a double tap must not start (and navigate) twice
+        starting = true
         viewModelScope.launch {
+          try {
             val queue = puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE)
             val games = gameDao.observeGames().first().filter { g -> queue.any { it.gameId == g.id } }.associateBy { it.id }
             _results.value = emptyMap()
+            _cursor.value = Cursor()
             _session.value = PuzzleSession(++sessionCount, queue, games)
             onReady()
+          } finally {
+            starting = false
+          }
         }
     }
+
+    /** Answers the current puzzle and moves the cursor to CORRECT or WRONG. */
+    fun submit(uci: String): PuzzleOutcome {
+        val out = answer(_cursor.value.index, uci)
+        _cursor.value = _cursor.value.copy(phase = if (out.correct) Phase.CORRECT else Phase.WRONG, played = uci)
+        return out
+    }
+
+    fun tryAgain() { _cursor.value = _cursor.value.copy(phase = Phase.ASK, played = null) }
+
+    /** Revealing the solution before a first answer counts as a failure. */
+    fun showSolution() {
+        val i = _cursor.value.index
+        val s = _session.value ?: return
+        record(s, i, false)
+        _cursor.value = _cursor.value.copy(phase = Phase.SHOWN, played = null)
+    }
+
+    fun next() { _cursor.value = Cursor(_cursor.value.index + 1) }
 
     /** Judges [uci] for puzzle [index]. Only the first answer to a puzzle is recorded; later ones are practice. */
     fun answer(index: Int, uci: String): PuzzleOutcome {
         val s = _session.value ?: error("No session")
         val out = s.outcome(index, uci)
+        record(s, index, out.correct)
+        return out
+    }
+
+    private fun record(s: PuzzleSession, index: Int, correct: Boolean) {
         val p = s.puzzles[index]
         synchronized(this) {
-            if (index in _results.value) return out
-            _results.value += index to out.correct
+            if (index in _results.value) return
+            _results.value += index to correct
         }
         val t = now()
-        val (box, dueAt) = nextReview(p.box, out.correct, t)
+        val (box, dueAt) = nextReview(p.box, correct, t)
         viewModelScope.launch {
-            puzzleDao.recordResult(p.gameId, p.ply, if (out.correct) 0 else 1, if (out.correct) "SOLVED" else "FAILED", t, box, dueAt)
+            puzzleDao.recordResult(p.gameId, p.ply, if (correct) 0 else 1, if (correct) "SOLVED" else "FAILED", t, box, dueAt)
         }
-        return out
     }
 }

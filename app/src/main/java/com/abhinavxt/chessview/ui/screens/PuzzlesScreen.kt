@@ -17,11 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.data.database.PuzzleStats
@@ -44,14 +42,6 @@ fun PuzzlesScreen(vm: PuzzlesViewModel, onStartSession: () -> Unit) {
     val pending by vm.pending.collectAsStateWithLifecycle()
     val newPuzzles by vm.newPuzzles.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.onTabShown() }
-    LaunchedEffect(batch?.finished) { vm.refresh() }
-
-    val running = batch != null && batch?.finished != true
-    val view = LocalView.current
-    DisposableEffect(running) {
-        view.keepScreenOn = running
-        onDispose { view.keepScreenOn = false }
-    }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Puzzles", style = MaterialTheme.typography.titleLarge) }) }) { padding ->
         val s = stats
@@ -116,7 +106,7 @@ private fun StartCard(s: PuzzleStats, onStart: () -> Unit, onPractise: () -> Uni
 }
 
 @Composable
-private fun BatchCard(batch: BatchProgress?, pending: Int, newPuzzles: Int, onStart: () -> Unit, onCancel: () -> Unit) {
+private fun BatchCard(batch: BatchProgress?, pending: Int, newPuzzles: Int?, onStart: () -> Unit, onCancel: () -> Unit) {
     CardBox {
         Text("Find more puzzles", style = MaterialTheme.typography.titleMedium)
         if (batch != null && !batch.finished) {
@@ -125,7 +115,7 @@ private fun BatchCard(batch: BatchProgress?, pending: Int, newPuzzles: Int, onSt
             Text("Keep the app open.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onCancel) { Text("Cancel") }
         } else {
-            if (batch?.finished == true) Text(plural(newPuzzles, "new puzzle"), style = MaterialTheme.typography.bodyMedium)
+            if (batch?.finished == true && newPuzzles != null) Text(plural(newPuzzles, "new puzzle"), style = MaterialTheme.typography.bodyMedium)
             if (pending > 0) {
                 Button(onStart) { Text(batchLabel(pending)) }
                 Text("Keep the app open while it runs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

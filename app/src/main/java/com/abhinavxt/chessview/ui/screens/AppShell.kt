@@ -18,12 +18,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
@@ -38,6 +40,14 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
     val scope = rememberCoroutineScope()
     val holder = rememberSaveableStateHolder()
     val state by vm.importState.collectAsStateWithLifecycle()
+
+    val batch by puzzles.batch.collectAsStateWithLifecycle()
+    val running = batch != null && batch?.finished != true
+    val view = LocalView.current
+    DisposableEffect(running) {
+        view.keepScreenOn = running
+        onDispose { view.keepScreenOn = false }
+    }
 
     BackHandler(enabled = nav.stack.isNotEmpty() || nav.tab != Tab.Games) { nav.back() }
 
