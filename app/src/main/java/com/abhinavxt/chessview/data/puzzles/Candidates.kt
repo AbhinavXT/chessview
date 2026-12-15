@@ -33,12 +33,12 @@ fun puzzleCandidates(game: GameEntity, plies: List<PlyAnalysisEntity>, me: Strin
     }
 }
 
-/** UCI moves of [lines] (best first) within ACCEPT win% of line 1, for the side to move in [fen]. */
+/** UCI moves of [lines] (best first) within ACCEPT win% of the best line, for the side to move in [fen]. */
 fun acceptedMoves(fen: String, lines: List<EngineEval>): List<String> {
     val white = whiteToMove(fen)
     fun win(e: EngineEval) = winPercent(e.cpWhite, e.mateWhite, white).let { if (white) it else 100 - it }
-    val best = lines.firstOrNull() ?: return emptyList()
-    return lines.filter { win(best) - win(it) <= PuzzleRules.ACCEPT }.mapNotNull { it.bestMove }
+    val best = lines.maxOfOrNull { win(it) } ?: return emptyList()
+    return lines.filter { best - win(it) <= PuzzleRules.ACCEPT }.mapNotNull { it.bestMove }
 }
 
 fun judge(solution: String, accepted: List<String>, played: String, uci: String): Verdict = when {

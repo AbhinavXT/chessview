@@ -56,6 +56,11 @@ class CandidatesTest {
         assertEquals(listOf(0), cands(game(), ply(0, start, null, "BLUNDER", mate = 3), ply(1, blackFen, 0)))
     }
 
+    @Test fun blunderOnLastMoveKept() {
+        // the runner stores a final-position row with move = null
+        assertEquals(listOf(0), cands(game(), ply(0, start, 100, "BLUNDER"), ply(1, blackFen, -400, move = null, best = null)))
+    }
+
     private fun line(move: String, win: Double) = EngineEval(winToCp(win), null, move, listOf(move), 10)
 
     // inverse of the win% curve
@@ -66,6 +71,11 @@ class CandidatesTest {
 
     @Test fun acceptedTwoKept() {
         assertEquals(listOf("a", "b"), acceptedMoves(start, listOf(line("a", 60.0), line("b", 57.0), line("c", 40.0))))
+    }
+
+    @Test fun acceptedBestNotFirstLine() {
+        // line 1 is not the best: b (60) is, so a (57) is within 5 and c (40) is not
+        assertEquals(listOf("a", "b"), acceptedMoves(start, listOf(line("a", 57.0), line("b", 60.0), line("c", 40.0))))
     }
 
     @Test fun acceptedThreeAllReturned() {
