@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -67,7 +68,7 @@ class PuzzlesViewModelTest {
     private fun vm(dao: FakePuzzles): PuzzlesViewModel {
         val analysis = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, _, _ -> null } as AnalysisDao
         val host = AnalysisHost(analysis, { Result.success(Unit) }, CoroutineScope(Job()))
-        return PuzzlesViewModel(dao, games, host, {}, { false }, CoroutineScope(Job()), now = { 1_000L })
+        return PuzzlesViewModel(dao, games, MutableStateFlow("me"), host, {}, { false }, CoroutineScope(Job()), now = { 1_000L })
     }
 
     private fun PuzzlesViewModel.begin() {

@@ -15,14 +15,14 @@ import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
     private val viewModel: GamesViewModel by viewModels {
-        viewModelFactory { initializer { GamesViewModel(container.gameRepository, CHESS_COM_USERNAME, container.analysisHost) } }
+        viewModelFactory { initializer { GamesViewModel(container.gameRepository, container.playerRepository, container.analysisHost) } }
     }
 
     private val puzzlesViewModel: PuzzlesViewModel by viewModels {
         viewModelFactory {
             initializer {
                 PuzzlesViewModel(
-                    container.puzzleDao, container.gameDao, container.analysisHost, container.puzzleGenerator::backfill,
+                    container.puzzleDao, container.gameDao, container.playerRepository.active, container.analysisHost, container.puzzleGenerator::backfill,
                     container::claimBackfill, container.appScope,
                 )
             }

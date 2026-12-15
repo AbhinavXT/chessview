@@ -12,7 +12,7 @@ import kotlinx.coroutines.CancellationException
 class PuzzleGenerator(
     private val analysisDao: AnalysisDao,
     private val puzzleDao: PuzzleDao,
-    private val me: String,
+    private val tracked: suspend () -> Set<String>, // lowercase usernames; a game yields puzzles for each tracked player on it
     private val lines: suspend (fen: String) -> List<EngineEval>, // engine.analyseLines(fen, PuzzleRules.LINES)
     private val now: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
@@ -21,7 +21,8 @@ class PuzzleGenerator(
     suspend fun generate(game: GameEntity) {
         val plies = analysisDao.plies(game.id)
         if (plies.isEmpty() || plies.any { it.move != null && it.classification == null }) return // analysis not complete
-        val candidates = puzzleCandidates(game, plies, me)
+        val on = setOf(game.whiteUsername.lowercase(), game.blackUsername.lowercase())
+        val candidates = tracked().filter { it.lowercase() in on }.flatMap { puzzleCandidates(game, plies, it) }.sortedBy { it.ply }
         val existing = puzzleDao.forGame(game.id).associateBy { it.ply }
         val fresh = candidates.mapNotNull { c ->
             val old = existing[c.ply]?.takeIf { it.fen == c.fen && it.accepted.isNotEmpty() }
