@@ -30,21 +30,24 @@ class SummaryTest {
     }
 
     @Test fun handComputedSingleMoveToMated() {
-        // White's only move allows mate in 1: win 50 -> 0, drop 50, acc = 103.1668*exp(-2.177)-3.1669 = 8.53
+        // White's only move allows mate in 1: win 50 -> 0, drop 50,
+        // acc = 103.1668*exp(-0.04354*50) - 3.1669 + 1 = 11.6696 - 3.1669 + 1 = 9.53 (python3: 9.5303)
         val rows = listOf(row(0, 0, Classification.BLUNDER), row(1, null, null, mate = -1, last = true))
         val s = summarise(rows)!!
-        assertEquals(8.53, s.white.accuracy, 0.05)
+        assertEquals(9.53, s.white.accuracy, 0.05)
         assertEquals(100.0, s.black.accuracy, 0.0) // no moves
         assertEquals(listOf(0), s.turningPoints)
         assertEquals(1, s.white.counts[Classification.BLUNDER])
     }
 
     @Test fun mateScoreForBlackIsFullDrop() {
-        val rows = listOf(row(0, 0, G), row(1, 0, Classification.BLUNDER), row(2, null, null, mate = 0, last = true))
-        // ply 1: Black to move, white win 50 -> mated White (0)? mate=0 at white to move = White mated: Black gained 50
+        // ply 1: Black to move at win% 50 (White POV); ply 2 is mate=+1 (White mates), White win 100.
+        // Black's drop = 100 - 50 = 50, so acc = 9.53 as in the test above; White's move 50 -> 50 stays 100.
+        val rows = listOf(row(0, 0, G), row(1, 0, Classification.BLUNDER), row(2, null, null, mate = 1, last = true))
         val s = summarise(rows)!!
-        assertEquals(100.0, s.black.accuracy, 0.01)
-        assertTrue(s.white.accuracy < 100.0 + 1e-9)
+        assertEquals(9.53, s.black.accuracy, 0.05)
+        assertEquals(100.0, s.white.accuracy, 0.01)
+        assertEquals(listOf(1), s.turningPoints)
     }
 
     @Test fun oneBlunderHurtsMoreThanArithmeticMean() {
@@ -52,7 +55,7 @@ class SummaryTest {
         val cls = MutableList(20) { B }.also { it[11] = Classification.BLUNDER }
         val s = summarise(game(cps, cls))!!
         val drop = winDrop(winPercent(0, null, false), winPercent(800, null, true), false)
-        val arith = (9 * 100.0 + (103.1668 * kotlin.math.exp(-0.04354 * drop) - 3.1669)) / 10
+        val arith = (9 * 100.0 + (103.1668 * kotlin.math.exp(-0.04354 * drop) - 3.1669 + 1)) / 10
         assertTrue(s.black.accuracy < arith)
         assertEquals(listOf(11), s.turningPoints)
     }
@@ -90,13 +93,11 @@ class SummaryTest {
     }
 
     @Test fun turningPointsCapAndOrder() {
-        // White blunders at plies 0,2,4,6 with growing drops; top 3 = plies 2,4,6 returned in order
-        val evals = listOf(0, -200, -200, -500, -500, -900, -900, -900, -900)
-        val cls = listOf(Classification.BLUNDER, G, Classification.BLUNDER, G, Classification.BLUNDER, G, B, G)
-        val s = summarise(game(evals, cls))!!
-        // drops: ply0 ~ 31 (cp 200), ply2 ~ 30..., just assert shape
-        assertEquals(3, s.turningPoints.size)
-        assertEquals(s.turningPoints.sorted(), s.turningPoints)
+        // win% drops per mover (python3 from the cp values): ply0 17.62, ply1 17.62, ply2 25.11, ply3 50.23,
+        // ply4 7.49, ply5 0, ply6 48.97, ply7 0. Top 3 by drop = plies 3, 6, 2; returned in ply order.
+        val evals = listOf(0, -200, 0, -300, 300, 200, 200, -400, -400)
+        val s = summarise(game(evals, List(8) { G }))!!
+        assertEquals(listOf(2, 3, 6), s.turningPoints)
     }
 
     @Test fun turningPointTiesPreferEarlierPly() {

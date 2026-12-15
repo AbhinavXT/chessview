@@ -32,7 +32,7 @@ private fun pieceCount(fen: String) = fen.substringBefore(' ').count { it.lowerc
 private fun whiteToMove(fen: String) = fen.split(' ').getOrNull(1) != "b"
 
 private fun moveAccuracy(drop: Double) =
-    (103.1668 * exp(-0.04354 * maxOf(0.0, drop)) - 3.1669).coerceIn(0.0, 100.0)
+    if (drop <= 0) 100.0 else (103.1668 * exp(-0.04354 * drop) - 3.1669 + 1).coerceIn(0.0, 100.0) // +1: lila's uncertainty bonus
 
 /** Lichess game accuracy: mean of volatility-weighted mean and harmonic mean. */
 private fun gameAccuracy(acc: List<Double>, weights: List<Double>): Double {
@@ -67,11 +67,12 @@ fun summarise(rows: List<PlyAnalysisEntity>): GameSummary? {
         phase
     }
 
-    val size = (r.size / 10).coerceIn(2, 8).coerceAtMost(r.size)
-    val weights = moves.indices.map { i ->
-        val w = win.subList(minOf(i, r.size - size), minOf(i, r.size - size) + size)
+    // lila: windowSize = moves / 10 in 2..8; first windows are padded copies of the first window.
+    val size = ((r.size - 1) / 10).coerceIn(2, 8)
+    val windows = List(minOf(size, r.size) - 2) { win.take(size) } + win.windowed(size)
+    val weights = windows.map { w ->
         val mean = w.average()
-        sqrt(w.sumOf { (it - mean) * (it - mean) } / size).coerceIn(0.5, 12.0)
+        sqrt(w.sumOf { (it - mean) * (it - mean) } / w.size).coerceIn(0.5, 12.0)
     }
 
     fun side(isWhite: Boolean): SideSummary {
