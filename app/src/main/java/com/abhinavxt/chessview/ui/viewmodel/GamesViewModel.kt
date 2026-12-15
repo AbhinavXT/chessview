@@ -24,6 +24,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import com.abhinavxt.chessview.data.normalise
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -47,7 +49,7 @@ import kotlinx.coroutines.withContext
 
 sealed interface ImportUiState {
     data object Idle : ImportUiState
-    data class Running(val progress: ImportProgress?) : ImportUiState
+    data class Running(val username: String, val progress: ImportProgress?) : ImportUiState
     data class Done(val newGames: Int) : ImportUiState
     data class Failed(val message: String) : ImportUiState
 }
@@ -253,22 +255,35 @@ class GamesViewModel(
         if (_importState.value is ImportUiState.Running) _importState.value = ImportUiState.Idle
     }
 
+    /** Stops the player's import and waits for it, so nothing is saved after the rows are deleted, then removes the player. */
+    suspend fun removePlayer(username: String) {
+        if (importUser == normalise(username)) {
+            importJob?.cancelAndJoin()
+            cancelImport()
+        }
+        players.remove(username)
+    }
+
     /**
      * quiet: a failure or zero new games ends Idle instead of showing a message. A non-quiet call during a
      * running quiet import upgrades it. onComplete runs on success or IOException, not on cancellation.
      */
     fun import(quiet: Boolean = false, onComplete: () -> Unit = {}) {
-        if (_importState.value is ImportUiState.Running) {
-            if (!quiet) quietImport = false
-            return
+        val username = active.value
+        val running = _importState.value as? ImportUiState.Running
+        if (running != null) {
+            if (running.username == username) {
+                if (!quiet) quietImport = false
+                return
+            }
+            cancelImport() // the running import belongs to another player
         }
         quietImport = quiet
-        _importState.value = ImportUiState.Running(null)
-        val username = active.value
+        _importState.value = ImportUiState.Running(username, null)
         importUser = username
         importJob = viewModelScope.launch {
             _importState.value = try {
-                val n = repo.importGames(username) { _importState.value = ImportUiState.Running(it) }
+                val n = repo.importGames(username) { _importState.value = ImportUiState.Running(username, it) }
                 onComplete()
                 if (quietImport && n == 0) ImportUiState.Idle else ImportUiState.Done(n)
             } catch (e: IOException) {

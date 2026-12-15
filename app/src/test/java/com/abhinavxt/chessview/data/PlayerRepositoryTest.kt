@@ -22,13 +22,14 @@ import org.junit.Test
 class FakePlayerDao(vararg names: String) : PlayerDao {
     val rows = MutableStateFlow(names.mapIndexed { i, n -> PlayerEntity(n, i.toLong()) })
     var removedKeep: List<String>? = null
+    var onDelete: () -> Unit = {}
     override fun observeAll() = rows
     override suspend fun insert(player: PlayerEntity): Long =
         if (rows.value.any { it.username == player.username }) -1 else { rows.value += player; 1 }
     override suspend fun isTracked(u: String) = rows.value.any { it.username == u }
     override suspend fun deletePlayer(u: String) { rows.value = rows.value.filter { it.username != u } }
     override suspend fun deletePuzzlesOf(u: String) {}
-    override suspend fun deleteGamesNotIn(u: String, keep: List<String>) { removedKeep = keep }
+    override suspend fun deleteGamesNotIn(u: String, keep: List<String>) { onDelete(); removedKeep = keep }
     override suspend fun deletePuzzlesOfGamesNotIn(u: String, keep: List<String>) {}
     override suspend fun deleteArchivesOf(u: String) {}
 }
@@ -91,6 +92,16 @@ class PlayerRepositoryTest {
         val r = repo(); r.select(r.add("hikaru"))
         assertEquals("hikaru", r.active.value)
         assertEquals("hikaru", prefs.value)
+    }
+
+    @Test fun selectIgnoresUntrackedNames() = runTest {
+        val r = repo(FakePlayerDao("a"))
+        r.select("ghost")
+        assertEquals("2im2im", r.active.value)
+        r.select("A")
+        assertEquals("a", r.active.value)
+        r.select("2IM2IM")
+        assertEquals("2im2im", r.active.value)
     }
 
     @Test fun removeSwitchesActiveToOwnerAndKeepsOthers() = runTest {

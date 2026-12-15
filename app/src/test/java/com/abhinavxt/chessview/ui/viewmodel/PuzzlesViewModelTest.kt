@@ -55,24 +55,37 @@ class PuzzlesViewModelTest {
         override suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>) = TODO()
     }
 
+    private val askedUnanalysed = mutableListOf<String>()
+
     private val games = object : GameDao {
         override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(emptyList())
         override fun observeCount(): Flow<Int> = flowOf(0)
-        override suspend fun unanalysed(limit: Int): List<GameEntity> = emptyList()
+        override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> { askedUnanalysed += username; return emptyList() }
         override suspend fun archives() = emptyList<com.abhinavxt.chessview.data.database.ArchiveEntity>()
         override suspend fun insertGames(games: List<GameEntity>) = TODO()
         override suspend fun upsertArchive(archive: com.abhinavxt.chessview.data.database.ArchiveEntity) = TODO()
         override suspend fun saveMonth(archive: com.abhinavxt.chessview.data.database.ArchiveEntity, games: List<GameEntity>) = TODO()
     }
 
-    private fun vm(dao: FakePuzzles): PuzzlesViewModel {
+    private fun vm(dao: FakePuzzles, claim: (String) -> Boolean = { false }, active: MutableStateFlow<String> = MutableStateFlow("me")): PuzzlesViewModel {
         val analysis = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, _, _ -> null } as AnalysisDao
         val host = AnalysisHost(analysis, { Result.success(Unit) }, CoroutineScope(Job()))
-        return PuzzlesViewModel(dao, games, MutableStateFlow("me"), host, {}, { false }, CoroutineScope(Job()), now = { 1_000L })
+        return PuzzlesViewModel(dao, games, active, host, {}, claim, CoroutineScope(Job()), now = { 1_000L })
     }
 
     private fun PuzzlesViewModel.begin() {
         startSession(false); dispatcher.scheduler.runCurrent()
+    }
+
+    @Test fun backfillIsClaimedPerPlayerAndPendingFollowsTheActivePlayer() {
+        val claimed = mutableSetOf<String>(); val active = MutableStateFlow("me")
+        val vm = vm(FakePuzzles(emptyList()), { claimed.add(it) }, active)
+        vm.onTabShown(); dispatcher.scheduler.runCurrent()
+        active.value = "op"; dispatcher.scheduler.runCurrent()
+        vm.onTabShown(); dispatcher.scheduler.runCurrent()
+        assertEquals(setOf("me", "op"), claimed)
+        assertEquals("op", askedUnanalysed.last())
+        assertTrue("me" in askedUnanalysed)
     }
 
     @Test fun firstAnswerRecordsOnceAndRetryDoesNot() {

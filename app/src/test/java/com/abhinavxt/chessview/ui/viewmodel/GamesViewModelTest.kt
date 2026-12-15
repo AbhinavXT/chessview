@@ -22,6 +22,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -57,7 +60,7 @@ class GamesViewModelTest {
         override fun observeGames(username: String): Flow<List<GameEntity>> =
             flowOf(stored.filter { it.whiteUsername.equals(username, true) || it.blackUsername.equals(username, true) })
         override fun observeCount(): Flow<Int> = flowOf(0)
-        override suspend fun unanalysed(limit: Int): List<GameEntity> = emptyList()
+        override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
         override suspend fun archives(): List<ArchiveEntity> = emptyList()
         override suspend fun insertGames(games: List<GameEntity>): List<Long> = games.map { 1L }
         override suspend fun upsertArchive(archive: ArchiveEntity) {}
@@ -224,6 +227,44 @@ class GamesViewModelTest {
         assertEquals(ImportUiState.Idle, vm.importState.value)
         gate.complete(Unit)
         runCurrent()
+        assertEquals(ImportUiState.Idle, vm.importState.value)
+    }
+
+    @Test fun importAfterSwitchDuringOwnersImportRunsForTheNewPlayer() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>(); val api = Api(gate); val p = players("me", "op")
+        val vm = vm(api, players = p)
+        runCurrent()
+        vm.import(quiet = true)
+        runCurrent()
+        p.select("op")
+        vm.import()
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("me", "op"), api.asked)
+        assertEquals(ImportUiState.Done(0), vm.importState.value)
+    }
+
+    @Test fun removePlayerStopsAndJoinsItsImportBeforeDeleting() = runTest(dispatcher) {
+        val events = mutableListOf<String>()
+        val gate = object : ChessComApi {
+            override suspend fun archiveUrls(username: String): List<String> {
+                try { CompletableDeferred<Unit>().await() } finally {
+                    withContext(NonCancellable) { yield(); events += "import stopped" }
+                }
+                return emptyList()
+            }
+            override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> = Fetched.Fresh(emptyList(), null)
+        }
+        val pd = FakePlayerDao("op"); pd.onDelete = { events += "rows deleted" }
+        val p = PlayerRepository("me", pd, FakeChessCom(), "op", {}, CoroutineScope(dispatcher))
+        val vm = GamesViewModel(GameRepository(gate, Dao()), p, compute = dispatcher) {}
+        runCurrent()
+        vm.import()
+        runCurrent()
+        vm.removePlayer("OP")
+        runCurrent()
+        assertEquals(listOf("import stopped", "rows deleted"), events)
         assertEquals(ImportUiState.Idle, vm.importState.value)
     }
 

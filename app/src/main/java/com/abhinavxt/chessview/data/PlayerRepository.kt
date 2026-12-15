@@ -43,8 +43,10 @@ class PlayerRepository(
         scope.launch { players().collect { if (_active.value != owner && !dao.isTracked(_active.value)) select(owner) } }
     }
 
-    fun select(username: String) {
+    /** Ignores a name that is not tracked (the owner always is). */
+    suspend fun select(username: String) {
         val u = normalise(username)
+        if (u != owner && !dao.isTracked(u)) return
         _active.value = u
         saveActive(u)
     }

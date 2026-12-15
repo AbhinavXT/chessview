@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The permanent first player; other players are tracked in the `players` table. */
@@ -64,10 +65,10 @@ class AppContainer(context: Context) {
         )
     }
 
-    private val backfillClaimed = AtomicBoolean(false)
+    private val backfillClaimed = ConcurrentHashMap.newKeySet<String>()
 
-    /** True once per process: the first caller runs the puzzle backfill. */
-    fun claimBackfill() = backfillClaimed.compareAndSet(false, true)
+    /** True once per process per player: the first caller runs that player's puzzle backfill. */
+    fun claimBackfill(username: String) = backfillClaimed.add(username)
 
     private val autoImportDone = AtomicBoolean(false)
 

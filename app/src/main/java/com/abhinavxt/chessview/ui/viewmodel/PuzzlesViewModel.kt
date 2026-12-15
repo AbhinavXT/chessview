@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -103,7 +104,7 @@ class PuzzlesViewModel(
     private val active: StateFlow<String>,
     private val host: AnalysisHost,
     private val backfill: suspend (List<GameEntity>) -> Unit,
-    private val claimBackfill: () -> Boolean,
+    private val claimBackfill: (String) -> Boolean,
     private val appScope: CoroutineScope,
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
@@ -128,13 +129,15 @@ class PuzzlesViewModel(
     init {
         // Pending count goes stale when a batch finishes or is cancelled, whichever screen is showing.
         viewModelScope.launch { batch.map { it?.finished }.distinctUntilChanged().collect { refresh() } }
+        viewModelScope.launch { active.drop(1).collect { onTabShown() } }
     }
 
-    /** Call when the tab is shown: backfills once per process, then re-reads the counts. */
+    /** Call when the tab is shown: backfills once per process per player, then re-reads the counts. */
     fun onTabShown() {
-        if (claimBackfill()) appScope.launch {
+        val u = active.value
+        if (claimBackfill(u)) appScope.launch {
             try {
-                backfill(gameDao.observeGames(active.value).first())
+                backfill(gameDao.observeGames(u).first())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -147,12 +150,12 @@ class PuzzlesViewModel(
 
     fun refresh() {
         statsAt.value = now()
-        viewModelScope.launch { pending.value = gameDao.unanalysed(BATCH_SIZE).size }
+        viewModelScope.launch { pending.value = gameDao.unanalysed(active.value, BATCH_SIZE).size }
     }
 
     fun startBatch() {
         baseline.value = stats.value?.total ?: 0
-        viewModelScope.launch { host.startBatch(gameDao.unanalysed(BATCH_SIZE)) }
+        viewModelScope.launch { host.startBatch(gameDao.unanalysed(active.value, BATCH_SIZE)) }
     }
 
     fun cancelBatch() {
