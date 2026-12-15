@@ -16,11 +16,17 @@ class UciParserTest {
     }
 
     @Test
-    fun infoWithMateAndBound() {
-        val i = UciParser.parseInfo("info depth 5 score mate -3 upperbound pv e2e4")!!
+    fun infoWithMateAndNoMultipv() {
+        val i = UciParser.parseInfo("info depth 5 score mate -3 pv e2e4")!!
         assertEquals(-3, i.mate)
         assertNull(i.cp)
         assertNull(i.multipv)
+    }
+
+    @Test
+    fun boundLinesAreIgnored() {
+        assertNull(UciParser.parseInfo("info depth 5 score mate -3 upperbound pv e2e4"))
+        assertNull(UciParser.parseInfo("info depth 5 score cp 20 lowerbound pv e2e4"))
     }
 
     @Test
