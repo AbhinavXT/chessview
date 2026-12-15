@@ -61,14 +61,16 @@ fun PuzzlesScreen(vm: PuzzlesViewModel, onStartSession: () -> Unit) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.l),
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
-            item { StatsCard(s) }
-            item { StartCard(s, onStart = { vm.startSession(false, onStartSession) }, onPractise = { vm.startSession(true, onStartSession) }) }
+            if (s.total > 0) {
+                item { StatsCard(s) }
+                item { StartCard(s, onStart = { vm.startSession(false, onStartSession) }, onPractise = { vm.startSession(true, onStartSession) }) }
+            }
             item { BatchCard(batch, pending, newPuzzles, vm::startBatch, vm::cancelBatch) }
         }
     }
 }
 
-private fun batchLabel(n: Int) = "Analyse recent games ($n left, ~${minutes(n)} min)"
+private fun batchLabel(n: Int) = "Analyse next $n games (~${minutes(n)} min)"
 
 @Composable
 private fun StatsCard(s: PuzzleStats) {
@@ -78,8 +80,9 @@ private fun StatsCard(s: PuzzleStats) {
             Stat("${s.total}", "total")
             Stat("${s.due}", "due now")
             Stat("${s.solved}", "solved")
-            Stat("${s.failed}", "failed")
+            Stat("${s.failed}", "missed")
         }
+        Text("Your first answer counts, so a retry still shows as missed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val tried = s.solved + s.failed
         if (tried > 0) Text("Success rate ${(100.0 * s.solved / tried).roundToInt()}%", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

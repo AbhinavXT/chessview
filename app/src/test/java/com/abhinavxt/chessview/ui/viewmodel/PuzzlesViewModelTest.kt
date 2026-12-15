@@ -102,6 +102,19 @@ class PuzzlesViewModelTest {
         assertEquals(listOf(0, 2), vm.session.value!!.puzzles.map { it.ply })
     }
 
+    @Test fun openGameTargetsTheMoveAfterThePuzzlePosition() {
+        val vm = vm(FakePuzzles(listOf(puzzle(4)))); vm.begin()
+        assertEquals(5, vm.session.value!!.cards[0].gamePly)
+    }
+
+    @Test fun solutionIsLabelledAndCorrectShowsLine() {
+        val vm = vm(FakePuzzles(listOf(puzzle(0)))); vm.begin()
+        val s = vm.session.value!!
+        assertEquals("Best move: e4", s.solution(0).title)
+        assertEquals(true, s.solution(0).detail!!.startsWith("Line: e4"))
+        assertEquals(true, s.outcome(0, "e2e4").detail!!.startsWith("Line: "))
+    }
+
     @Test fun verdictMapping() {
         val vm = vm(FakePuzzles(listOf(puzzle(0)))); vm.begin()
         val s = vm.session.value!!

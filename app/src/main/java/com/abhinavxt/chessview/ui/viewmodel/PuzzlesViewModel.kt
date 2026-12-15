@@ -72,7 +72,7 @@ class PuzzleSession(val id: Int, val puzzles: List<PuzzleEntity>, val games: Map
         val opp = g?.let { if (flipped) it.whiteUsername else it.blackUsername }
         val prompt = "Move $move" + (opp?.let { " vs $it" } ?: "") + " · You played ${sanOrUci(p.fen, p.played)}${mark(p.classification)} " +
             "(${p.classification.lowercase()}). Find a better move."
-        PuzzleCard(p.fen, flipped, prompt, squares(p.played), g?.url, p.ply)
+        PuzzleCard(p.fen, flipped, prompt, squares(p.played), g?.url, p.ply + 1) // the review shows the position after the move at ply+1
     }
 
     /** Pure: the same answer always maps to the same outcome. */
@@ -81,7 +81,7 @@ class PuzzleSession(val id: Int, val puzzles: List<PuzzleEntity>, val games: Map
         val v = judge(p.solution, p.accepted.split(' '), p.played, uci)
         val ok = v == Verdict.CORRECT_BEST || v == Verdict.CORRECT_OK
         val (title, detail) = when (v) {
-            Verdict.CORRECT_BEST -> "Correct" to null
+            Verdict.CORRECT_BEST -> "Correct" to line(p)?.let { "Line: $it" }
             Verdict.CORRECT_OK -> "Correct" to "Best was ${sanOrUci(p.fen, p.solution)}"
             Verdict.PLAYED -> "That's the move you played" to null
             Verdict.WRONG -> "Not quite" to null
@@ -89,10 +89,10 @@ class PuzzleSession(val id: Int, val puzzles: List<PuzzleEntity>, val games: Map
         return PuzzleOutcome(v, ok, title, detail, playOrNull(p.fen, uci), squares(uci))
     }
 
+    private fun line(p: PuzzleEntity) = bestLine(p.fen, p.pv).takeIf { it.isNotEmpty() }
     fun solution(index: Int): PuzzleOutcome {
         val p = puzzles[index]
-        val line = bestLine(p.fen, p.pv).ifEmpty { sanOrUci(p.fen, p.solution) }
-        return PuzzleOutcome(null, false, "Solution", line, playOrNull(p.fen, p.solution), squares(p.solution))
+        return PuzzleOutcome(null, false, "Best move: ${sanOrUci(p.fen, p.solution)}", line(p)?.let { "Line: $it" }, playOrNull(p.fen, p.solution), squares(p.solution))
     }
 }
 

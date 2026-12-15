@@ -179,6 +179,7 @@ private fun Panel(
     onOpenGame: (String, Int) -> Unit,
 ) {
     PanelCard {
+        Text(if (card.flipped) "Black to move" else "White to move", style = MaterialTheme.typography.titleSmall)
         Text(card.prompt, style = MaterialTheme.typography.bodyLarge)
         if (outcome != null) {
             val colour = when {
