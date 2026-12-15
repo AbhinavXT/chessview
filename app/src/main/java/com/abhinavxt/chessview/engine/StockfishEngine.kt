@@ -48,9 +48,12 @@ class StockfishEngine(
     suspend fun analyse(fen: String, limits: SearchLimits = SearchLimits.REVIEW): EngineEval =
         mutex.withLock { withContext(dispatcher) { guarded(stopOnCancel = true) { search(it, fen, limits, 1).first() } } }
 
-    /** Top [n] moves, best first, White POV. Same serialisation, timeout and crash rules as [analyse]. */
+    /**
+     * Top [n] moves (1..256), best first, White POV. Same serialisation, timeout and crash rules as [analyse].
+     * Lines can differ by one depth when movetime stops the search early: callers must check [EngineEval.depth] per line.
+     */
     suspend fun analyseLines(fen: String, n: Int, limits: SearchLimits = SearchLimits.REVIEW): List<EngineEval> {
-        require(n >= 1) { "n must be at least 1" }
+        require(n in 1..256) { "n must be in 1..256" }
         return mutex.withLock { withContext(dispatcher) { guarded(stopOnCancel = true) { search(it, fen, limits, n) } } }
     }
 

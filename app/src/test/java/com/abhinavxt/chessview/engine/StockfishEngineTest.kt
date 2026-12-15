@@ -312,4 +312,31 @@ class StockfishEngineTest {
         assertEquals(3, e.analyseLines(START, 3).size)
         assertTrue("setoption name MultiPV value 3" in fresh.commands)
     }
+
+    @Test
+    fun laterHigherDepthInfoOverwritesAndMissingMultipvIsOne() = runTest {
+        val p = FakeProcess(script({
+            it.reply(
+                "info depth 5 multipv 1 score cp 5 pv a1a2",
+                "info depth 6 score cp 9 pv a1a2",
+                "info depth 6 multipv 1 score cp 11 lowerbound pv a1a2",
+                "bestmove a1a2",
+            )
+        }))
+        val r = engine(p).first.analyseLines(START, 1)
+        assertEquals(9, r[0].cpWhite)
+        assertEquals(6, r[0].depth)
+    }
+
+    @Test
+    fun analyseLinesRejectsOutOfRangeN() = runTest {
+        val e = engine(FakeProcess(script(threeLines))).first
+        for (n in listOf(0, 257)) {
+            try {
+                e.analyseLines(START, n)
+                fail("expected IllegalArgumentException for $n")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
 }

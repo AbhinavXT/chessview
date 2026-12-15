@@ -9,7 +9,7 @@ data class UciBestMove(val move: String?)
 object UciParser {
     private val whitespace = Regex("\\s+")
 
-    /** Returns null unless the line is an `info` line carrying a score. */
+    /** Returns null unless the line is an `info` line carrying an exact score (bound lines are not final). */
     fun parseInfo(line: String): UciInfo? {
         val t = line.trim().split(whitespace)
         if (t.firstOrNull() != "info") return null
@@ -19,6 +19,7 @@ object UciParser {
         var multipv: Int? = null
         var pv = emptyList<String>()
         var scored = false
+        var bound = false
         var i = 1
         while (i < t.size) {
             when (t[i]) {
@@ -32,11 +33,12 @@ object UciParser {
                     }
                     i += 2
                 }
+                "upperbound", "lowerbound" -> bound = true
                 "pv" -> { pv = t.drop(i + 1); i = t.size }
             }
             i++
         }
-        return if (scored) UciInfo(cp, mate, depth, pv, multipv) else null
+        return if (scored && !bound) UciInfo(cp, mate, depth, pv, multipv) else null
     }
 
     /** Returns null unless the line is a `bestmove` line. */
