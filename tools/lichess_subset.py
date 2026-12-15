@@ -9,7 +9,7 @@ Deterministic: stable hash order, no randomness. Output: "#lichess-puzzles <dump
 Filter: RatingDeviation<=90, Popularity>=80, NbPlays>=500, rating 400-3000. Stratified into 26 rating buckets
 with an equal cap (spare supply is redistributed), then every trainable theme is topped up to 300 rows.
 """
-import argparse, csv, hashlib, sys
+import argparse, csv, hashlib, io, sys
 
 META = {"oneMove", "short", "long", "veryLong", "opening", "middlegame", "endgame",
         "master", "masterVsMaster", "superGM", "advantage", "crushing", "equality"}
@@ -22,7 +22,7 @@ def main():
     ap.add_argument("--count", type=int, default=50000)
     ap.add_argument("--date", default="2026-12-02")
     a = ap.parse_args()
-    rd = csv.reader(sys.stdin)
+    rd = csv.reader(io.TextIOWrapper(sys.stdin.buffer, encoding='utf-8', newline=''))
     head = next(rd)
     try:
         ix = [head.index(c) for c in COLS]

@@ -36,7 +36,7 @@ class LichessLineTest {
     }
 
     @Test fun alternativeMateInOneSolves() {
-        // Back-rank mate: Ra8 is listed, Rb8 also mates.
+        // Back-rank mate: Ra1 (b1a1) is listed, Rb8 (b1b8) also mates.
         val fen = "6k1/5ppp/8/8/8/8/5PPP/1R4K1 w - - 0 1"
         assertEquals(LineStep.Solved, step(fen, listOf("b1a1", "x"), 0, "b1b8"))
         assertEquals(LineStep.Solved, step(fen, listOf("b1b8"), 0, "b1b8"))

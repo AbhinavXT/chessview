@@ -9,10 +9,18 @@ import kotlin.random.Random
 class ThemesTest {
     @Test fun names() {
         assertEquals("Mate in 2", themeName("mateIn2"))
-        assertEquals("X-ray attack", themeName("xRayAttack"))
+        assertEquals("X-Ray attack", themeName("xRayAttack"))
+        assertEquals("Anastasia's mate", themeName("anastasiaMate"))
         assertEquals("Hanging piece", themeName("hangingPiece"))
         assertEquals("Fork", themeName("fork"))
         assertEquals("Back rank mate", themeName("backRankMate"))
+    }
+
+    @Test fun everyAssetThemeHasExplicitName() {
+        val used = java.io.File("src/main/assets/lichess_puzzles.csv").readLines().drop(2)
+            .flatMap { trainableThemes(it.substringAfterLast(',')) }.toSet()
+        assertTrue(used.isNotEmpty())
+        assertEquals(emptySet<String>(), used - NAMES.keys)
     }
 
     @Test fun weights() {
