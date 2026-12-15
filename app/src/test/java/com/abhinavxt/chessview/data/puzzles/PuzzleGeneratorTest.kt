@@ -1,0 +1,137 @@
+package com.abhinavxt.chessview.data.puzzles
+
+import com.abhinavxt.chessview.data.database.AnalysisDao
+import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
+import com.abhinavxt.chessview.data.database.PuzzleDao
+import com.abhinavxt.chessview.data.database.PuzzleEntity
+import com.abhinavxt.chessview.engine.EngineCrashedException
+import com.abhinavxt.chessview.engine.EngineEval
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+class PuzzleGeneratorTest {
+    private val start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    private val blackFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1"
+    private val game = GameEntity(
+        id = 1, url = "u", pgn = "", endTime = 0, timeClass = "rapid", timeControl = "600", rules = "chess", rated = true,
+        initialFen = start, finalFen = start, whiteUsername = "2im2im", whiteRating = 0, whiteResult = "",
+        blackUsername = "opp", blackRating = 0, blackResult = "", whiteAccuracy = null, blackAccuracy = null,
+        archiveUrl = "", importedAt = 0,
+    )
+
+    private fun ply(n: Int, fen: String, cp: Int, cls: String?, move: String? = "e2e4") =
+        PlyAnalysisEntity(1, n, fen, move, null, cp, null, "d2d4", "", 10, cls)
+
+    // ply 0: my blunder; ply 1 follows; ply 2: my blunder; ply 3 follows; final ply has no move
+    private val plies = listOf(
+        ply(0, start, 100, "BLUNDER"), ply(1, blackFen, -400, "GOOD"),
+        ply(2, start.replace("w KQkq", "w KQkq") + " ", 100, "MISTAKE", "a2a3"), ply(3, blackFen, -300, "GOOD"),
+        ply(4, start, 0, null, null),
+    )
+
+    private class FakeAnalysis(val plies: List<PlyAnalysisEntity>, val completed: List<Long> = listOf(1)) : AnalysisDao {
+        override fun observePlies(gameId: Long) = TODO()
+        override suspend fun plies(gameId: Long) = plies
+        override suspend fun upsertPly(ply: PlyAnalysisEntity) = TODO()
+        override suspend fun upsertPlies(plies: List<PlyAnalysisEntity>) = TODO()
+        override fun observeGameAnalysis(gameId: Long) = TODO()
+        override suspend fun completedGameIds() = completed
+        override suspend fun upsertGameAnalysis(analysis: com.abhinavxt.chessview.data.database.GameAnalysisEntity) = TODO()
+    }
+
+    private class FakePuzzles : PuzzleDao {
+        var rows = listOf<PuzzleEntity>()
+        var writes = 0
+        override suspend fun due(now: Long, limit: Int) = TODO()
+        override suspend fun forGame(gameId: Long) = rows
+        override fun observeStats(now: Long) = TODO()
+        override suspend fun recordResult(gameId: Long, ply: Int, failed: Int, result: String, now: Long, box: Int, dueAt: Long) = TODO()
+        override suspend fun insertNew(puzzles: List<PuzzleEntity>) = TODO()
+        override suspend fun updateContent(
+            gameId: Long, ply: Int, fen: String, played: String, classification: String,
+            winDrop: Double, solution: String, accepted: String, pv: String,
+        ) = TODO()
+        override suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>) = TODO()
+        override suspend fun replaceForGame(gameId: Long, fresh: List<PuzzleEntity>) { writes++; rows = fresh }
+    }
+
+    private fun ev(cp: Int, best: String) = EngineEval(cp, null, best, listOf(best, "x"), 12)
+    private val unique = listOf(ev(100, "g1f3"), ev(-200, "a2a4"), ev(-300, "b2b4")) // 1 accepted
+    private val crowded = listOf(ev(100, "g1f3"), ev(98, "d2d4"), ev(96, "c2c4")) // 3 accepted
+
+    @Test fun scriptedGameGivesExpectedPuzzles() = runBlocking {
+        val db = FakePuzzles()
+        val logs = mutableListOf<String>()
+        var n = 0
+        // first candidate unique, second crowded -> dropped
+        PuzzleGenerator(FakeAnalysis(plies), db, "2im2im", { if (n++ == 0) unique else crowded }, log = { logs += it }).generate(game)
+        assertEquals(listOf(0), db.rows.map { it.ply })
+        assertEquals("g1f3", db.rows[0].solution)
+        assertEquals("g1f3", db.rows[0].accepted)
+        assertEquals("g1f3 x", db.rows[0].pv)
+        assertTrue(logs.single().contains("2 candidates, 1 kept"))
+    }
+
+    @Test fun secondGenerateMakesNoLinesCalls() = runBlocking {
+        val db = FakePuzzles()
+        var calls = 0
+        val g = PuzzleGenerator(FakeAnalysis(plies), db, "2im2im", { calls++; unique })
+        g.generate(game)
+        val first = calls
+        assertEquals(2, first)
+        g.generate(game)
+        assertEquals(first, calls)
+        assertEquals(2, db.rows.size)
+    }
+
+    @Test fun lineOneEqualToPlayedIsDropped() = runBlocking {
+        val db = FakePuzzles()
+        PuzzleGenerator(FakeAnalysis(plies), db, "2im2im", { listOf(ev(100, "e2e4"), ev(-200, "a2a4")) }).generate(game)
+        assertEquals(listOf(2), db.rows.map { it.ply }) // ply 2 played a2a3, ply 0 played e2e4
+    }
+
+    @Test fun playedNeverAccepted() = runBlocking {
+        val db = FakePuzzles()
+        PuzzleGenerator(FakeAnalysis(plies), db, "2im2im", { listOf(ev(100, "g1f3"), ev(99, "e2e4"), ev(-300, "b2b4")) }).generate(game)
+        assertTrue(db.rows.none { "e2e4" in it.accepted.split(' ') && it.played == "e2e4" })
+    }
+
+    @Test fun crashRetriedOnceThenThrowsWithNothingWritten() = runBlocking {
+        val db = FakePuzzles()
+        var calls = 0
+        val ok = PuzzleGenerator(FakeAnalysis(plies), db, "2im2im", { if (calls++ == 0) throw EngineCrashedException("x") else unique })
+        ok.generate(game)
+        assertEquals(2, db.rows.size)
+
+        val db2 = FakePuzzles()
+        var c2 = 0
+        val bad = PuzzleGenerator(FakeAnalysis(plies), db2, "2im2im", { if (c2++ < 2 && true) throw EngineCrashedException("x") else unique })
+        try { bad.generate(game); fail() } catch (_: EngineCrashedException) {}
+        assertEquals(0, db2.writes)
+    }
+
+    @Test fun incompleteAnalysisDoesNothing() = runBlocking {
+        val db = FakePuzzles()
+        val partial = plies.map { if (it.ply == 1) it.copy(classification = null) else it }
+        PuzzleGenerator(FakeAnalysis(partial), db, "2im2im", { fail(); unique }).generate(game)
+        assertEquals(0, db.writes)
+    }
+
+    @Test fun backfillSkipsIncompleteAndContinuesAfterFailure() = runBlocking {
+        val db = FakePuzzles()
+        val g2 = game.copy(id = 2)
+        val g3 = game.copy(id = 3)
+        var first = true
+        val gen = PuzzleGenerator(FakeAnalysis(plies, completed = listOf(1, 3)), db, "2im2im", {
+            if (first) { first = false; throw IllegalStateException("boom") }
+            unique
+        })
+        gen.backfill(listOf(game, g2, g3))
+        // game 1 failed (nothing written), game 2 skipped, game 3 generated
+        assertEquals(1, db.writes)
+    }
+}
