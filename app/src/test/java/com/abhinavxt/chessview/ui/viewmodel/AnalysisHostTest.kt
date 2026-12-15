@@ -21,7 +21,7 @@ class AnalysisHostTest {
     private var completed = emptyList<Long>()
     private var daoFails = false
     private val dao = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, m, _ ->
-        if (m.name == "completedGameIds") { if (daoFails) throw IOException("db gone"); completed } else null
+        if (m.name == "completedGameIds") { if (daoFails) throw IllegalStateException("db gone"); completed } else null
     } as AnalysisDao
 
     private fun game(id: Long = 1) = GameEntity(
