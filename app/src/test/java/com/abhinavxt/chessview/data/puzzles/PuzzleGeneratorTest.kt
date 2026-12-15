@@ -46,9 +46,9 @@ class PuzzleGeneratorTest {
     private class FakePuzzles : PuzzleDao {
         var rows = listOf<PuzzleEntity>()
         var writes = 0
-        override suspend fun due(now: Long, limit: Int) = TODO()
+        override suspend fun due(now: Long, limit: Int, username: String) = TODO()
         override suspend fun forGame(gameId: Long) = rows
-        override fun observeStats(now: Long) = TODO()
+        override fun observeStats(now: Long, username: String) = TODO()
         override suspend fun recordResult(gameId: Long, ply: Int, failed: Int, result: String, now: Long, box: Int, dueAt: Long) = TODO()
         override suspend fun insertNew(puzzles: List<PuzzleEntity>) = TODO()
         override suspend fun updateContent(

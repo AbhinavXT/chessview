@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.data
 
+import com.abhinavxt.chessview.CHESS_COM_USERNAME
 import com.abhinavxt.chessview.data.chesscom.ChessComApi
 import com.abhinavxt.chessview.data.chesscom.ChessComGame
 import com.abhinavxt.chessview.data.chesscom.Fetched
@@ -19,7 +20,7 @@ class GameRepository(
     private val dao: GameDao,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
-    fun games(): Flow<List<GameEntity>> = dao.observeGames()
+    fun games(): Flow<List<GameEntity>> = dao.observeGames(CHESS_COM_USERNAME)
 
     /**
      * Returns the number of new games. The name is normalised (callers validate with isValid before adding a

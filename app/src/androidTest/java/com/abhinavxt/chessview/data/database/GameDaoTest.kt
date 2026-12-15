@@ -36,7 +36,7 @@ class GameDaoTest {
 
     @Test fun insertAndObserveNewestFirst() = runBlocking {
         dao.insertGames(listOf(game("u1", 100), game("u2", 300), game("u3", 200)))
-        assertEquals(listOf("u2", "u3", "u1"), dao.observeGames().first().map { it.url })
+        assertEquals(listOf("u2", "u3", "u1"), dao.observeGames("a").first().map { it.url })
         assertEquals(3, dao.observeCount().first())
     }
 
@@ -67,7 +67,7 @@ class GameDaoTest {
 
     @Test fun unanalysedIsNewestFirstStandardOnlyAndSkipsCompleted() = runBlocking {
         dao.insertGames(listOf(game("u1", 100), game("u2", 300), game("u3", 200), game("u4", 400).copy(rules = "chess960"), game("u5", 250)))
-        val ids = dao.observeGames().first().associate { it.url to it.id }
+        val ids = dao.observeGames("a").first().associate { it.url to it.id }
         val a = db.analysisDao()
         a.upsertGameAnalysis(GameAnalysisEntity(ids.getValue("u2"), "sf", 12, 1))
         a.upsertGameAnalysis(GameAnalysisEntity(ids.getValue("u5"), "sf", 12, null))

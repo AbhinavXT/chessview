@@ -42,7 +42,7 @@ private class FakeApi(
 private class FakeDao(val failSave: Exception? = null) : GameDao {
     val games = linkedMapOf<String, GameEntity>()
     val archives = mutableMapOf<String, ArchiveEntity>()
-    override fun observeGames(): Flow<List<GameEntity>> = flowOf(games.values.toList())
+    override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(games.values.toList())
     override fun observeCount(): Flow<Int> = flowOf(games.size)
     override suspend fun unanalysed(limit: Int): List<GameEntity> = emptyList()
     override suspend fun archives() = archives.values.toList()

@@ -10,7 +10,11 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface GameDao {
-    @Query("SELECT * FROM games ORDER BY endTime DESC") fun observeGames(): Flow<List<GameEntity>>
+    @Query(
+        "SELECT * FROM games WHERE whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE " +
+            "ORDER BY endTime DESC",
+    )
+    fun observeGames(username: String): Flow<List<GameEntity>>
     @Query(
         "SELECT * FROM games WHERE rules = 'chess' AND id NOT IN " +
             "(SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",
