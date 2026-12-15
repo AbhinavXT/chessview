@@ -21,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,7 +100,9 @@ class AnalysisHost(
         synchronized(this) {
             if (batchJob?.isActive == true) return
             _batch.value = BatchProgress(0, games.size, null)
-            batchJob = scope.launch(start = CoroutineStart.LAZY) { runBatch(games) }.also { it.start() }
+            val job = scope.launch(start = CoroutineStart.LAZY) { runBatch(games) }
+            batchJob = job
+            job.start()
         }
     }
 
@@ -112,14 +116,24 @@ class AnalysisHost(
     }
 
     private suspend fun runBatch(games: List<GameEntity>) {
-        val completed = dao.completedGameIds().toSet()
-        games.forEachIndexed { i, g ->
-            if (g.id !in completed) {
-                _batch.value = BatchProgress(i, games.size, g.id)
-                runOne(g)
+        val job = currentCoroutineContext()[Job]!!
+        // Writes are dropped once cancelBatch has run, so a cancelled batch can never repopulate the state.
+        fun publish(p: BatchProgress?) = synchronized(this) { if (batchJob === job && job.isActive) _batch.value = p }
+        try {
+            games.forEachIndexed { i, g ->
+                currentCoroutineContext().ensureActive()
+                if (g.id !in dao.completedGameIds()) {
+                    publish(BatchProgress(i, games.size, g.id))
+                    runOne(g)
+                }
             }
+            publish(BatchProgress(games.size, games.size, null, finished = true))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            games.firstOrNull()?.let { fail(it.id, e) }
+            publish(null)
         }
-        _batch.value = BatchProgress(games.size, games.size, null, finished = true)
     }
 
     private suspend fun runOne(g: GameEntity) {

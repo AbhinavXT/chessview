@@ -8,6 +8,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,8 +19,9 @@ import org.junit.Test
 
 class AnalysisHostTest {
     private var completed = emptyList<Long>()
+    private var daoFails = false
     private val dao = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, m, _ ->
-        if (m.name == "completedGameIds") completed else null
+        if (m.name == "completedGameIds") { if (daoFails) throw IOException("db gone"); completed } else null
     } as AnalysisDao
 
     private fun game(id: Long = 1) = GameEntity(
@@ -83,5 +86,32 @@ class AnalysisHostTest {
         assertNull(h.batch.value)
         assertTrue(h.running.value.isEmpty())
         assertEquals(listOf(1L), order)
+    }
+
+    @Test fun daoFailureEndsBatchAndRecordsError() = runTest {
+        daoFails = true
+        val h = host { Result.success(Unit) }
+        h.startBatch(listOf(game(1), game(2)))
+        assertNull(h.batch.value)
+        assertEquals("db gone", h.errors.value[1L])
+    }
+
+    @Test fun gameCompletedAfterBatchStartIsSkipped() = runTest {
+        val order = mutableListOf<Long>()
+        val h = host { order += it.id; if (it.id == 1L) completed = listOf(2L); Result.success(Unit) }
+        h.startBatch(listOf(game(1), game(2), game(3)))
+        assertEquals(listOf(1L, 3L), order)
+    }
+
+    @Test fun cancelRightAfterGameCompletesLeavesBatchNull() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val h = AnalysisHost(dao, { gate.await(); Result.success(Unit) }, CoroutineScope(StandardTestDispatcher(testScheduler) + Job()))
+        h.startBatch(listOf(game(1), game(2)))
+        advanceUntilIdle()
+        gate.complete(Unit)
+        h.cancelBatch()
+        advanceUntilIdle()
+        assertNull(h.batch.value)
+        assertTrue(h.running.value.isEmpty())
     }
 }
