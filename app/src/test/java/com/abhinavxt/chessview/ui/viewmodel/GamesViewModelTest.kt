@@ -305,7 +305,7 @@ class EngineLinesViewModelTest {
         }
     }
 
-    private fun vm(f: Fake, show: Boolean = true) = GamesViewModel(
+    private fun vm(f: Fake, show: Boolean = true, lines: suspend (String) -> List<com.abhinavxt.chessview.engine.EngineEval> = f.fn) = GamesViewModel(
         GameRepository(object : ChessComApi {
             override suspend fun archiveUrls(username: String) = emptyList<String>()
             override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> = Fetched.Fresh(emptyList(), null)
@@ -318,7 +318,7 @@ class EngineLinesViewModelTest {
             override suspend fun upsertArchive(archive: ArchiveEntity) {}
         }),
         PlayerRepository("me", FakePlayerDao(), FakeChessCom(), "me", {}, CoroutineScope(dispatcher)),
-        compute = dispatcher, lines = f.fn, initialShowLines = show,
+        compute = dispatcher, lines = lines, initialShowLines = show,
     ) {}
 
     @Test fun rapidRequestsMakeOneCall() = runTest(dispatcher) {
@@ -362,5 +362,33 @@ class EngineLinesViewModelTest {
         assertEquals(LinesUi.Off, vm.linesState.value)
         vm.setShowLines(true); advanceUntilIdle()
         assertEquals(listOf(start), f.calls)
+    }
+
+    @Test fun initialStateIsIdleAndCancelResets() = runTest(dispatcher) {
+        val f = Fake(CompletableDeferred()); val vm = vm(f)
+        assertEquals(LinesUi.Idle, vm.linesState.value)
+        vm.requestLines(start); advanceTimeBy(LINES_DEBOUNCE_MS + 1); runCurrent()
+        vm.cancelLines(); runCurrent()
+        assertEquals(1, f.cancelled)
+        assertEquals(LinesUi.Idle, vm.linesState.value)
+    }
+
+    @Test fun mateAndStalemateSkipTheEngine() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f)
+        vm.requestLines("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"); advanceUntilIdle()
+        assertEquals("Stalemate", (vm.linesState.value as LinesUi.Ready).note)
+        vm.requestLines("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1"); advanceUntilIdle()
+        assertEquals("Checkmate", (vm.linesState.value as LinesUi.Ready).note)
+        assertEquals(0, f.calls.size)
+    }
+
+    @Test fun crashShowsFriendlyErrorAndIsNotCached() = runTest(dispatcher) {
+        var n = 0
+        val ok = Fake()
+        val vm = vm(Fake().let { ok }, lines = { fen -> if (n++ == 0) throw java.io.IOException("boom") else ok.fn(fen) })
+        vm.requestLines(start); advanceUntilIdle()
+        assertEquals(LinesUi.Error("Engine lines unavailable, try again"), vm.linesState.value)
+        vm.requestLines(start); advanceUntilIdle()
+        assertTrue(vm.linesState.value is LinesUi.Ready)
     }
 }

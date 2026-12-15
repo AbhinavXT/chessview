@@ -78,11 +78,13 @@ class StockfishEngine(
 
     /** Starts the process if needed, runs [block], and leaves a clean engine state on every failure. */
     private suspend fun <T> guarded(stopOnCancel: Boolean, block: suspend (UciProcess) -> T): T {
+        bestSeen = false
         try {
             return block(ensureStarted())
         } catch (e: CancellationException) {
             // Only a caller's cancellation or timeout lands here; the engine's own timeouts throw EngineCrashedException.
-            if (stopOnCancel) withContext(NonCancellable) { stopAndDrain() }
+            // bestmove already received: the engine is idle, so no stop/drain (it would wait STOP_MS, then kill).
+            if (stopOnCancel && !bestSeen) withContext(NonCancellable) { stopAndDrain() }
             throw e
         } catch (e: IOException) {
             kill()
@@ -131,10 +133,12 @@ class StockfishEngine(
         p.send("go depth ${limits.depth} movetime ${limits.maxMillis}")
         val last = HashMap<Int, UciInfo>() // latest info per multipv index
         var best: UciBestMove? = null
+        bestSeen = false
         val finished = withTimeoutOrNull(limits.maxMillis + SEARCH_GRACE_MS) {
             waitFor { line ->
                 UciParser.parseInfo(line)?.let { last[it.multipv ?: 1] = it }
                 best = UciParser.parseBestMove(line)
+                bestSeen = best != null
                 best != null
             }
             true
@@ -185,6 +189,8 @@ class StockfishEngine(
             kill() // unresponsive or dead: the next call starts a fresh process
         }
     }
+
+    @Volatile private var bestSeen = false
 
     private fun kill() {
         process?.destroy()
