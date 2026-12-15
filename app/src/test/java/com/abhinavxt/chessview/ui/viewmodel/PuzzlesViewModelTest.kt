@@ -40,9 +40,9 @@ class PuzzlesViewModelTest {
 
     private class FakePuzzles(var rows: List<PuzzleEntity>) : PuzzleDao {
         val recorded = mutableListOf<Recorded>()
-        override suspend fun due(now: Long, limit: Int) = rows.take(limit)
+        override suspend fun due(now: Long, limit: Int, username: String) = rows.take(limit)
         override suspend fun forGame(gameId: Long) = TODO()
-        override fun observeStats(now: Long) = emptyFlow<com.abhinavxt.chessview.data.database.PuzzleStats>()
+        override fun observeStats(now: Long, username: String) = emptyFlow<com.abhinavxt.chessview.data.database.PuzzleStats>()
         override suspend fun recordResult(gameId: Long, ply: Int, failed: Int, result: String, now: Long, box: Int, dueAt: Long) {
             recorded += Recorded(ply, result, box)
         }
@@ -55,7 +55,7 @@ class PuzzlesViewModelTest {
     }
 
     private val games = object : GameDao {
-        override fun observeGames(): Flow<List<GameEntity>> = flowOf(emptyList())
+        override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(emptyList())
         override fun observeCount(): Flow<Int> = flowOf(0)
         override suspend fun unanalysed(limit: Int): List<GameEntity> = emptyList()
         override suspend fun archives() = emptyList<com.abhinavxt.chessview.data.database.ArchiveEntity>()

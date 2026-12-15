@@ -11,17 +11,26 @@ data class PuzzleStats(val total: Int, val due: Int, val solved: Int, val failed
 
 @Dao
 interface PuzzleDao {
-    @Query("SELECT * FROM puzzles WHERE dueAt <= :now ORDER BY box, dueAt LIMIT :limit")
-    suspend fun due(now: Long, limit: Int): List<PuzzleEntity>
+    // Puzzles of a player: the mover is the side to move in the FEN, matched to that game's white/black name.
+    @Query(
+        "SELECT p.* FROM puzzles p JOIN games g ON g.id = p.gameId WHERE p.dueAt <= :now AND (" +
+            "(substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'w' AND g.whiteUsername = :username COLLATE NOCASE) " +
+            "OR (substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'b' AND g.blackUsername = :username COLLATE NOCASE)) " +
+            "ORDER BY p.box, p.dueAt LIMIT :limit",
+    )
+    suspend fun due(now: Long, limit: Int, username: String): List<PuzzleEntity>
 
     @Query("SELECT * FROM puzzles WHERE gameId = :gameId")
     suspend fun forGame(gameId: Long): List<PuzzleEntity>
 
     @Query(
-        "SELECT COUNT(*) AS total, COALESCE(SUM(dueAt <= :now), 0) AS due, " +
-            "COALESCE(SUM(lastResult = 'SOLVED'), 0) AS solved, COALESCE(SUM(lastResult = 'FAILED'), 0) AS failed FROM puzzles",
+        "SELECT COUNT(*) AS total, COALESCE(SUM(p.dueAt <= :now), 0) AS due, " +
+            "COALESCE(SUM(p.lastResult = 'SOLVED'), 0) AS solved, COALESCE(SUM(p.lastResult = 'FAILED'), 0) AS failed " +
+            "FROM puzzles p JOIN games g ON g.id = p.gameId WHERE " +
+            "(substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'w' AND g.whiteUsername = :username COLLATE NOCASE) " +
+            "OR (substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'b' AND g.blackUsername = :username COLLATE NOCASE)",
     )
-    fun observeStats(now: Long): Flow<PuzzleStats>
+    fun observeStats(now: Long, username: String): Flow<PuzzleStats>
 
     @Query(
         "UPDATE puzzles SET attempts = attempts + 1, failures = failures + :failed, lastResult = :result, " +

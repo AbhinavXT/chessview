@@ -36,4 +36,25 @@ class MigrationTest {
         )
         db.query("SELECT COUNT(*) FROM puzzles").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
     }
+
+    @Test fun migrate3To4KeepsDataAndAddsPlayers() {
+        helper.createDatabase("migration-test-4", 3).apply {
+            execSQL(
+                "INSERT INTO games VALUES (1,'https://www.chess.com/game/live/1','1. e4 e5',1700000000,'rapid','600','chess',1," +
+                    "'start','end','2im2im',1200,'win','opp',1180,'checkmated',NULL,NULL,'arch',1700000100)",
+            )
+            execSQL(
+                "INSERT INTO ply_analysis VALUES (1,1,'fen','e2e4','e4',30,NULL,'e7e5','e7e5 g1f3',18,'best')",
+            )
+            execSQL("INSERT INTO puzzles VALUES (1,1,'fen','e2e4','blunder',0.3,'d2d4','d2d4','d2d4 d7d5',1700000200,0,0,NULL,NULL,0,1700000200)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("migration-test-4", 4, true)
+        for (t in listOf("games", "ply_analysis", "puzzles")) {
+            db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst(); assertEquals(t, 1, it.getInt(0)) }
+        }
+        db.query("SELECT COUNT(*) FROM players").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        db.execSQL("INSERT INTO players VALUES ('hikaru', 1)")
+        db.query("SELECT COUNT(*) FROM players").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+    }
 }

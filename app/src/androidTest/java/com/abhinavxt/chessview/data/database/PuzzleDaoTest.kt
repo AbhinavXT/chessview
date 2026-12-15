@@ -25,6 +25,14 @@ class PuzzleDaoTest {
 
     @After fun tearDown() = db.close()
 
+    private fun game(url: String, white: String, black: String) = GameEntity(
+        url = url, pgn = "1. e4 e5", endTime = 1, timeClass = "rapid", timeControl = "600", rules = "chess",
+        rated = true, initialFen = "start", finalFen = "end",
+        whiteUsername = white, whiteRating = 1000, whiteResult = "win",
+        blackUsername = black, blackRating = 1000, blackResult = "resigned",
+        whiteAccuracy = null, blackAccuracy = null, archiveUrl = "arch", importedAt = 0,
+    )
+
     private fun puzzle(ply: Int, solution: String = "e2e4", gameId: Long = 1) = PuzzleEntity(
         gameId = gameId, ply = ply, fen = "fen$ply", played = "a2a3", classification = "BLUNDER", winDrop = 30.0,
         solution = solution, accepted = solution, pv = solution, createdAt = 1,
@@ -70,11 +78,15 @@ class PuzzleDaoTest {
         assertEquals(1, dao.forGame(id).size)
     }
 
-    @Test fun dueAndStats() = runBlocking {
-        dao.replaceForGame(1, listOf(puzzle(3), puzzle(5)))
-        dao.recordResult(1, 5, failed = 0, result = "SOLVED", now = 10, box = 1, dueAt = 1000)
-        assertEquals(listOf(3), dao.due(100, 10).map { it.ply })
-        assertEquals(PuzzleStats(total = 2, due = 1, solved = 1, failed = 0), dao.observeStats(100).first())
-        assertNull(dao.forGame(1).single { it.ply == 3 }.lastResult)
+    @Test fun dueAndStatsAreScopedToThePlayerWhoMoves() = runBlocking {
+        val id = db.gameDao().insertGames(listOf(game("u1", "A2", "b"))).single() // stored case differs from the query
+        val white = puzzle(3, gameId = id).copy(fen = "x w - - 0 1") // A to move
+        val black = puzzle(4, gameId = id).copy(fen = "x b - - 0 1") // b to move
+        dao.replaceForGame(id, listOf(white, black))
+        dao.recordResult(id, 4, failed = 0, result = "SOLVED", now = 10, box = 1, dueAt = 1000)
+        assertEquals(listOf(3), dao.due(100, 10, "a2").map { it.ply })
+        assertEquals(PuzzleStats(total = 1, due = 1, solved = 0, failed = 0), dao.observeStats(100, "a2").first())
+        assertEquals(PuzzleStats(total = 1, due = 0, solved = 1, failed = 0), dao.observeStats(100, "B").first())
+        assertEquals(PuzzleStats(total = 0, due = 0, solved = 0, failed = 0), dao.observeStats(100, "nobody").first())
     }
 }

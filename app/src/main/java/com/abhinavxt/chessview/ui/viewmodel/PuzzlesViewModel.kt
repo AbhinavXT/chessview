@@ -1,6 +1,7 @@
 package com.abhinavxt.chessview.ui.viewmodel
 
 import android.util.Log
+import com.abhinavxt.chessview.CHESS_COM_USERNAME
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.abhinavxt.chessview.chess.Position
@@ -109,7 +110,7 @@ class PuzzlesViewModel(
     private val statsAt = MutableStateFlow(now())
 
     /** Re-subscribed by [refresh], since "due" is relative to the time of subscription. */
-    val stats: StateFlow<PuzzleStats?> = statsAt.flatMapLatest { puzzleDao.observeStats(it) }
+    val stats: StateFlow<PuzzleStats?> = statsAt.flatMapLatest { puzzleDao.observeStats(it, CHESS_COM_USERNAME) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val batch: StateFlow<BatchProgress?> = host.batch
@@ -133,7 +134,7 @@ class PuzzlesViewModel(
     fun onTabShown() {
         if (claimBackfill()) appScope.launch {
             try {
-                backfill(gameDao.observeGames().first())
+                backfill(gameDao.observeGames(CHESS_COM_USERNAME).first())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -178,8 +179,8 @@ class PuzzlesViewModel(
         starting = true
         viewModelScope.launch {
           try {
-            val queue = puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE)
-            val games = gameDao.observeGames().first().filter { g -> queue.any { it.gameId == g.id } }.associateBy { it.id }
+            val queue = puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE, CHESS_COM_USERNAME)
+            val games = gameDao.observeGames(CHESS_COM_USERNAME).first().filter { g -> queue.any { it.gameId == g.id } }.associateBy { it.id }
             _results.value = emptyMap()
             _cursor.value = Cursor()
             _session.value = PuzzleSession(++sessionCount, queue, games)
