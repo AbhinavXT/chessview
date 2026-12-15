@@ -39,10 +39,12 @@ class AnalysisRunner(
         if (null in whiteToMove) return Result.failure(IllegalStateException("Invalid position in game"))
         return try {
             // Stored plies were searched to the previous run's depth; reuse them only if that is at least as deep.
-            val previous = dao.gameAnalysis(game.id)?.depth ?: 0
+            val existing = dao.gameAnalysis(game.id)
+            val previous = existing?.depth ?: 0
             val reuse = previous >= limits.depth
             val depth = maxOf(previous, limits.depth).takeIf { reuse } ?: limits.depth // reused deep rows keep their label
-            dao.upsertGameAnalysis(GameAnalysisEntity(game.id, ENGINE, depth, null))
+            // Keep the previous depth until completion, so a killed upgrade run is not mistaken for a finished one.
+            dao.upsertGameAnalysis(GameAnalysisEntity(game.id, ENGINE, existing?.depth ?: limits.depth, null))
             // A saved row is reusable only if it is for this position and holds a usable score.
             val rows = (if (reuse) dao.plies(game.id) else emptyList())
                 .filter { it.ply in 0 until total && it.fen == fens[it.ply] && (it.cp != null || it.mate != null) }

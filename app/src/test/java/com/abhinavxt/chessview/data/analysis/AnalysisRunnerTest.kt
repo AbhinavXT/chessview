@@ -156,4 +156,41 @@ class AnalysisRunnerTest {
         assertEquals(0, calls)
         assertEquals(SearchLimits.DEEP.depth, dao.game!!.depth) // reusing deep rows keeps the deep label
     }
+
+    private suspend fun killAfter2(dao: FakeDao, limits: SearchLimits) {
+        var n = 0
+        try {
+            AnalysisRunner(dao, {}, { f, _ -> if (n++ == 2) throw CancellationException() else script.getValue(f) }).analyse(game(), limits)
+            fail()
+        } catch (_: CancellationException) {}
+    }
+
+    @Test fun killedQuickToDeepRunRecomputesEveryPlyOnResume() = runTest {
+        val dao = FakeDao()
+        AnalysisRunner(dao, {}, { f, _ -> script.getValue(f) }).analyse(game())
+        killAfter2(dao, SearchLimits.DEEP)
+        assertEquals(SearchLimits.REVIEW.depth, dao.game!!.depth)
+        val seen = mutableListOf<String>()
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> seen += f; script.getValue(f) }).analyse(game(), SearchLimits.DEEP).isSuccess)
+        assertEquals(fens, seen)
+        assertEquals(SearchLimits.DEEP.depth, dao.game!!.depth)
+    }
+
+    @Test fun killedSameDepthRerunResumesSavedPlies() = runTest {
+        val dao = FakeDao()
+        AnalysisRunner(dao, {}, { f, _ -> script.getValue(f) }).analyse(game())
+        (0..2).forEach { dao.plies.remove(it) } // only plies 3 and 4 remain from the earlier run
+        killAfter2(dao, SearchLimits.REVIEW)
+        val seen = mutableListOf<String>()
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> seen += f; script.getValue(f) }).analyse(game()).isSuccess)
+        assertEquals(listOf(fens[2]), seen) // plies 0, 1, 3, 4 were saved
+    }
+
+    @Test fun killedFirstRunResumesSavedPlies() = runTest {
+        val dao = FakeDao()
+        killAfter2(dao, SearchLimits.REVIEW)
+        val seen = mutableListOf<String>()
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> seen += f; script.getValue(f) }).analyse(game()).isSuccess)
+        assertEquals(fens.drop(2), seen)
+    }
 }
