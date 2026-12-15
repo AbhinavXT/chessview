@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,7 +24,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.abhinavxt.chessview.ui.theme.ChessviewTheme
 import com.abhinavxt.chessview.ui.theme.BoardCoordOnDark
 import com.abhinavxt.chessview.ui.theme.BoardCoordOnLight
 import com.abhinavxt.chessview.ui.theme.BoardDark
@@ -55,6 +59,21 @@ internal fun describePosition(cells: List<Char?>): String {
     return "Final position. White: ${side(true)}. Black: ${side(false)}."
 }
 
+/** Centres in pixels of an arrow's tail and tip on a board of side [size]; null if [uci] is not a move. */
+internal fun arrowGeometry(uci: String, flipped: Boolean, size: Float): Pair<Offset, Offset>? {
+    if (uci.length < 4) return null
+    fun centre(file: Char, rank: Char): Offset? {
+        if (file !in 'a'..'h' || rank !in '1'..'8') return null
+        val col = file - 'a'
+        val row = 7 - (rank - '1')
+        val sq = size / 8f
+        return Offset(((if (flipped) 7 - col else col) + 0.5f) * sq, ((if (flipped) 7 - row else row) + 0.5f) * sq)
+    }
+    val from = centre(uci[0], uci[1]) ?: return null
+    val to = centre(uci[2], uci[3]) ?: return null
+    return if (from == to) null else from to to
+}
+
 private fun glyph(c: Char): String = when (c.lowercaseChar()) {
     'k' -> "♚"
     'q' -> "♛"
@@ -74,6 +93,8 @@ fun ChessBoard(
     selected: Int? = null,
     targets: Set<Int> = emptySet(),
     onSquareTap: ((Int) -> Unit)? = null,
+    /** UCI move and colour; drawn under the pieces, so they stay decorative (the move card says the same in text). */
+    arrows: List<Pair<String, Color>> = emptyList(),
 ) {
     val cells = remember(fen) { parsePlacement(fen) }
     val desc = remember(cells, fen, onSquareTap != null) {
@@ -107,14 +128,29 @@ fun ChessBoard(
                 val l = measurer.measure(file, coord)
                 drawText(measurer, file, topLeft + Offset(sq - l.size.width - sq * 0.05f, sq - l.size.height - sq * 0.03f), coord)
             }
-            val piece = cells[idx]
             if (idx in targets) {
+                val piece = cells[idx]
                 val c = topLeft + Offset(sq / 2f, sq / 2f)
                 val dot = if (light) Color(0x80000000) else Color(0xB3FFFFFF) // dark on light squares, light on dark
                 if (piece != null) drawCircle(dot, sq * 0.46f, c, style = Stroke(width = sq * 0.07f))
                 else drawCircle(dot, sq * 0.15f, c)
             }
-            if (piece == null) continue
+        }
+        for ((uci, colour) in arrows) {
+            val (from, to) = arrowGeometry(uci, flipped, size.width) ?: continue
+            val dir = (to - from).let { it / it.getDistance() }
+            val head = sq * 0.38f
+            val neck = to - dir * head
+            val tail = from + dir * (sq * 0.2f)
+            val c = colour.copy(alpha = 0.75f)
+            drawLine(c, tail, neck, sq * 0.15f, StrokeCap.Butt)
+            val side = Offset(-dir.y, dir.x) * (head * 0.6f)
+            drawPath(Path().apply { moveTo(to.x, to.y); lineTo(neck.x + side.x, neck.y + side.y); lineTo(neck.x - side.x, neck.y - side.y); close() }, c)
+        }
+        for (row in 0..7) for (col in 0..7) {
+            val idx = squareAt(row, col, flipped)
+            val topLeft = Offset(col * sq, row * sq)
+            val piece = cells[idx] ?: continue
             val white = piece.isUpperCase()
             val base = TextStyle(fontSize = (sq * 0.82f).toSp())
             val g = glyph(piece)
@@ -124,4 +160,13 @@ fun ChessBoard(
             drawText(measurer, g, at, base.copy(color = if (white) PieceWhiteStroke else PieceBlackStroke, drawStyle = Stroke(width = sq * 0.04f)))
         }
     }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ChessBoardArrowPreview() = ChessviewTheme {
+    ChessBoard(
+        "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2", flipped = false,
+        highlight = 52 to 36, arrows = listOf("b8c6" to Color(0xFF1B7A43), "f1b5" to Color(0xFFBA1A1A)),
+    )
 }

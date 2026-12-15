@@ -11,7 +11,10 @@ fun ChessviewTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    CompositionLocalProvider(LocalResultColors provides if (darkTheme) DarkResultColors else LightResultColors) {
+    CompositionLocalProvider(
+        LocalResultColors provides if (darkTheme) DarkResultColors else LightResultColors,
+        LocalClassificationColors provides if (darkTheme) DarkClassificationColors else LightClassificationColors,
+    ) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
             typography = Typography,
