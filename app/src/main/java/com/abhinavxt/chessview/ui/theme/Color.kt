@@ -76,7 +76,10 @@ val LocalResultColors = staticCompositionLocalOf { LightResultColors }
 val MaterialTheme.results: ResultColors
     @Composable @ReadOnlyComposable get() = LocalResultColors.current
 
-/** Move-quality palette; each colour keeps 4.5:1 contrast against its mode's surface (and white/dark badge text on top). */
+/**
+ * Move-quality palette. Light text contrast on surface / surfaceContainer: best 5.0/4.5, good 5.1/4.6, inaccuracy 5.2/4.7,
+ * mistake 5.1/4.6, blunder 6.0/5.4; white badge text on each is above 4.5. Dark colours are well above 4.5 on both.
+ */
 @Immutable
 data class ClassificationColors(
     val best: Color, val good: Color, val inaccuracy: Color, val mistake: Color, val blunder: Color,
@@ -92,8 +95,8 @@ fun ClassificationColors.of(c: Classification?) = when (c) {
 }
 
 val LightClassificationColors = ClassificationColors(
-    best = Color(0xFF1B7A43), good = Color(0xFF5F7467), inaccuracy = Color(0xFF8F6A00),
-    mistake = Color(0xFFB4530A), blunder = Color(0xFFBA1A1A), onBadge = Color(0xFFFFFFFF),
+    best = Color(0xFF1B7A43), good = Color(0xFF5A6E62), inaccuracy = Color(0xFF856300),
+    mistake = Color(0xFFAB4F0A), blunder = Color(0xFFBA1A1A), onBadge = Color(0xFFFFFFFF),
 )
 
 val DarkClassificationColors = ClassificationColors(

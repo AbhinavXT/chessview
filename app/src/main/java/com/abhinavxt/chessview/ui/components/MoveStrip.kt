@@ -13,6 +13,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,10 +55,11 @@ fun MoveStrip(
     LaunchedEffect(selected) {
         if (selected !in moves.indices) return@LaunchedEffect
         val target = stripIndex(selected)
+        snapshotFlow { state.layoutInfo.viewportSize.width }.first { it > 0 } // layout is empty on first composition
+        state.scrollToItem(target) // bring it on screen so its own size is measured
         val info = state.layoutInfo
-        val itemSize = info.visibleItemsInfo.firstOrNull { it.index == target }?.size ?: info.visibleItemsInfo.firstOrNull()?.size ?: 0
-        val viewport = info.viewportEndOffset - info.viewportStartOffset
-        state.animateScrollToItem(target, centringOffset(viewport, itemSize))
+        val size = info.visibleItemsInfo.firstOrNull { it.index == target }?.size ?: return@LaunchedEffect
+        state.animateScrollToItem(target, centringOffset(info.viewportSize.width, size))
     }
     LazyRow(modifier.fillMaxWidth(), state, horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.s)) {
         items(moves.size / 2 * 3 + moves.size % 2 * 2) { item ->

@@ -36,11 +36,11 @@ internal fun badgeGlyph(c: Classification): String = labelGlyph(c) ?: "✓"
 @Composable
 fun ClassificationBadge(c: Classification, modifier: Modifier = Modifier, size: Dp = 18.dp) {
     Box(
-        modifier.size(size).background(classificationColour(c), CircleShape)
+        modifier.size(size.coerceAtLeast(20.dp)).background(classificationColour(c), CircleShape)
             .clearAndSetSemantics { contentDescription = labelName(c) },
         contentAlignment = Alignment.Center,
     ) {
-        Text(badgeGlyph(c), color = MaterialTheme.classification.onBadge, fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        Text(badgeGlyph(c), color = MaterialTheme.classification.onBadge, fontSize = (size.value * 0.5f).coerceAtLeast(11f).sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 

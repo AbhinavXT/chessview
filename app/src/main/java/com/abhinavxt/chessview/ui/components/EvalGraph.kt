@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -73,7 +74,7 @@ fun EvalGraph(
     val grid = MaterialTheme.colorScheme.outlineVariant
     val n = winPercents.size
     val colours = MaterialTheme.classification
-    val markers = markerPlies(labels)
+    val markers = remember(labels) { markerPlies(labels) }
     val now = winPercents.getOrNull(current)
     val desc = "Evaluation graph, White's winning chances" + (now?.let { ", ${it.roundToInt()} percent at the selected move" } ?: "") +
         if (markers.isEmpty()) "" else ", ${markers.size} mistakes or blunders marked"

@@ -64,8 +64,10 @@ fun MoveList(
     LaunchedEffect(selected) {
         if (selected < 0) return@LaunchedEffect
         val row = rowOf(selected)
-        val visible = state.layoutInfo.visibleItemsInfo
-        if (visible.isEmpty() || row <= visible.first().index || row >= visible.last().index) state.animateScrollToItem((row - 1).coerceAtLeast(0))
+        val info = state.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == row }
+        val fullyVisible = item != null && item.offset >= info.viewportStartOffset && item.offset + item.size <= info.viewportEndOffset - info.afterContentPadding
+        if (!fullyVisible) state.animateScrollToItem((row - 1).coerceAtLeast(0))
     }
     LazyColumn(modifier, state) { items((moves.size + 1) / 2) { MoveRow(it * 2, moves, selected, labels, onSelect, style) } }
 }

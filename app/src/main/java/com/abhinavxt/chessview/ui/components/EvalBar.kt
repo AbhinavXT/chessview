@@ -57,7 +57,7 @@ fun EvalBar(cp: Int?, mate: Int?, whiteToMove: Boolean, flipped: Boolean, modifi
         ) {
             if (showLabel) Text(
                 label, Modifier.padding(vertical = 2.dp), color = if (isWhite) BarBlack else BarWhite,
-                fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
             )
         }
     }
