@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -79,6 +80,7 @@ fun GameDetailScreen(vm: GamesViewModel, url: String, initialPly: Int?, onBack: 
     val insights by vm.insights.collectAsStateWithLifecycle()
     val g = insights?.byUrl?.get(url)
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     Scaffold(
         topBar = {
             BackTopBar(g?.let { "vs ${it.opponent}" } ?: "Game", onBack) {
@@ -86,7 +88,7 @@ fun GameDetailScreen(vm: GamesViewModel, url: String, initialPly: Int?, onBack: 
                     IconButton(onClick = { openOnChessCom(context, g.url) }) {
                         Icon(painterResource(R.drawable.ic_open_in_new), "Open on chess.com")
                     }
-                    IconButton(onClick = { sharePgn(context, g) }) {
+                    IconButton(onClick = { scope.launch { vm.pgn(g.url)?.let { sharePgn(context, g, it) } } }) {
                         Icon(painterResource(R.drawable.ic_share), "Share PGN")
                     }
                 }
@@ -97,7 +99,8 @@ fun GameDetailScreen(vm: GamesViewModel, url: String, initialPly: Int?, onBack: 
             insights == null -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             g == null -> EmptyState("Game not found", "This game is no longer in your library.", Modifier.padding(padding), "Back" to onBack)
             else -> {
-                val moves = remember(g.url) { PgnParser.parse(g.entity.pgn).sanMoves }
+                val pgn by produceState<String?>(null, g.url) { value = vm.pgn(g.url) }
+                val moves = remember(pgn) { pgn?.let { PgnParser.parse(it).sanMoves }.orEmpty() }
                 val review by remember(url) { vm.review(url) }.collectAsStateWithLifecycle(null)
                 GameDetail(g, moves, review, initialPly, { vm.analyse(url) }, Modifier.padding(padding))
             }
@@ -113,9 +116,9 @@ private fun openOnChessCom(context: Context, url: String) {
     }
 }
 
-private fun sharePgn(context: Context, g: MyGame) {
+private fun sharePgn(context: Context, g: MyGame, pgn: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, g.entity.pgn)
+        .putExtra(Intent.EXTRA_TEXT, pgn)
         .putExtra(Intent.EXTRA_SUBJECT, "${g.entity.whiteUsername} vs ${g.entity.blackUsername}, ${formatDate(g.endTime)}")
     try {
         context.startActivity(Intent.createChooser(send, "Share PGN"))

@@ -10,11 +10,18 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface GameDao {
+    /**
+     * Light rows for lists, insights and openings: [GameEntity.pgn] holds only the header block (up to the blank line),
+     * never the moves, so thousands of games fit in memory. Use [pgn] for the full text of one game.
+     */
     @Query(
-        "SELECT * FROM games WHERE whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE " +
-            "ORDER BY endTime DESC",
+        "SELECT id, url, substr(pgn, 1, COALESCE(NULLIF(instr(pgn, char(10) || char(10)), 0), 3000)) AS pgn, endTime, timeClass, " +
+            "timeControl, rules, rated, initialFen, finalFen, whiteUsername, whiteRating, whiteResult, blackUsername, blackRating, " +
+            "blackResult, whiteAccuracy, blackAccuracy, archiveUrl, importedAt FROM games " +
+            "WHERE whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE ORDER BY endTime DESC",
     )
     fun observeGames(username: String): Flow<List<GameEntity>>
+    @Query("SELECT pgn FROM games WHERE id = :id") suspend fun pgn(id: Long): String?
     @Query(
         "SELECT * FROM games WHERE rules = 'chess' AND (whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE) " +
             "AND id NOT IN (SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",

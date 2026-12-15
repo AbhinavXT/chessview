@@ -61,6 +61,7 @@ class GamesViewModelTest {
     private class Dao(val stored: List<GameEntity> = emptyList()) : GameDao {
         override fun observeGames(username: String): Flow<List<GameEntity>> =
             flowOf(stored.filter { it.whiteUsername.equals(username, true) || it.blackUsername.equals(username, true) })
+        override suspend fun pgn(id: Long): String? = null
         override fun observeCount(): Flow<Int> = flowOf(0)
         override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
         override suspend fun archives(): List<ArchiveEntity> = emptyList()
@@ -366,6 +367,7 @@ class EngineLinesViewModelTest {
             override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> = Fetched.Fresh(emptyList(), null)
         }, object : GameDao {
             override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(emptyList())
+            override suspend fun pgn(id: Long): String? = null
             override fun observeCount(): Flow<Int> = flowOf(0)
             override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
             override suspend fun archives(): List<ArchiveEntity> = emptyList()

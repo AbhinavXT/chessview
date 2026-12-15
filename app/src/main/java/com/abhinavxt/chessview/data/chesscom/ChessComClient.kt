@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.data.chesscom
 
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -11,17 +12,15 @@ class ChessComClient(private val userAgent: String) : ChessComApi {
 
     override suspend fun archiveUrls(username: String): List<String> {
         val url = archivesUrl(username)
-        val fetched = get(url, null) as? Fetched.Fresh ?: error("304 without If-None-Match: $url")
-        return ChessComJson.parseArchives(fetched.body)
+        val fetched = get(url, null, ChessComJson::parseArchives) as? Fetched.Fresh ?: error("304 without If-None-Match: $url")
+        return fetched.body
     }
 
     override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> =
-        when (val f = get(archiveUrl, etag)) {
-            is Fetched.NotModified -> Fetched.NotModified
-            is Fetched.Fresh -> Fetched.Fresh(ChessComJson.parseMonth(f.body), f.etag)
-        }
+        get(archiveUrl, etag, ChessComJson::parseMonth)
 
-    private suspend fun get(url: String, etag: String?): Fetched<String> = withContext(Dispatchers.IO) {
+    /** [decode] reads the body straight off the stream, so a large month is never held as one big string. */
+    private suspend fun <T> get(url: String, etag: String?, decode: (InputStream) -> T): Fetched<T> = withContext(Dispatchers.IO) {
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
             conn.connectTimeout = 8_000
@@ -30,7 +29,7 @@ class ChessComClient(private val userAgent: String) : ChessComApi {
             conn.setRequestProperty("Accept", "application/json")
             if (etag != null) conn.setRequestProperty("If-None-Match", etag)
             when (val code = conn.responseCode) {
-                200 -> Fetched.Fresh(conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }, conn.getHeaderField("ETag"))
+                200 -> Fetched.Fresh(conn.inputStream.use(decode), conn.getHeaderField("ETag"))
                 304 -> Fetched.NotModified
                 else -> throw ChessComHttpException(code, url)
             }
