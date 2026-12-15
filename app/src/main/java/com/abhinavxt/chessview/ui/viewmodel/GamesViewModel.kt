@@ -18,6 +18,8 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -50,6 +52,11 @@ data class Review(
     val standardRules: Boolean,
 )
 
+const val BATCH_SIZE = 20
+
+/** [currentGameId] is null between games and once [finished]; cancelling clears the whole state to null. */
+data class BatchProgress(val done: Int, val total: Int, val currentGameId: Long?, val finished: Boolean = false)
+
 /**
  * App-scoped owner of background analysis: the running set and errors live here, so a recreated Activity sees a job
  * that is already running and cannot start a duplicate.
@@ -79,6 +86,56 @@ class AnalysisHost(
             } finally {
                 running.value -= g.id
             }
+        }
+    }
+
+    private val _batch = MutableStateFlow<BatchProgress?>(null)
+    val batch: StateFlow<BatchProgress?> = _batch
+    private var batchJob: Job? = null
+
+    /** Analyses [games] one after another; no-op while a batch runs. Games already completed or running are skipped. */
+    fun startBatch(games: List<GameEntity>) {
+        synchronized(this) {
+            if (batchJob?.isActive == true) return
+            _batch.value = BatchProgress(0, games.size, null)
+            batchJob = scope.launch(start = CoroutineStart.LAZY) { runBatch(games) }.also { it.start() }
+        }
+    }
+
+    /** Stops the current game (saved rows stay) and clears progress. */
+    fun cancelBatch() {
+        synchronized(this) {
+            batchJob?.cancel()
+            batchJob = null
+            _batch.value = null
+        }
+    }
+
+    private suspend fun runBatch(games: List<GameEntity>) {
+        val completed = dao.completedGameIds().toSet()
+        games.forEachIndexed { i, g ->
+            if (g.id !in completed) {
+                _batch.value = BatchProgress(i, games.size, g.id)
+                runOne(g)
+            }
+        }
+        _batch.value = BatchProgress(games.size, games.size, null, finished = true)
+    }
+
+    private suspend fun runOne(g: GameEntity) {
+        synchronized(this) {
+            if (g.id in running.value) return
+            running.value += g.id
+        }
+        errors.value -= g.id
+        try {
+            analyse(g).onFailure { fail(g.id, it) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(g.id, e)
+        } finally {
+            running.value -= g.id
         }
     }
 

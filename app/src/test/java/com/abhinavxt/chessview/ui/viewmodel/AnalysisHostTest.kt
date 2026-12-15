@@ -11,11 +11,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AnalysisHostTest {
-    private val dao = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, _, _ -> null } as AnalysisDao
+    private var completed = emptyList<Long>()
+    private val dao = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, m, _ ->
+        if (m.name == "completedGameIds") completed else null
+    } as AnalysisDao
 
     private fun game(id: Long = 1) = GameEntity(
         id = id, url = "u", pgn = "", endTime = 0, timeClass = "", timeControl = "", rules = "chess", rated = true,
@@ -52,5 +56,32 @@ class AnalysisHostTest {
         fail = false
         h.start(game())
         assertTrue(h.errors.value.isEmpty())
+    }
+
+    @Test fun batchRunsSequentiallyWithProgressAndSkipsCompleted() = runTest {
+        completed = listOf(2L)
+        val gates = HashMap<Long, CompletableDeferred<Unit>>()
+        val order = mutableListOf<Long>()
+        val h = host { order += it.id; gates.getOrPut(it.id) { CompletableDeferred() }.await(); Result.success(Unit) }
+        h.startBatch(listOf(game(1), game(2), game(3)))
+        h.startBatch(listOf(game(9))) // no-op while running
+        assertEquals(BatchProgress(0, 3, 1L), h.batch.value)
+        assertEquals(setOf(1L), h.running.value)
+        gates.getValue(1).complete(Unit)
+        assertEquals(BatchProgress(2, 3, 3L), h.batch.value)
+        gates.getValue(3).complete(Unit)
+        assertEquals(listOf(1L, 3L), order)
+        assertEquals(BatchProgress(3, 3, null, finished = true), h.batch.value)
+        assertTrue(h.running.value.isEmpty())
+    }
+
+    @Test fun cancelBatchStopsCurrentGameAndClearsProgress() = runTest {
+        val order = mutableListOf<Long>()
+        val h = host { order += it.id; CompletableDeferred<Unit>().await(); Result.success(Unit) }
+        h.startBatch(listOf(game(1), game(2)))
+        h.cancelBatch()
+        assertNull(h.batch.value)
+        assertTrue(h.running.value.isEmpty())
+        assertEquals(listOf(1L), order)
     }
 }

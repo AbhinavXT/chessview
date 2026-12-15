@@ -64,4 +64,14 @@ class GameDaoTest {
         assertEquals("e2", m["arch"]?.etag)
         assertNull(m["arch2"]?.etag)
     }
+
+    @Test fun unanalysedIsNewestFirstStandardOnlyAndSkipsCompleted() = runBlocking {
+        dao.insertGames(listOf(game("u1", 100), game("u2", 300), game("u3", 200), game("u4", 400).copy(rules = "chess960"), game("u5", 250)))
+        val ids = db.openHelper.writableDatabase.let { dao.observeGames().first().associate { it.url to it.id } }
+        val a = db.analysisDao()
+        a.upsertGameAnalysis(GameAnalysisEntity(ids.getValue("u2"), "sf", 12, 1))
+        a.upsertGameAnalysis(GameAnalysisEntity(ids.getValue("u5"), "sf", 12, null))
+        assertEquals(listOf("u5", "u3"), dao.unanalysed(2).map { it.url })
+        assertEquals(listOf("u5", "u3", "u1"), dao.unanalysed(20).map { it.url })
+    }
 }
