@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,19 +64,22 @@ import com.abhinavxt.chessview.ui.theme.Spacing
 import com.abhinavxt.chessview.ui.theme.fg
 import com.abhinavxt.chessview.ui.theme.results
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.ImportUiState
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StatsScreen(vm: GamesViewModel, onOpenGame: (String) -> Unit) {
+fun StatsScreen(vm: GamesViewModel, playerMenu: @Composable RowScope.() -> Unit, onOpenGame: (String) -> Unit) {
+    val player by vm.activePlayer.collectAsStateWithLifecycle()
     val importState by vm.importState.collectAsStateWithLifecycle()
     val insights by vm.insights.collectAsStateWithLifecycle()
-    Scaffold(topBar = { TabTopBar("Stats", importState, onSync = { vm.import() }) }) { padding ->
+    Scaffold(topBar = { TabTopBar("Stats", importState, onSync = { vm.import() }, actions = playerMenu) }) { padding ->
         val ins = insights
         when {
             ins == null -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             ins.games.isEmpty() -> EmptyState(
-                "No stats yet", "Import your chess.com games to see how you are doing.",
+                if ((importState as? ImportUiState.Running)?.username == player) "Importing $player\u2019s games\u2026" else "No stats for $player yet",
+                "Import their chess.com games to see the numbers.",
                 Modifier.padding(padding), "Import" to { vm.import() },
             )
             else -> {

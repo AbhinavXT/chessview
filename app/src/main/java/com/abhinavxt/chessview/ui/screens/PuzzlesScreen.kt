@@ -1,6 +1,7 @@
 package com.abhinavxt.chessview.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.data.database.PuzzleStats
 import com.abhinavxt.chessview.ui.components.EmptyState
@@ -36,19 +41,22 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PuzzlesScreen(vm: PuzzlesViewModel, onStartSession: () -> Unit) {
+fun PuzzlesScreen(vm: PuzzlesViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit, onStartSession: () -> Unit) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val batch by vm.batch.collectAsStateWithLifecycle()
     val pending by vm.pending.collectAsStateWithLifecycle()
     val newPuzzles by vm.newPuzzles.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.onTabShown() }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Puzzles", style = MaterialTheme.typography.titleLarge) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Puzzles", style = MaterialTheme.typography.titleLarge) }, actions = playerMenu) }) { padding ->
         val s = stats
-        if (s == null) return@Scaffold
+        if (s == null) {
+            Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
+            return@Scaffold
+        }
         if (s.total == 0 && batch == null) {
             EmptyState(
-                "No puzzles yet",
+                "No puzzles for $player yet",
                 if (pending > 0) "Analyse some of your games and your mistakes become puzzles. Keep the app open while it runs."
                 else "Your analysed games have no puzzle-worthy mistakes yet. Import more games to analyse.",
                 Modifier.padding(padding),

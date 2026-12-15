@@ -3,6 +3,7 @@ package com.abhinavxt.chessview.ui.screens
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,12 +34,13 @@ import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OpeningsScreen(vm: GamesViewModel, onOpenOpening: (family: String, side: Side) -> Unit) {
+fun OpeningsScreen(vm: GamesViewModel, playerMenu: @Composable RowScope.() -> Unit, onOpenOpening: (family: String, side: Side) -> Unit) {
     val state by vm.importState.collectAsStateWithLifecycle()
+    val player by vm.activePlayer.collectAsStateWithLifecycle()
     val insights by vm.insights.collectAsStateWithLifecycle()
     var sideName by rememberSaveable { mutableStateOf("") } // "" = All
     val side = Side.entries.firstOrNull { it.name == sideName }
-    Scaffold(topBar = { TabTopBar("Openings", state, onSync = { vm.import() }) }) { p ->
+    Scaffold(topBar = { TabTopBar("Openings", state, onSync = { vm.import() }, actions = playerMenu) }) { p ->
         val all = insights?.openings
         Column(Modifier.fillMaxSize().padding(top = p.calculateTopPadding())) {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.s)) {
@@ -58,8 +60,8 @@ fun OpeningsScreen(vm: GamesViewModel, onOpenOpening: (family: String, side: Sid
                 if (rows.isEmpty()) {
                     EmptyState(
                         "No openings yet",
-                        if (all.isEmpty()) "Import your games to see how you do in each opening."
-                        else "You have no games as ${side?.name} yet.",
+                        if (all.isEmpty()) "Import $player\u2019s games to see how they do in each opening."
+                        else "$player has no games as ${side?.name} yet.",
                     )
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = p.calculateBottomPadding())) {
