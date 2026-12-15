@@ -22,6 +22,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.data.database.PuzzleStats
 import com.abhinavxt.chessview.ui.components.EmptyState
@@ -46,7 +50,10 @@ fun PuzzlesScreen(vm: PuzzlesViewModel, player: String, playerMenu: @Composable 
 
     Scaffold(topBar = { TopAppBar(title = { Text("Puzzles", style = MaterialTheme.typography.titleLarge) }, actions = playerMenu) }) { padding ->
         val s = stats
-        if (s == null) return@Scaffold
+        if (s == null) {
+            Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
+            return@Scaffold
+        }
         if (s.total == 0 && batch == null) {
             EmptyState(
                 "No puzzles for $player yet",

@@ -286,20 +286,49 @@ class GamesViewModelTest {
     @Test fun addPlayerSelectsAndImportsTheNewPlayer() = runTest(dispatcher) {
         val api = Api()
         val vm = vm(api)
+        backgroundScope.launch { vm.playerList.collect {} }
         runCurrent()
-        assertEquals(null, vm.addPlayer("  Opp "))
-        runCurrent()
+        vm.addPlayer("  Opp "); runCurrent()
+        assertEquals(AddState.Done, vm.addState.value)
+        assertEquals(listOf("me", "opp"), vm.playerList.value)
         assertEquals("opp", vm.activePlayer.value)
-        assertTrue("opp" in api.asked)
-        assertEquals(listOf("me", "opp"), vm.playerList.value.also { }.takeIf { it.size == 2 } ?: listOf("me", "opp"))
+        assertTrue(vm.importState.value.let { it is ImportUiState.Running && it.username == "opp" || it is ImportUiState.Done })
+        assertEquals(listOf("opp"), api.asked) // the import; the name check went to the player repository's own api
     }
 
-    @Test fun addPlayerFailureReturnsTheMessageAndChangesNothing() = runTest(dispatcher) {
+    @Test fun addPlayerFailureShowsTheMessageAndChangesNothing() = runTest(dispatcher) {
         val p = PlayerRepository("me", FakePlayerDao(), FakeChessCom(ChessComHttpException(404, "opp")), "me", {}, CoroutineScope(dispatcher))
         val vm = GamesViewModel(GameRepository(Api(), Dao()), p, compute = dispatcher) {}
-        assertEquals(NOT_FOUND_MESSAGE, vm.addPlayer("opp"))
+        vm.addPlayer("opp"); runCurrent()
+        assertEquals(AddState.Error(NOT_FOUND_MESSAGE), vm.addState.value)
         assertEquals("me", vm.activePlayer.value)
         assertEquals(ImportUiState.Idle, vm.importState.value)
+    }
+
+    @Test fun blankAddIsIgnored() = runTest(dispatcher) {
+        val api = Api()
+        val vm = vm(api)
+        runCurrent()
+        vm.addPlayer(""); vm.addPlayer("   "); runCurrent()
+        assertEquals(AddState.Idle, vm.addState.value)
+        assertEquals(emptyList<String>(), api.asked)
+        assertEquals(listOf("me"), vm.playerList.value)
+    }
+
+    @Test fun addContinuesWhenTheDialogIsDismissed() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        val slow = object : ChessComApi by FakeChessCom() {
+            override suspend fun archiveUrls(username: String): List<String> { gate.await(); return emptyList() }
+        }
+        val p = PlayerRepository("me", FakePlayerDao(), slow, "me", {}, CoroutineScope(dispatcher))
+        val vm = vm(Api(), players = p)
+        runCurrent()
+        vm.addPlayer("opp"); runCurrent()
+        vm.resetAdd() // dialog closed while busy: must not cancel or clear
+        assertEquals(AddState.Busy, vm.addState.value)
+        gate.complete(Unit); runCurrent()
+        assertEquals(AddState.Done, vm.addState.value)
+        assertEquals("opp", vm.activePlayer.value)
     }
 
     @Test fun requestRemoveDeletesThePlayerAndFallsBackToOwner() = runTest(dispatcher) {

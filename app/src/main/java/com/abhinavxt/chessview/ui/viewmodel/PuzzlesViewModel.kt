@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -109,9 +111,15 @@ class PuzzlesViewModel(
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val statsAt = MutableStateFlow(now())
+    private var statsUser: String? = null
 
     /** Re-subscribed by [refresh], since "due" is relative to the time of subscription. */
-    val stats: StateFlow<PuzzleStats?> = combine(statsAt, active, ::Pair).flatMapLatest { (at, u) -> puzzleDao.observeStats(at, u) }
+    val stats: StateFlow<PuzzleStats?> = combine(statsAt, active, ::Pair).flatMapLatest { (at, u) ->
+        flow {
+            if (u != statsUser) { statsUser = u; emit(null) } // never show the previous player's numbers
+            emitAll(puzzleDao.observeStats(at, u))
+        }
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val batch: StateFlow<BatchProgress?> = host.batch

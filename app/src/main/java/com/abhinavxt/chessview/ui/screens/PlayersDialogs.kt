@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.ui.screens
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -12,10 +13,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -24,33 +24,23 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
+import com.abhinavxt.chessview.ui.viewmodel.AddState
 
-/** [onAdd] returns null on success (the dialog closes) or the message to show under the field. */
+/** Renders [state] and sends intents; the add itself runs in the ViewModel, so dismissing while busy does not stop it. */
 @Composable
-fun AddPlayerDialog(onAdd: suspend (String) -> String?, onDismiss: () -> Unit) {
+fun AddPlayerDialog(state: AddState, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    fun submit() {
-        val u = name.trim().lowercase()
-        if (busy || u.isEmpty()) return
-        busy = true
-        error = null
-        scope.launch {
-            val e = onAdd(u)
-            busy = false
-            if (e == null) onDismiss() else error = e
-        }
-    }
+    val busy = state is AddState.Busy
+    val error = (state as? AddState.Error)?.message
+    LaunchedEffect(state) { if (state is AddState.Done) onDismiss() }
+    fun submit() { if (!busy && name.isNotBlank()) onAdd(name.trim().lowercase()) }
     AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = onDismiss,
         title = { Text("Add player") },
         text = {
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it; error = null },
+                onValueChange = { name = it },
                 label = { Text("chess.com username") },
                 singleLine = true,
                 enabled = !busy,
@@ -66,7 +56,7 @@ fun AddPlayerDialog(onAdd: suspend (String) -> String?, onDismiss: () -> Unit) {
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Add")
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (busy) "Close" else "Cancel") } },
     )
 }
 
@@ -90,7 +80,7 @@ fun ManagePlayersDialog(players: List<String>, owner: String, onRemove: (String)
         onDismissRequest = onDismiss,
         title = { Text("Players") },
         text = {
-            androidx.compose.foundation.layout.Column {
+            Column {
                 players.forEach { p ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(if (p == owner) "$p (you)" else p, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

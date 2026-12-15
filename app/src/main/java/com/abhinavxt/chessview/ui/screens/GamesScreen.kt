@@ -93,7 +93,7 @@ fun GamesScreen(vm: GamesViewModel, playerMenu: @Composable RowScope.() -> Unit,
         val ins = insights
         when {
             ins == null || groups == null -> Box(Modifier.fillMaxSize().padding(p), Alignment.Center) { CircularProgressIndicator() }
-            ins.games.isEmpty() -> if (importState is ImportUiState.Running) EmptyState("Importing $player\u2019s games\u2026", "This can take a while for a long history. Games appear as each month arrives.", Modifier.padding(p))
+            ins.games.isEmpty() -> if ((importState as? ImportUiState.Running)?.username == player) EmptyState("Importing $player\u2019s games\u2026", "This can take a while for a long history. Games appear as each month arrives.", Modifier.padding(p))
             else EmptyState("No games for $player yet", "Pull down or tap sync to import their chess.com games.", Modifier.padding(p), "Import" to { vm.import() })
             else -> PullToRefreshBox(
                 isRefreshing = importState is ImportUiState.Running,

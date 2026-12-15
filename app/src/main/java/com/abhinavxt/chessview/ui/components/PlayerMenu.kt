@@ -1,7 +1,7 @@
 package com.abhinavxt.chessview.ui.components
 
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.widthIn
 
 /** The active player's name in the top bar; opens the list of tracked players. [players] has the owner first. */
 @Composable
@@ -38,11 +37,7 @@ fun RowScope.PlayerMenu(
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         players.forEach { p ->
             DropdownMenuItem(
-                text = {
-                    Row {
-                        Text(if (p == owner) "$p (you)" else p, color = if (p == active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    }
-                },
+                text = { Text(if (p == owner) "$p (you)" else p, color = if (p == active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface) },
                 onClick = { open = false; onSelect(p) },
             )
         }

@@ -3,7 +3,6 @@ package com.abhinavxt.chessview.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
-import com.abhinavxt.chessview.ui.components.PlayerMenu
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,10 +32,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.abhinavxt.chessview.ui.components.PlayerMenu
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.ImportUiState
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import kotlinx.coroutines.launch
+
+private enum class PlayerDialog { None, Add, Manage }
 
 @Composable
 fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
@@ -47,13 +49,19 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel) {
     val state by vm.importState.collectAsStateWithLifecycle()
     val active by vm.activePlayer.collectAsStateWithLifecycle()
     val playerList by vm.playerList.collectAsStateWithLifecycle()
-    var dialog by rememberSaveable { mutableStateOf("") } // "", "add" or "manage"
+    val addState by vm.addState.collectAsStateWithLifecycle()
+    var dialog by rememberSaveable { mutableStateOf(PlayerDialog.None) }
     val playerMenu: @Composable RowScope.() -> Unit = {
-        PlayerMenu(active, playerList, vm.owner, vm::selectPlayer, onAdd = { dialog = "add" }, onManage = { dialog = "manage" })
+        PlayerMenu(
+            active, playerList, vm.owner, vm::selectPlayer,
+            onAdd = { vm.resetAdd(); dialog = PlayerDialog.Add },
+            onManage = { dialog = PlayerDialog.Manage },
+        )
     }
     when (dialog) {
-        "add" -> AddPlayerDialog(vm::addPlayer, onDismiss = { dialog = "" })
-        "manage" -> ManagePlayersDialog(playerList, vm.owner, vm::requestRemove, onDismiss = { dialog = "" })
+        PlayerDialog.Add -> AddPlayerDialog(addState, vm::addPlayer, onDismiss = { dialog = PlayerDialog.None; vm.resetAdd() })
+        PlayerDialog.Manage -> ManagePlayersDialog(playerList, vm.owner, vm::requestRemove, onDismiss = { dialog = PlayerDialog.None })
+        PlayerDialog.None -> {}
     }
 
     val batch by puzzles.batch.collectAsStateWithLifecycle()

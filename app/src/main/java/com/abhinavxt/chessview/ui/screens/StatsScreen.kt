@@ -78,7 +78,7 @@ fun StatsScreen(vm: GamesViewModel, playerMenu: @Composable RowScope.() -> Unit,
         when {
             ins == null -> Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             ins.games.isEmpty() -> EmptyState(
-                if (importState is ImportUiState.Running) "Importing $player\u2019s games\u2026" else "No stats for $player yet",
+                if ((importState as? ImportUiState.Running)?.username == player) "Importing $player\u2019s games\u2026" else "No stats for $player yet",
                 "Import their chess.com games to see the numbers.",
                 Modifier.padding(padding), "Import" to { vm.import() },
             )

@@ -25,6 +25,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.cancelAndJoin
 import com.abhinavxt.chessview.data.normalise
 import kotlinx.coroutines.Dispatchers
@@ -168,6 +171,15 @@ class AnalysisHost(
     }
 }
 
+const val ADD_TIMEOUT_MS = 20_000L
+
+sealed interface AddState {
+    data object Idle : AddState
+    data object Busy : AddState
+    data class Error(val message: String) : AddState
+    data object Done : AddState
+}
+
 const val FAILURE_MESSAGE = "Couldn't reach chess.com. Check your connection and try again."
 
 fun importErrorMessage(e: IOException): String = when ((e as? ChessComHttpException)?.code) {
@@ -194,14 +206,31 @@ class GamesViewModel(
 
     fun selectPlayer(username: String) { viewModelScope.launch { players.select(username) } }
 
-    /** Adds, selects and starts importing the player. Returns null on success, else the message for the dialog. */
-    suspend fun addPlayer(raw: String): String? = try {
-        val u = players.add(raw)
-        players.select(u)
-        import()
-        null
-    } catch (e: PlayerException) {
-        e.message
+    private val _addState = MutableStateFlow<AddState>(AddState.Idle)
+    val addState: StateFlow<AddState> = _addState
+
+    /** Forgets a finished or failed add (the dialog was opened or closed); a running add is left alone. */
+    fun resetAdd() { if (_addState.value !is AddState.Busy) _addState.value = AddState.Idle }
+
+    /**
+     * Adds, selects and starts importing the player, in the ViewModel scope so closing the dialog or rotating does not
+     * cancel it. Blank input and a second call while busy are ignored.
+     */
+    fun addPlayer(raw: String) {
+        if (raw.isBlank() || _addState.value is AddState.Busy) return
+        _addState.value = AddState.Busy
+        viewModelScope.launch {
+            try {
+                val u = withTimeout(ADD_TIMEOUT_MS) { players.add(raw) }
+                withContext(NonCancellable) { players.select(u) } // the row exists now, so it must also become active
+                import()
+                _addState.value = AddState.Done
+            } catch (e: PlayerException) {
+                _addState.value = AddState.Error(e.message ?: FAILURE_MESSAGE)
+            } catch (e: TimeoutCancellationException) {
+                _addState.value = AddState.Error(FAILURE_MESSAGE)
+            }
+        }
     }
 
     /** Games paired with the player they were loaded for, so games and username are never out of step. */
