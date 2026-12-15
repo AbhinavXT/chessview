@@ -126,13 +126,6 @@ class PositionTest {
         assertEquals(listOf("e1"), p.attackersOf("d1", true))
     }
 
-    @Test fun checkmateDetection() {
-        assertTrue(Position.fromFen("rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3").isCheckmate())
-        assertFalse(Position.START.isCheckmate())
-        assertFalse(Position.fromFen("rnb1kbnr/pppp1ppp/8/4p3/7q/5P1P/PPPPP1P1/RNBQKBNR w KQkq - 1 3").isCheckmate()) // check, but g3 interposes
-        assertFalse(Position.fromFen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").isCheckmate()) // stalemate
-    }
-
     @Test fun attackersAgreeWithAttackedOnPerftPositions() {
         val fens = listOf(
             START_FEN,

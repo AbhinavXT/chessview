@@ -9,7 +9,6 @@ import com.abhinavxt.chessview.data.analysis.Classification.MISTAKE
 import com.abhinavxt.chessview.data.analysis.ExplanationKind.*
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -45,10 +44,12 @@ class ExplainTest {
         assertNull(case(mateW, "e1d2", best = "a1a8", mate = 1, afterCp = 900).explain(BEST)) // best move: suppressed
         // Mate was still available after the move: not missed (inaccuracy is not bad, so nothing else fires).
         assertNull(case(mateW, "e1d2", best = "a1a8", mate = 1, afterMate = 2).explain(INACCURACY))
+        // An inaccuracy is too mild for a "missed" claim even with a mate on the board.
+        assertNull(case(mateW, "e1d2", best = "a1a8", mate = 1, afterCp = 900).explain(INACCURACY))
         // Mate favoured the opponent, not the mover.
-        assertNotEquals(MISSED_MATE, case(mateW, "e1d2", best = "a1a8", mate = -1, afterCp = 900).explain(MISTAKE)?.kind)
+        assertNull(case(mateW, "e1d2", best = "a1a8", mate = -1, afterCp = 900).explain(MISTAKE))
         // Mate score 0 in the before row means the mover is mated.
-        assertNotEquals(MISSED_MATE, case(mateW, "e1d2", best = "a1a8", mate = 0, afterCp = 900).explain(MISTAKE)?.kind)
+        assertNull(case(mateW, "e1d2", best = "a1a8", mate = 0, afterCp = 900).explain(MISTAKE))
     }
 
     // ---- 2 ALLOWS_MATE
@@ -64,11 +65,15 @@ class ExplainTest {
 
     @Test fun allowsMateNegatives() {
         // Already getting mated before the move.
-        assertNotEquals(ALLOWS_MATE, case(allowW, "e3d4", mate = -1, afterBest = "e8e1", afterMate = -1).explain(BLUNDER)?.kind)
+        assertEquals(ALLOWS, case(allowW, "e3d4", mate = -1, afterBest = "e8e1", afterMate = -1).explain(BLUNDER)!!.kind)
         // Mate favours the mover (a mate score for White after White's move).
         assertNull(case(allowW, "e3d4", afterBest = "e8e1", afterMate = 1).explain(BEST))
         // No mate at all.
         assertNull(case(allowW, "e3d4", afterBest = "e8e1", afterCp = 0).explain(BEST))
+        // A best move in a lost position (after shows mate against the mover) is not blamed.
+        assertNull(case(allowW, "e3d4", afterBest = "e8e1", afterMate = -1).explain(BEST))
+        // after.mate == 0 means the opponent is mated: not "allows mate"; falls to the generic rule.
+        assertEquals(ALLOWS, case(allowW, "e3d4", afterBest = "e8e1", afterMate = 0).explain(MISTAKE)!!.kind)
     }
 
     // ---- 3 HANGS_PIECE
@@ -89,31 +94,33 @@ class ExplainTest {
     @Test fun hangsPieceNegatives() {
         // Defended by a pawn against an equal-value attacker.
         val defended = case("4k3/1b6/8/8/8/5N2/6P1/4K3 w - - 0 1", "e1d1", afterBest = "b7f3").explain(BLUNDER)
-        assertNotEquals(HANGS_PIECE, defended?.kind)
+        assertEquals(ALLOWS, defended!!.kind)
         // Not a bad move.
         assertNull(case(moveToHang, "g1f3", afterBest = "b7f3").explain(INACCURACY))
         assertNull(case(moveToHang, "g1f3", afterBest = "b7f3").explain(GOOD))
         // A hanging pawn is not worth a "piece" explanation.
         val pawn = case("4k3/1b6/8/8/8/5P2/8/4K3 w - - 0 1", "e1d1", afterBest = "b7f3").explain(BLUNDER)
-        assertNotEquals(HANGS_PIECE, pawn?.kind)
+        assertEquals(ALLOWS, pawn!!.kind)
     }
 
     // ---- 4 BAD_CAPTURE
     private val rookTakes = "4r1k1/8/8/4p3/8/6B1/8/4R1K1 w - - 0 1"
 
     @Test fun badCapture() {
-        val w = case(rookTakes, "e1e5", afterBest = "e8e5").explain(BLUNDER)!!
+        val w = case(rookTakes, "e1e5", afterBest = "e8e5", afterPv = "e8e5 g1f1").explain(BLUNDER)!!
         assertEquals(BAD_CAPTURE, w.kind); assertEquals("Rxe5 loses material: …Rxe5", w.text); assertEquals("e8e5", w.arrow)
-        val b = case("4r1k1/8/6b1/8/4P3/8/8/4R1K1 b - - 0 1", "e8e4", afterBest = "e1e4").explain(BLUNDER)!!
+        val b = case("4r1k1/8/6b1/8/4P3/8/8/4R1K1 b - - 0 1", "e8e4", afterBest = "e1e4", afterPv = "e1e4 g8f8").explain(BLUNDER)!!
         assertEquals("…Rxe4 loses material: Rxe4", b.text)
     }
 
     @Test fun badCaptureNegatives() {
         // The recapture is recaptured: an even trade for the pawn.
         val traded = case(rookTakes, "e1e5", afterBest = "e8e5", afterPv = "e8e5 g3e5").explain(BLUNDER)
-        assertNotEquals(BAD_CAPTURE, traded?.kind)
+        assertEquals(ALLOWS, traded!!.kind)
+        // The reply ends the line: the recapture is unknown, so nothing is claimed about material.
+        assertEquals(ALLOWS, case(rookTakes, "e1e5", afterBest = "e8e5").explain(BLUNDER)!!.kind)
         // Not a capture.
-        assertNotEquals(BAD_CAPTURE, case(rookTakes, "e1e2", afterBest = "e8e5").explain(BLUNDER)?.kind)
+        assertEquals(ALLOWS, case(rookTakes, "e1e2", afterBest = "e8e7").explain(BLUNDER)!!.kind)
         // Not a bad move.
         assertNull(case(rookTakes, "e1e5", afterBest = "e8e5").explain(GOOD))
     }
@@ -139,16 +146,17 @@ class ExplainTest {
     private val forkW = "r3k3/8/4N3/8/8/8/8/4K3 w - - 0 1"
 
     @Test fun missedFork() {
-        val w = case(forkW, "e1d1", best = "e6c7").explain(INACCURACY)!!
+        val w = case(forkW, "e1d1", best = "e6c7").explain(MISTAKE)!!
         assertEquals(MISSED_FORK, w.kind); assertEquals("Missed a fork: Nc7+ hits the king and the rook on a8", w.text); assertEquals("e6c7", w.arrow)
-        val b = case("4k3/8/8/8/8/4n3/8/R3K3 b - - 0 1", "e8d8", best = "e3c2").explain(INACCURACY)!!
+        val b = case("4k3/8/8/8/8/4n3/8/R3K3 b - - 0 1", "e8d8", best = "e3c2").explain(BLUNDER)!!
         assertEquals("Missed a fork: …Nc2+ hits the king and the rook on a1", b.text)
     }
 
     @Test fun missedForkNegatives() {
         assertNull(case(forkW, "e1d1", best = "e6c7").explain(BEST))
+        assertNull(case(forkW, "e1d1", best = "e6c7").explain(INACCURACY)) // mild: no "missed" claim
         // Fork of two defended pawns is no fork.
-        assertNull(case("6k1/1p1p4/p3p3/3N4/8/8/8/6K1 w - - 0 1", "g1f1", best = "d5c7").explain(INACCURACY))
+        assertNull(case("6k1/1p1p4/p3p3/3N4/8/8/8/6K1 w - - 0 1", "g1f1", best = "d5c7").explain(MISTAKE))
     }
 
     // ---- 7 MISSED_MATERIAL
@@ -164,17 +172,17 @@ class ExplainTest {
     @Test fun missedMaterialNegatives() {
         // Only a pawn was on offer.
         val pawn = case("4k3/8/8/3p4/8/8/8/3RK3 w - - 0 1", "e1e2", best = "d1d5", pv = "d1d5 e8e7", afterBest = "e8e7").explain(BLUNDER)
-        assertNotEquals(MISSED_MATERIAL, pawn?.kind)
+        assertEquals(ALLOWS, pawn!!.kind)
         // The played move wins the queen as well (pv of the after row continues the capture).
         val same = case(queenHangs, "d1d5", best = "d1d5", pv = "d1d5 e8e7", afterBest = "e8e7").explain(BLUNDER)
-        assertNotEquals(MISSED_MATERIAL, same?.kind)
+        assertEquals(ALLOWS, same!!.kind)
         assertNull(case(queenHangs, "e1e2", best = "d1d5", pv = "d1d5 e8e7", afterBest = "d5e4").explain(INACCURACY))
     }
 
     // ---- 8 ALLOWS
     @Test fun allowsFallback() {
         val x = case(queenHangs, "e1e2", afterBest = "d5e4", afterPv = "d5e4 e2f2 e4c2").explain(MISTAKE)!!
-        assertEquals(ALLOWS, x.kind); assertEquals("Allows …Qe4+ (best reply: …Qe4+ Kf2 …Qc2+)", x.text); assertEquals("d5e4", x.arrow)
+        assertEquals(ALLOWS, x.kind); assertEquals("Allows …Qe4+ (best reply: …Qe4+ Kf2 Qc2+)", x.text); assertEquals("d5e4", x.arrow)
         assertEquals("Allows …Qe4+", case(queenHangs, "e1e2", afterBest = "d5e4").explain(MISTAKE)!!.text)
         assertNull(case(queenHangs, "e1e2", afterBest = "d5e4").explain(GOOD))
     }

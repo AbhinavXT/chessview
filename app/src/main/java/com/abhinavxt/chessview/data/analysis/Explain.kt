@@ -23,13 +23,11 @@ private fun mateFavours(mate: Int?, whiteToMove: Boolean, forWhite: Boolean): Bo
 
 private fun pv(row: PlyAnalysisEntity) = row.pv.split(' ').filter { it.isNotEmpty() }
 
-/** SAN of [ucis] played from [fen]; black moves get a leading ellipsis, white moves do not. */
+/** SAN of [ucis] played from [fen], as a player writes it: only a line that starts with Black gets a leading ellipsis. */
 private fun sanLine(fen: String, ucis: List<String>): String {
     var pos = Position.fromFen(fen)
-    return ucis.joinToString(" ") { u ->
-        val san = pos.uciToSan(u)
-        (if (pos.whiteToMove) san else "…$san").also { pos = pos.play(u) }
-    }
+    val lead = if (pos.whiteToMove) "" else "…"
+    return lead + ucis.joinToString(" ") { u -> pos.uciToSan(u).also { pos = pos.play(u) } }
 }
 
 private fun isCapture(pos: Position, uci: String): Boolean {
@@ -47,6 +45,10 @@ private fun forkText(pos: Position, uci: String, targets: List<String>): String 
 }
 
 /**
+ * The hangs and fork rules do not consider pins (known limitation; the allows-mate rule is engine-confirmed).
+ * Missed mate and missed fork fire only for a MISTAKE or BLUNDER (the stricter reading: an inaccuracy that still
+ * keeps the mate or the win is not worth a "missed" claim).
+ *
  * One plain-language reason for a move, or null. [before] is the row of the position the move was played from and
  * [after] the next row (its best move and pv are the opponent's reply). First matching rule wins; a rule that throws
  * on odd data is skipped.
@@ -57,22 +59,22 @@ fun explain(before: PlyAnalysisEntity, after: PlyAnalysisEntity, classification:
     val bad = classification == Classification.MISTAKE || classification == Classification.BLUNDER
     val notBest = classification != Classification.BEST
     val rules: List<() -> Explanation?> = listOf(
-        { missedMate(before, after, notBest) },
-        { allowsMate(before, after) },
+        { if (bad) missedMate(before, after) else null },
+        { if (notBest) allowsMate(before, after) else null },
         { if (bad) hangsPiece(before, after, played) else null },
         { if (bad) badCapture(before, after, played) else null },
         { if (bad) allowsFork(after) else null },
-        { if (notBest) missedFork(before) else null },
+        { if (bad) missedFork(before) else null },
         { if (bad) missedMaterial(before, after, played) else null },
         { if (bad) allows(after) else null },
     )
     return rules.firstNotNullOfOrNull { rule -> try { rule() } catch (_: RuntimeException) { null } }
 }
 
-private fun missedMate(before: PlyAnalysisEntity, after: PlyAnalysisEntity, notBest: Boolean): Explanation? {
+private fun missedMate(before: PlyAnalysisEntity, after: PlyAnalysisEntity): Explanation? {
     val white = Position.fromFen(before.fen).whiteToMove
     val best = before.bestMove ?: return null
-    if (!notBest || before.mate == null || before.mate == 0) return null
+    if (before.mate == null || before.mate == 0) return null
     if (!mateFavours(before.mate, white, white) || mateFavours(after.mate, !white, white)) return null
     return Explanation(ExplanationKind.MISSED_MATE, "Missed mate in ${abs(before.mate)}: ${sanLine(before.fen, listOf(best))}", best)
 }

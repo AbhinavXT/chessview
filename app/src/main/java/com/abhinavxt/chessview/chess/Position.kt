@@ -126,8 +126,6 @@ class Position private constructor(
 
     fun isCheck(): Boolean = kingSq(whiteToMove).let { it >= 0 && attacked(it, !whiteToMove) }
 
-    fun isCheckmate(): Boolean = isCheck() && legalMoveObjs().isEmpty()
-
     private fun pseudoMoves(): List<Move> {
         val out = ArrayList<Move>()
         for (s in 0..63) {

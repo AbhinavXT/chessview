@@ -43,15 +43,15 @@ fun forkTargets(pos: Position, uci: String): List<String> {
 
 /**
  * Change in (starter's material - opponent's material) after playing [moves] from [fen], at most [plies] of them.
- * A line cut short by [plies] on the opponent's move backs off one ply, so the starter's reply is counted but a
- * capture that has not been answered yet is not. Null for an empty or illegal line.
+ * A counted segment that ends on an opponent move (cut short or the natural end of the line) backs off one ply, so a
+ * last capture that is not known to be answered is never counted. Null for an empty or illegal line.
  */
 fun materialSwing(fen: String, moves: List<String>, plies: Int): Int? = try {
     var pos = Position.fromFen(fen)
     val white = pos.whiteToMove
     fun diff(p: Position) = material(p, white) - material(p, !white)
     var n = minOf(plies, moves.size)
-    if (n < moves.size && n % 2 == 0) n--
+    if (n % 2 == 0) n--
     if (n < 1) null else {
         val before = diff(pos)
         for (m in moves.take(n)) pos = pos.play(m)

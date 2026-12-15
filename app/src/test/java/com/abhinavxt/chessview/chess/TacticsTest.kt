@@ -47,7 +47,8 @@ class TacticsTest {
 
     @Test fun swing() {
         val fen = "4r1k1/8/8/4p3/8/6B1/8/4R1K1 w - - 0 1"
-        assertEquals(-4, materialSwing(fen, listOf("e1e5", "e8e5"), 4)) // Rxe5 Rxe5
+        assertEquals(1, materialSwing(fen, listOf("e1e5", "e8e5"), 4)) // Rxe5 Rxe5: the last capture may be answered, not counted
+        assertEquals(-4, materialSwing(fen, listOf("e1e5", "e8e5", "g1f1"), 4)) // ... Kf1: now it is known to stand
         assertEquals(1, materialSwing(fen, listOf("e1e5", "e8e5", "g3e5"), 4)) // ... Bxe5
         assertEquals(1, materialSwing(fen, listOf("e1e5"), 4)) // one-ply line
         assertEquals(1, materialSwing(fen, listOf("e1e5", "e8e5", "g3e5", "g8f8", "e5d4"), 4)) // 4 plies on a longer line backs off to 3
@@ -57,6 +58,6 @@ class TacticsTest {
     }
 
     @Test fun swingForBlack() {
-        assertEquals(-4, materialSwing("4r1k1/8/6b1/8/4P3/8/8/4R1K1 b - - 0 1", listOf("e8e4", "e1e4"), 4))
+        assertEquals(-4, materialSwing("4r1k1/8/6b1/8/4P3/8/8/4R1K1 b - - 0 1", listOf("e8e4", "e1e4", "g8f8"), 4))
     }
 }
