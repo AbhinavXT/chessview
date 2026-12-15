@@ -2,6 +2,7 @@ package com.abhinavxt.chessview.ui.viewmodel
 
 import com.abhinavxt.chessview.data.database.AnalysisDao
 import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.engine.SearchLimits
 import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CompletableDeferred
@@ -30,13 +31,15 @@ class AnalysisHostTest {
         blackRating = 0, blackResult = "", whiteAccuracy = null, blackAccuracy = null, archiveUrl = "", importedAt = 0,
     )
 
-    private fun host(run: suspend (GameEntity) -> Result<Unit>) =
-        AnalysisHost(dao, run, CoroutineScope(Dispatchers.Unconfined + Job()))
+    private var limits = SearchLimits.REVIEW
+
+    private fun host(run: suspend (GameEntity, SearchLimits) -> Result<Unit>) =
+        AnalysisHost(dao, run, CoroutineScope(Dispatchers.Unconfined + Job()), { limits })
 
     @Test fun secondStartWhileRunningIsIgnored() = runTest {
         val gate = CompletableDeferred<Unit>()
         var calls = 0
-        val h = host { calls++; gate.await(); Result.success(Unit) }
+        val h = host { g, _ -> calls++; gate.await(); Result.success(Unit) }
         h.start(game()); h.start(game())
         assertEquals(1, calls)
         assertTrue(1L in h.running.value)
@@ -45,7 +48,7 @@ class AnalysisHostTest {
     }
 
     @Test fun failureResultBecomesError() = runTest {
-        val h = host { Result.failure(IllegalStateException("nope")) }
+        val h = host { g, _ -> Result.failure(IllegalStateException("nope")) }
         h.start(game())
         assertEquals("nope", h.errors.value[1L])
         assertFalse(1L in h.running.value)
@@ -53,7 +56,7 @@ class AnalysisHostTest {
 
     @Test fun thrownExceptionIsCaughtAndRetryClearsError() = runTest {
         var fail = true
-        val h = host { if (fail) throw IOException("engine missing") else Result.success(Unit) }
+        val h = host { g, _ -> if (fail) throw IOException("engine missing") else Result.success(Unit) }
         h.start(game())
         assertEquals("engine missing", h.errors.value[1L])
         fail = false
@@ -65,7 +68,7 @@ class AnalysisHostTest {
         completed = listOf(2L)
         val gates = HashMap<Long, CompletableDeferred<Unit>>()
         val order = mutableListOf<Long>()
-        val h = host { order += it.id; gates.getOrPut(it.id) { CompletableDeferred() }.await(); Result.success(Unit) }
+        val h = host { g, _ -> order += g.id; gates.getOrPut(g.id) { CompletableDeferred() }.await(); Result.success(Unit) }
         h.startBatch(listOf(game(1), game(2), game(3)))
         h.startBatch(listOf(game(9))) // no-op while running
         assertEquals(BatchProgress(0, 3, 1L), h.batch.value)
@@ -80,7 +83,7 @@ class AnalysisHostTest {
 
     @Test fun cancelBatchStopsCurrentGameAndClearsProgress() = runTest {
         val order = mutableListOf<Long>()
-        val h = host { order += it.id; CompletableDeferred<Unit>().await(); Result.success(Unit) }
+        val h = host { g, _ -> order += g.id; CompletableDeferred<Unit>().await(); Result.success(Unit) }
         h.startBatch(listOf(game(1), game(2)))
         h.cancelBatch()
         assertNull(h.batch.value)
@@ -90,7 +93,7 @@ class AnalysisHostTest {
 
     @Test fun daoFailureEndsBatchAndRecordsError() = runTest {
         daoFails = true
-        val h = host { Result.success(Unit) }
+        val h = host { g, _ -> Result.success(Unit) }
         h.startBatch(listOf(game(1), game(2)))
         assertNull(h.batch.value)
         assertEquals("db gone", h.errors.value[1L])
@@ -98,14 +101,14 @@ class AnalysisHostTest {
 
     @Test fun gameCompletedAfterBatchStartIsSkipped() = runTest {
         val order = mutableListOf<Long>()
-        val h = host { order += it.id; if (it.id == 1L) completed = listOf(2L); Result.success(Unit) }
+        val h = host { g, _ -> order += g.id; if (g.id == 1L) completed = listOf(2L); Result.success(Unit) }
         h.startBatch(listOf(game(1), game(2), game(3)))
         assertEquals(listOf(1L, 3L), order)
     }
 
     @Test fun cancelRightAfterGameCompletesLeavesBatchNull() = runTest {
         val gate = CompletableDeferred<Unit>()
-        val h = AnalysisHost(dao, { gate.await(); Result.success(Unit) }, CoroutineScope(StandardTestDispatcher(testScheduler) + Job()))
+        val h = AnalysisHost(dao, { _, _ -> gate.await(); Result.success(Unit) }, CoroutineScope(StandardTestDispatcher(testScheduler) + Job()))
         h.startBatch(listOf(game(1), game(2)))
         advanceUntilIdle()
         gate.complete(Unit)
@@ -113,5 +116,16 @@ class AnalysisHostTest {
         advanceUntilIdle()
         assertNull(h.batch.value)
         assertTrue(h.running.value.isEmpty())
+    }
+
+    @Test fun startAndBatchUseRequestedAndPreferredLimits() = runTest {
+        val seen = mutableListOf<SearchLimits>()
+        val h = host { _, l -> seen += l; Result.success(Unit) }
+        h.start(game(1))
+        h.start(game(2), SearchLimits.DEEP)
+        limits = SearchLimits.DEEP
+        h.start(game(3))
+        h.startBatch(listOf(game(4)))
+        assertEquals(listOf(SearchLimits.REVIEW, SearchLimits.DEEP, SearchLimits.DEEP, SearchLimits.DEEP), seen)
     }
 }

@@ -69,7 +69,7 @@ class PuzzlesViewModelTest {
 
     private fun vm(dao: FakePuzzles, claim: (String) -> Boolean = { false }, active: MutableStateFlow<String> = MutableStateFlow("me")): PuzzlesViewModel {
         val analysis = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, _, _ -> null } as AnalysisDao
-        val host = AnalysisHost(analysis, { Result.success(Unit) }, CoroutineScope(Job()))
+        val host = AnalysisHost(analysis, { _, _ -> Result.success(Unit) }, CoroutineScope(Job()))
         return PuzzlesViewModel(dao, games, active, host, {}, claim, CoroutineScope(Job()), now = { 1_000L })
     }
 

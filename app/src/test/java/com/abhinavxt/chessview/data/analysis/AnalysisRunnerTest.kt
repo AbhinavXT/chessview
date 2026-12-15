@@ -7,6 +7,7 @@ import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.engine.EngineCrashedException
 import com.abhinavxt.chessview.engine.EngineEval
+import com.abhinavxt.chessview.engine.SearchLimits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -28,6 +29,7 @@ class AnalysisRunnerTest {
         override suspend fun upsertPly(ply: PlyAnalysisEntity) { plies[ply.ply] = ply }
         override suspend fun upsertPlies(plies: List<PlyAnalysisEntity>) = plies.forEach { upsertPly(it) }
         override fun observeGameAnalysis(gameId: Long): Flow<GameAnalysisEntity?> = flowOf(game)
+        override suspend fun gameAnalysis(gameId: Long) = game
         override suspend fun upsertGameAnalysis(analysis: GameAnalysisEntity) { game = analysis }
     }
 
@@ -51,9 +53,9 @@ class AnalysisRunnerTest {
     @Test fun writesOneRowPerPositionClassifiesAndCompletes() = runTest {
         val dao = FakeDao()
         val progress = mutableListOf<Int>()
-        val r = AnalysisRunner(dao, {}, { script.getValue(it) }, now = { 42 }).analyse(game()) { d, t ->
+        val r = AnalysisRunner(dao, {}, { f, _ -> script.getValue(f) }, now = { 42 }).analyse(game(), onProgress = { d, t ->
             assertEquals(5, t); progress += d
-        }
+        })
         assertTrue(r.isSuccess)
         assertEquals(listOf(1, 2, 3, 4, 5), progress)
         assertEquals(5, dao.plies.size)
@@ -67,7 +69,7 @@ class AnalysisRunnerTest {
         val dao = FakeDao()
         val seen = mutableListOf<String>()
         try {
-            AnalysisRunner(dao, {}, { if (seen.size == 2) throw CancellationException() else script.getValue(it).also { _ -> seen += it } })
+            AnalysisRunner(dao, {}, { f, _ -> if (seen.size == 2) throw CancellationException() else script.getValue(f).also { _ -> seen += f } })
                 .analyse(game())
             fail()
         } catch (_: CancellationException) {}
@@ -75,29 +77,29 @@ class AnalysisRunnerTest {
         assertNull(dao.game!!.completedAt)
 
         val second = mutableListOf<String>()
-        assertTrue(AnalysisRunner(dao, {}, { second += it; script.getValue(it) }).analyse(game()).isSuccess)
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> second += f; script.getValue(f) }).analyse(game()).isSuccess)
         assertEquals(fens.drop(2), second)
         assertNotNull(dao.game!!.completedAt)
     }
 
     @Test fun retrySucceedsAfterOneCrashButTwoFail() = runTest {
         var crashes = 1
-        val ok = AnalysisRunner(FakeDao(), {}, { if (crashes-- > 0) throw EngineCrashedException("x") else script.getValue(it) })
+        val ok = AnalysisRunner(FakeDao(), {}, { f, _ -> if (crashes-- > 0) throw EngineCrashedException("x") else script.getValue(f) })
         assertTrue(ok.analyse(game()).isSuccess)
-        val bad = AnalysisRunner(FakeDao(), {}, { throw EngineCrashedException("x") }).analyse(game())
+        val bad = AnalysisRunner(FakeDao(), {}, { f, _ -> throw EngineCrashedException("x") }).analyse(game())
         assertTrue(bad.exceptionOrNull() is EngineCrashedException)
     }
 
     @Test fun cancellationPropagates() = runTest {
-        try { AnalysisRunner(FakeDao(), {}, { throw CancellationException() }).analyse(game()); fail() } catch (_: CancellationException) {}
+        try { AnalysisRunner(FakeDao(), {}, { f, _ -> throw CancellationException() }).analyse(game()); fail() } catch (_: CancellationException) {}
     }
 
     @Test fun rerunOfCompletedGameMakesNoEngineCalls() = runTest {
         val dao = FakeDao()
-        AnalysisRunner(dao, {}, { script.getValue(it) }).analyse(game())
+        AnalysisRunner(dao, {}, { f, _ -> script.getValue(f) }).analyse(game())
         val before = dao.plies.values.map { it.classification }
         var calls = 0
-        assertTrue(AnalysisRunner(dao, { calls++ }, { calls++; script.getValue(it) }).analyse(game()).isSuccess)
+        assertTrue(AnalysisRunner(dao, { calls++ }, { f, _ -> calls++; script.getValue(f) }).analyse(game()).isSuccess)
         assertEquals(0, calls)
         assertEquals(before, dao.plies.values.map { it.classification })
     }
@@ -105,34 +107,53 @@ class AnalysisRunnerTest {
     @Test fun firstPlyIsBestWhenItMatchesEngine() = runTest {
         val dao = FakeDao()
         val s = script + (fens[0] to script.getValue(fens[0]).copy(bestMove = "f2f3"))
-        AnalysisRunner(dao, {}, { s.getValue(it) }).analyse(game())
+        AnalysisRunner(dao, {}, { f, _ -> s.getValue(f) }).analyse(game())
         assertEquals("BEST", dao.plies[0]!!.classification)
     }
 
     @Test fun nullScoreIsNeverSavedAndRowsWithoutScoreAreRedone() = runTest {
         val dao = FakeDao()
         val noScore = EngineEval(null, null, null, emptyList(), 0)
-        assertTrue(AnalysisRunner(dao, {}, { noScore }).analyse(game()).isFailure)
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> noScore }).analyse(game()).isFailure)
         assertTrue(dao.plies.isEmpty())
         dao.upsertPly(PlyAnalysisEntity(1, 0, fens[0], "f2f3", "f3", null, null, null, "", 0, null))
-        assertTrue(AnalysisRunner(dao, {}, { script.getValue(it) }).analyse(game()).isSuccess)
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> script.getValue(f) }).analyse(game()).isSuccess)
         assertNotNull(dao.plies[0]!!.cp)
     }
 
     @Test fun savedRowForOtherPositionIsReanalysed() = runTest {
         val dao = FakeDao()
         dao.upsertPly(PlyAnalysisEntity(1, 1, "wrong fen w - - 0 1", "e7e5", "e5", 999, null, null, "", 1, null))
-        assertTrue(AnalysisRunner(dao, {}, { script.getValue(it) }).analyse(game()).isSuccess)
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> script.getValue(f) }).analyse(game()).isSuccess)
         assertEquals(fens[1], dao.plies[1]!!.fen)
     }
 
     @Test fun emptyGameFails() = runTest {
-        assertTrue(AnalysisRunner(FakeDao(), {}, { error("unused") }).analyse(game(pgn = "*")).isFailure)
+        assertTrue(AnalysisRunner(FakeDao(), {}, { f, _ -> error("unused") }).analyse(game(pgn = "*")).isFailure)
     }
 
     @Test fun unreplayableGameFailsCleanly() = runTest {
-        val r = AnalysisRunner(FakeDao(), {}, { error("unused") }).analyse(game(pgn = "1. Ke5 *"))
+        val r = AnalysisRunner(FakeDao(), {}, { f, _ -> error("unused") }).analyse(game(pgn = "1. Ke5 *"))
         assertTrue(r.isFailure)
-        assertTrue(AnalysisRunner(FakeDao(), {}, { error("unused") }).analyse(game(rules = "chess960")).isFailure)
+        assertTrue(AnalysisRunner(FakeDao(), {}, { f, _ -> error("unused") }).analyse(game(rules = "chess960")).isFailure)
+    }
+
+    @Test fun deeperRunRecomputesEveryPlyWithRequestedLimits() = runTest {
+        val dao = FakeDao()
+        AnalysisRunner(dao, {}, { f, _ -> script.getValue(f) }).analyse(game())
+        val seen = mutableListOf<SearchLimits>()
+        assertTrue(AnalysisRunner(dao, {}, { f, l -> seen += l; script.getValue(f) }).analyse(game(), SearchLimits.DEEP).isSuccess)
+        assertEquals(List(5) { SearchLimits.DEEP }, seen)
+        assertEquals(SearchLimits.DEEP.depth, dao.game!!.depth)
+    }
+
+    @Test fun shallowerRunAfterDeepReusesAndDeepRunResumes() = runTest {
+        val dao = FakeDao()
+        AnalysisRunner(dao, {}, { f, _ -> script.getValue(f) }).analyse(game(), SearchLimits.DEEP)
+        var calls = 0
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> calls++; script.getValue(f) }).analyse(game()).isSuccess)
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> calls++; script.getValue(f) }).analyse(game(), SearchLimits.DEEP).isSuccess)
+        assertEquals(0, calls)
+        assertEquals(SearchLimits.DEEP.depth, dao.game!!.depth) // reusing deep rows keeps the deep label
     }
 }
