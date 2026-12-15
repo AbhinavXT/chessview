@@ -19,6 +19,8 @@ class GameRepository(
     private val dao: GameDao,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    suspend fun pgn(id: Long): String? = dao.pgn(id)
+
     fun games(username: String): Flow<List<GameEntity>> = dao.observeGames(username)
 
     /**

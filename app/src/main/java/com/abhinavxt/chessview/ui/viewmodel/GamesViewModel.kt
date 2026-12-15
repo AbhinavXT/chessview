@@ -41,6 +41,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -202,6 +206,11 @@ class AnalysisHost(
     }
 }
 
+const val INSIGHTS_MIN_INTERVAL_MS = 3_000L
+
+/** Emits the first value at once, then at most one (the latest) per [intervalMs]; the last value is never dropped. */
+fun <T> Flow<T>.throttled(intervalMs: Long): Flow<T> = conflate().transform { emit(it); delay(intervalMs) }
+
 const val ADD_TIMEOUT_MS = 20_000L
 
 sealed interface AddState {
@@ -269,7 +278,7 @@ class GamesViewModel(
     }
 
     /** Games paired with the player they were loaded for, so games and username are never out of step. */
-    private val allGames = active.flatMapLatest { u -> repo.games(u).map { u to it } }
+    private val allGames = active.flatMapLatest { u -> repo.games(u).throttled(INSIGHTS_MIN_INTERVAL_MS).map { u to it } } // a long import must not recompute per batch
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val games: StateFlow<List<GameEntity>> =
@@ -385,8 +394,11 @@ class GamesViewModel(
         val host = analysisHost
         val g = game(url)?.entity
         if (host == null || g == null) return flowOf(null)
-        return combine(host.dao.observePlies(g.id), host.running, host.errors) { rows, run, errs ->
-            Review(replayed(g.pgn), rows, g.id in run, errs[g.id], g.rules == "chess")
+        return flow {
+            val pgn = repo.pgn(g.id) ?: return@flow emit(null)
+            emitAll(combine(host.dao.observePlies(g.id), host.running, host.errors) { rows, run, errs ->
+                Review(replayed(pgn), rows, g.id in run, errs[g.id], g.rules == "chess")
+            })
         }
     }
 
@@ -396,10 +408,16 @@ class GamesViewModel(
 
     /** Runs in the app scope so it carries on when the screen is left; progress shows up as rows in Room. */
     fun analyse(url: String, deep: Boolean? = null) {
-        val g = game(url)?.entity ?: return
+        val light = game(url)?.entity ?: return
         val h = analysisHost ?: return
-        if (deep == null) h.start(g) else h.start(g, if (deep) SearchLimits.DEEP else SearchLimits.REVIEW)
+        viewModelScope.launch {
+            val g = light.copy(pgn = repo.pgn(light.id) ?: return@launch) // the list rows only carry the headers
+            if (deep == null) h.start(g) else h.start(g, if (deep) SearchLimits.DEEP else SearchLimits.REVIEW)
+        }
     }
+
+    /** The full PGN of one game, loaded by id. */
+    suspend fun pgn(url: String): String? = game(url)?.entity?.id?.let { repo.pgn(it) }
 
     private var quietImport = false
     private var importJob: Job? = null
