@@ -24,6 +24,9 @@ interface AnalysisDao {
     @Query("SELECT * FROM game_analysis WHERE gameId = :gameId")
     fun observeGameAnalysis(gameId: Long): Flow<GameAnalysisEntity?>
 
+    @Query("SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL")
+    suspend fun completedGameIds(): List<Long>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertGameAnalysis(analysis: GameAnalysisEntity)
 
