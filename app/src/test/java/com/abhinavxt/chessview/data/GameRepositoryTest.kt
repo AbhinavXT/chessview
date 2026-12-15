@@ -3,6 +3,7 @@ package com.abhinavxt.chessview.data
 import com.abhinavxt.chessview.data.chesscom.Accuracies
 import com.abhinavxt.chessview.data.chesscom.ChessComApi
 import com.abhinavxt.chessview.data.chesscom.ChessComGame
+import com.abhinavxt.chessview.data.chesscom.ChessComHttpException
 import com.abhinavxt.chessview.data.chesscom.ChessComJson
 import com.abhinavxt.chessview.data.chesscom.ChessComPlayer
 import com.abhinavxt.chessview.data.chesscom.Fetched
@@ -137,5 +138,28 @@ class GameRepositoryTest {
         assertEquals("me", e.whiteUsername); assertEquals(1400, e.blackRating)
         assertEquals(90.5, e.whiteAccuracy!!, 0.0); assertEquals("m1", e.archiveUrl); assertEquals(7, e.importedAt)
         assertNull(game("u").toEntity("m1", 7)!!.blackAccuracy)
+    }
+
+    @Test fun unknownOrClosedAccountThrowsCodeAndSavesNothing() = runTest {
+        for (code in listOf(404, 410)) {
+            val dao = FakeDao()
+            val api = object : ChessComApi {
+                override suspend fun archiveUrls(username: String): List<String> = throw ChessComHttpException(code, "u")
+                override suspend fun monthGames(archiveUrl: String, etag: String?) = Fetched.NotModified
+            }
+            try { GameRepository(api, dao).importGames("ghost"); fail() } catch (e: ChessComHttpException) { assertEquals(code, e.code) }
+            assertTrue(dao.games.isEmpty() && dao.archives.isEmpty())
+        }
+    }
+
+    @Test fun usernameIsNormalisedBeforeTheApiCall() = runTest {
+        val seen = mutableListOf<String>()
+        val api = object : ChessComApi {
+            override suspend fun archiveUrls(username: String): List<String> { seen += username; return emptyList() }
+            override suspend fun monthGames(archiveUrl: String, etag: String?) = Fetched.NotModified
+        }
+        val repo = GameRepository(api, FakeDao())
+        repo.importGames("  Hikaru ")
+        assertEquals(listOf("hikaru"), seen)
     }
 }
