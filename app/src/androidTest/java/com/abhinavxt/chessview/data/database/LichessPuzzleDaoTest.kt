@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -60,11 +61,14 @@ class LichessPuzzleDaoTest {
     @Test fun importsBundledAssetFast() = runBlocking {
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val t0 = System.nanoTime()
-        val n = LichessImporter(dao, { ctx.assets.open("lichess_puzzles.csv") }).import()
+        var ver: String? = null
+        fun importer() = LichessImporter(dao, { ctx.assets.open("lichess_puzzles.csv") }, { ver }, { ver = it })
+        val n = importer().import()
         val ms = (System.nanoTime() - t0) / 1_000_000
         android.util.Log.i("LichessImporterTest", "imported $n in $ms ms")
+        assertTrue("import took $ms ms", ms < 10_000)
         assertEquals(n, dao.count())
-        assertEquals(n, LichessImporter(dao, { ctx.assets.open("lichess_puzzles.csv") }).import())
+        assertEquals(n, importer().import())
         assertEquals(n, dao.count())
     }
 }
