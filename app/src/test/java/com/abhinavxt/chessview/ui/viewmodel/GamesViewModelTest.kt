@@ -46,6 +46,7 @@ class GamesViewModelTest {
     private class Dao(val stored: List<GameEntity> = emptyList()) : GameDao {
         override fun observeGames(): Flow<List<GameEntity>> = flowOf(stored)
         override fun observeCount(): Flow<Int> = flowOf(0)
+        override suspend fun unanalysed(limit: Int): List<GameEntity> = emptyList()
         override suspend fun archives(): List<ArchiveEntity> = emptyList()
         override suspend fun insertGames(games: List<GameEntity>): List<Long> = games.map { 1L }
         override suspend fun upsertArchive(archive: ArchiveEntity) {}

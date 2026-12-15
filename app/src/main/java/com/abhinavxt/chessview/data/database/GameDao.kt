@@ -11,6 +11,11 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface GameDao {
     @Query("SELECT * FROM games ORDER BY endTime DESC") fun observeGames(): Flow<List<GameEntity>>
+    @Query(
+        "SELECT * FROM games WHERE rules = 'chess' AND id NOT IN " +
+            "(SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",
+    )
+    suspend fun unanalysed(limit: Int): List<GameEntity>
     @Query("SELECT COUNT(*) FROM games") fun observeCount(): Flow<Int>
     @Query("SELECT * FROM archives") suspend fun archives(): List<ArchiveEntity>
     // Must stay IGNORE (or @Upsert): REPLACE deletes the game row and CASCADE would wipe its analysis.
