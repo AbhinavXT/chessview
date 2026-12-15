@@ -1,0 +1,39 @@
+package com.abhinavxt.chessview.data.database
+
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+
+class MigrationTest {
+    @get:Rule
+    val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
+
+    @Test fun migrate2To3KeepsDataAndAddsPuzzles() {
+        helper.createDatabase("migration-test", 2).apply {
+            execSQL(
+                "INSERT INTO games VALUES (1,'https://www.chess.com/game/live/1','1. e4 e5',1700000000,'rapid','600','chess',1," +
+                    "'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1','8/8/8/8/8/8/8/K6k w - - 0 1'," +
+                    "'2im2im',1200,'win','opp',1180,'checkmated',85.5,NULL,'https://api.chess.com/pub/player/2im2im/games/2023/11',1700000100)",
+            )
+            execSQL(
+                "INSERT INTO ply_analysis VALUES (1,1,'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1','e2e4','e4',30,NULL,'e7e5','e7e5 g1f3',18,'best')",
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate("migration-test", 3, true)
+        db.query("SELECT whiteUsername, whiteAccuracy FROM games WHERE id = 1").use {
+            it.moveToFirst(); assertEquals("2im2im", it.getString(0)); assertEquals(85.5, it.getDouble(1), 0.0)
+        }
+        db.query("SELECT move, cp, depth, classification FROM ply_analysis WHERE gameId = 1 AND ply = 1").use {
+            it.moveToFirst(); assertEquals("e2e4", it.getString(0)); assertEquals(30, it.getInt(1))
+            assertEquals(18, it.getInt(2)); assertEquals("best", it.getString(3))
+        }
+        db.execSQL(
+            "INSERT INTO puzzles VALUES (1,1,'fen','e2e4','blunder',0.3,'d2d4','d2d4','d2d4 d7d5',1700000200,0,0,NULL,NULL,0,1700000200)",
+        )
+        db.query("SELECT COUNT(*) FROM puzzles").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
+    }
+}

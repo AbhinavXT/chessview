@@ -18,4 +18,9 @@ class LeitnerTest {
         assertEquals(0 to 1000L, nextReview(4, false, 1000))
         assertEquals(0 to 1000L, nextReview(0, false, 1000))
     }
+
+    @Test fun outOfRangeBoxIsClamped() {
+        assertEquals(4 to 1000 + 21 * day, nextReview(99, true, 1000))
+        assertEquals(0 to 1000L, nextReview(-5, true, 1000))
+    }
 }
