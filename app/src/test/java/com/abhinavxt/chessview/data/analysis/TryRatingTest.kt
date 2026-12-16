@@ -30,7 +30,12 @@ class TryRatingTest {
         val fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
         // Black moves; White score rising from 0 to +400 hurts Black
         assertEquals(Classification.BLUNDER, rateTry(fen, s(0), "e7e5", "a7a6", s(400), 20, true)!!.cls)
-        assertEquals(Classification.BEST, rateTry(fen, s(0), "a7a6", "a7a6", s(-50), 20, true)!!.cls)
+        // a good Black move (White POV 0 -> -50) is not a drop; the same swing for White's best-less move would be
+        assertEquals(Classification.EXCELLENT, rateTry(fen, s(0), "e7e5", "a7a6", s(-50), 20, true)!!.cls)
+        assertEquals(Classification.EXCELLENT, rateTry(START_FEN, s(0), "e2e4", "a2a3", s(50), 20, true)!!.cls)
+        assertTrue(rateTry(START_FEN, s(0), "e2e4", "a2a3", s(-50), 20, true)!!.drop > 0)
+        assertTrue(rateTry(fen, s(0), "e7e5", "a7a6", s(50), 20, true)!!.drop > 0)
+        assertTrue(rateTry(fen, s(0), "e7e5", "a7a6", s(-50), 20, true)!!.drop < 0)
     }
 
     @Test fun mateScores() {
@@ -55,6 +60,25 @@ class TryRatingTest {
         1L, 0, START_FEN, "a2a3", "a3", 30, null, "e2e4", "e2e4", 20, "BLUNDER",
         cp2 = cp2, mate2 = null, secondMove = "d2d4",
     )
+
+    @Test fun promotionTryIsRated() {
+        val fen = "7k/4P3/8/8/8/8/8/4K3 w - - 0 1"
+        assertEquals(Classification.BEST, rateTry(fen, s(900), "e7e8q", "e7e8q", s(900), 20, true)!!.cls)
+        assertEquals(Classification.BLUNDER, rateTry(fen, s(900), "e7e8q", "e7e8n", s(-200), 20, true)!!.cls)
+        assertNull(rateTry(fen, s(900), "e7e8q", "e7e8", s(900), 20, true))
+    }
+
+    @Test fun blackRetryAndMate2() {
+        val fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
+        val b = PlyAnalysisEntity(1L, 1, fen, "a7a6", "a6", -30, null, "e7e5", "e7e5", 20, "MISTAKE",
+            cp2 = -10, mate2 = null, secondMove = "c7c5")
+        assertEquals(RetryVerdict.GOOD_TOO, judgeRetry(b, "c7c5", null)) // Black loses 2 win% only
+        assertNull(judgeRetry(b.copy(cp2 = 300), "c7c5", null)) // worse for Black by a lot: waits
+        // second line is a mate against the mover: not accepted
+        assertNull(judgeRetry(b.copy(cp2 = null, mate2 = 3), "c7c5", null))
+        // second line is a mate for the mover while best is also winning: accepted
+        assertEquals(RetryVerdict.GOOD_TOO, judgeRetry(b.copy(cp = null, mate = -2, cp2 = null, mate2 = -4), "c7c5", null))
+    }
 
     private fun tr(drop: Double, prov: Boolean = false) = TryRating(Classification.GOOD, drop, prov)
 

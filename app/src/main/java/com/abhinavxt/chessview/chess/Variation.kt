@@ -16,9 +16,12 @@ data class Variation(val basePly: Int, val ucis: List<String>, val idx: Int, val
     fun sans(baseFen: String): List<String> = walk(baseFen).map { it.first }
 
     /** Playing the next move of the line just steps; any other move drops the rest and appends. A user move makes it a USER line. */
-    fun play(uci: String): Variation =
-        if (ucis.getOrNull(idx + 1) == uci) copy(idx = idx + 1)
+    fun play(uci: String, baseFen: String): Variation {
+        val cur = if (idx < 0) baseFen else fens(baseFen).getOrNull(idx) ?: return this
+        if (uci !in Position.fromFen(cur).legalMoves()) return this // illegal (e.g. missing promotion letter): unchanged
+        return if (ucis.getOrNull(idx + 1) == uci) copy(idx = idx + 1)
         else Variation(basePly, ucis.take(idx + 1) + uci, idx + 1, LineSource.USER)
+    }
 
     fun step(d: Int): Variation = copy(idx = (idx + d).coerceIn(-1, ucis.lastIndex))
 
@@ -45,8 +48,12 @@ fun engineVariation(basePly: Int, baseFen: String, pv: List<String>, src: LineSo
  * Result of a move on the board while at main-line ply [cur] (or inside [v]): (new main-line ply, null) when it
  * follows the game, else (null, the variation).
  */
-fun mainlineOrVariation(plies: List<Ply>, cur: Int, v: Variation?, uci: String): Pair<Int?, Variation?> = when {
-    v != null -> null to v.play(uci)
-    plies.getOrNull(cur)?.uci == uci -> (cur + 1) to null
-    else -> null to Variation(cur, listOf(uci), 0, LineSource.USER)
+fun mainlineOrVariation(plies: List<Ply>, cur: Int, v: Variation?, uci: String): Pair<Int?, Variation?> {
+    fun fenAt(i: Int) = plies.getOrNull(i)?.fenBefore ?: plies.lastOrNull()?.fenAfter ?: START_FEN
+    return when {
+        v != null -> null to v.play(uci, fenAt(v.basePly))
+        plies.getOrNull(cur)?.uci == uci -> (cur + 1) to null
+        uci !in Position.fromFen(fenAt(cur)).legalMoves() -> cur to null // illegal: stay put
+        else -> null to Variation(cur, listOf(uci), 0, LineSource.USER)
+    }
 }
