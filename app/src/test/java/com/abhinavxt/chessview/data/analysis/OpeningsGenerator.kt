@@ -14,20 +14,26 @@ import org.junit.Test
  *   mkdir /tmp/ob && cd /tmp/ob && for f in a b c d e; do curl -sfLO https://raw.githubusercontent.com/lichess-org/chess-openings/master/$f.tsv; done
  *   OPENINGS_SRC=/tmp/ob ./gradlew :app:testDebugUnitTest --tests '*OpeningsGenerator'
  *
- * Source data: lichess-org/chess-openings (CC0). Transposed duplicates keep the first row.
+ * Source data: lichess-org/chess-openings (CC0). Every prefix position of a line is emitted too (empty eco/name when unnamed) so a chain of book moves stays unbroken;
+ * a named row always wins over an unnamed prefix, and among named duplicates the first row is kept.
  */
 class OpeningsGenerator {
     @Test fun generate() {
         val src = System.getenv("OPENINGS_SRC")
         assumeTrue(src != null)
-        val seen = HashSet<String>()
+        val rows = LinkedHashMap<String, String>()
         val out = StringBuilder("epd\teco\tname\n")
         for (f in "abcde") File(src, "$f.tsv").readLines().drop(1).filter { it.isNotBlank() }.forEach { line ->
             val (eco, name, pgn) = line.split('\t')
-            val fen = replay(START_FEN, PgnParser.parse(pgn).sanMoves).last().fenAfter
-            val epd = fen.split(' ').take(4).joinToString(" ")
-            if (seen.add(epd)) out.append("$epd\t$eco\t$name\n")
+            val plies = replay(START_FEN, PgnParser.parse(pgn).sanMoves)
+            plies.forEachIndexed { i, p ->
+                val epd = p.fenAfter.split(' ').take(4).joinToString(" ")
+                val named = i == plies.lastIndex
+                if (named && rows[epd]?.startsWith("\t\t") != false) rows[epd] = "$eco\t$name"
+                else if (!named) rows.putIfAbsent(epd, "\t")
+            }
         }
+        rows.forEach { (epd, v) -> out.append("$epd\t$v\n") }
         File(System.getProperty("user.dir"), "src/main/assets/openings.tsv").writeText(out.toString())
     }
 }

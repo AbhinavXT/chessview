@@ -28,4 +28,20 @@ class OpeningBookTest {
         val najdorf = after("e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6")
         assertEquals("Sicilian Defense: Najdorf Variation", b.lookup(najdorf)?.name)
     }
+
+    @Test fun everyPositionAlongANamedLineIsBook() {
+        val b = OpeningBook(File("src/main/assets/openings.tsv").readText())
+        var p = Position.START
+        for (m in "e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3 a7a6".split(' ')) {
+            p = p.play(m)
+            assertTrue(m, b.isBook(p.fen))
+        }
+        assertFalse(b.isBook(Position.START.play("a2a3").fen))
+    }
+
+    @Test fun unnamedRowIsBookWithoutName() {
+        val b = OpeningBook("epd\teco\tname\nrnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3\t\t\n")
+        val fen = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"
+        assertTrue(b.isBook(fen)); assertNull(b.lookup(fen))
+    }
 }
