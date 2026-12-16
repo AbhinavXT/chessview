@@ -36,4 +36,21 @@ interface LessonDao {
             "ORDER BY r.endTime DESC, r.gameId DESC",
     )
     fun observeResultsOf(u: String): Flow<List<LessonResultEntity>>
+
+    @Query("SELECT * FROM lesson_results WHERE gameId = :gameId") suspend fun resultsOfGame(gameId: Long): List<LessonResultEntity>
+
+    @Query(
+        "SELECT r.* FROM lesson_results r JOIN games g ON g.id = r.gameId WHERE r.lessonId = :lessonId " +
+            "AND ((r.white = 1 AND lower(g.whiteUsername) = lower(:u)) OR (r.white = 0 AND lower(g.blackUsername) = lower(:u)))",
+    )
+    suspend fun resultsFor(u: String, lessonId: String): List<LessonResultEntity>
+
+    /** Next batch for the backfill: analysed standard games after the cursor (endTime, id) with no result at [version] or newer. */
+    @Query(
+        "SELECT g.* FROM games g JOIN game_analysis a ON a.gameId = g.id WHERE a.completedAt IS NOT NULL AND g.rules = 'chess' " +
+            "AND (g.endTime > :afterTime OR (g.endTime = :afterTime AND g.id > :afterId)) " +
+            "AND NOT EXISTS (SELECT 1 FROM lesson_results r WHERE r.gameId = g.id AND r.version >= :version) " +
+            "ORDER BY g.endTime, g.id LIMIT :limit",
+    )
+    suspend fun gamesToEvaluate(version: Int, afterTime: Long, afterId: Long, limit: Int): List<GameEntity>
 }

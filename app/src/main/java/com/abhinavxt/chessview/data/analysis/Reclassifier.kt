@@ -17,6 +17,7 @@ class Reclassifier(
     private val isBook: (fen: String) -> Boolean,
     private val inTransaction: suspend (suspend () -> Unit) -> Unit = { it() },
     private val log: (String) -> Unit = {},
+    private val onRelabel: suspend (gameId: Long) -> Unit = {}, // lesson results depend on the labels
 ) {
     private val mutex = Mutex()
 
@@ -40,7 +41,7 @@ class Reclassifier(
         // Unusable rows keep their old labels; the version is still stamped so they are not retried on every start.
         if (rows.size >= 2 && rows.indices.all { rows[it].ply == it && (rows[it].cp != null || rows[it].mate != null) }) {
             val updated = classifyGame(rows) { isBook(rows[it].fen) }.mapIndexed { i, c -> rows[i].copy(classification = c?.name) }
-            if (updated != rows) analysis.upsertPlies(updated) // a v2 game keeps its labels: only puzzle causes get written
+            if (updated != rows) { analysis.upsertPlies(updated); onRelabel(id) } // a v2 game keeps its labels: only puzzle causes get written
             val phases = summarise(updated)?.phases
             for (p in puzzles.forGame(id)) {
                 val (kind, phase, cause) = puzzleTags(updated, p.ply, phases)
