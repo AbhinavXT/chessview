@@ -89,6 +89,7 @@ class TacticsViewModel(
     private val replyDelayMs: Long = 400,
     private val loadLastPlayed: () -> Long = { 0L },
     private val saveLastPlayed: (Long) -> Unit = {},
+    private val boost: suspend () -> Map<String, Int> = { emptyMap() },
 ) : ViewModel() {
     /** First-run import progress, for the loading screen. */
     val importProgress: StateFlow<TacticsImportState> = importState
@@ -113,6 +114,7 @@ class TacticsViewModel(
     /** Retry after a failed first-run import. */
     fun retryImport() = startImport()
     private var theme: String? = null
+    private var sessionBoost: Map<String, Int>? = null // computed once per session, not per puzzle
     private var job: Job? = null
     private val served = HashSet<String>()
     private var reviews = 0
@@ -132,7 +134,7 @@ class TacticsViewModel(
     fun ensureStarted(theme: String?) {
         if (_ui.value.phase != TPhase.IDLE) return
         this.theme = theme
-        served.clear(); reviews = 0
+        served.clear(); reviews = 0; sessionBoost = null
         resetSession()
         next()
     }
@@ -181,9 +183,10 @@ class TacticsViewModel(
         val fixed = theme
         if (fixed != null) return pickIn(fixed, r, exclude)
         val stats = themeStats(dao.observeAttempted().first().map { Triple(it.themes, it.attempts, it.failures) })
+        val boosts = sessionBoost ?: boost().also { sessionBoost = it }
         val candidates = NAMES.keys.toMutableList()
         while (candidates.isNotEmpty()) {
-            val th = pickTheme(stats, candidates, random) ?: return null
+            val th = pickTheme(stats, candidates, random, boosts) ?: return null
             pickIn(th, r, exclude)?.let { return it }
             candidates.remove(th) // exhausted for this rating, try another theme
         }

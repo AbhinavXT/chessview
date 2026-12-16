@@ -20,6 +20,14 @@ interface PuzzleDao {
     )
     suspend fun due(now: Long, limit: Int, username: String): List<PuzzleEntity>
 
+    // Every puzzle of a player (same side-to-move join as [due]), for the grouped views.
+    @Query(
+        "SELECT p.* FROM puzzles p JOIN games g ON g.id = p.gameId WHERE (" +
+            "(substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'w' AND g.whiteUsername = :username COLLATE NOCASE) " +
+            "OR (substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'b' AND g.blackUsername = :username COLLATE NOCASE))",
+    )
+    suspend fun mine(username: String): List<PuzzleEntity>
+
     @Query("SELECT * FROM puzzles WHERE gameId = :gameId")
     suspend fun forGame(gameId: Long): List<PuzzleEntity>
 

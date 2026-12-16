@@ -129,7 +129,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                     when (nav.tab) {
                         Tab.Games -> GamesScreen(vm, playerMenu, openGame)
                         Tab.Stats -> StatsScreen(vm, playerMenu, openGame)
-                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) })
+                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) }, onTrainTheme = { nav.push(Route.TacticsSession(it)) })
                         Tab.Openings -> OpeningsScreen(vm, playerMenu, onExplore = { nav.push(Route.OpeningExplorer) }) { family, side -> nav.push(Route.OpeningGames(family, side)) }
                     }
                 }
