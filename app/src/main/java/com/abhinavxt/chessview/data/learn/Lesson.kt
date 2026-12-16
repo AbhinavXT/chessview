@@ -20,6 +20,11 @@ object LessonRules {
     const val HANG_MIN_MOVES = 10 // NO_HANGING applies to games of at least this many of my moves (or any hung piece)
     const val CLOCK_SHARE = 0.10 // of the base time
     const val CLOCK_MIN_MOVES = 10 // my moves for CLOCK_RESERVE to apply (unless I lost on time)
+    const val CLEAN_MOVES = 12 // CLEAN_OPENING: no bad move among my first this many
+    const val REPERTOIRE_MOVES = 8 // REPERTOIRE: my first this many moves
+    const val REPERTOIRE_MIN_GAMES = 3 // games through a position before it counts as known
+    const val REPERTOIRE_TOP_SHARE = 0.6 // share of those games the usual move needs
+    const val MAX_GOOD_EVIDENCE = 2 // ANSWER_THREATS and TAKE_CHANCES show at most this many good moments
     const val MAX_EVIDENCE = 5
     const val MAX_BAD_AFTER_LOW_CLOCK = 3
 }
