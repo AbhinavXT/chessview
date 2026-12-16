@@ -23,6 +23,7 @@ data class EngineEval(
     val bestMove: String?,
     val pv: List<String>,
     val depth: Int,
+    val second: EngineEval? = null, // runner-only: the second-best line when MultiPV > 1
 )
 
 data class SearchLimits(val depth: Int, val maxMillis: Long) {

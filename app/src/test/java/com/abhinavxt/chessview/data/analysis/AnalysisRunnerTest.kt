@@ -30,6 +30,8 @@ class AnalysisRunnerTest {
         override suspend fun upsertPlies(plies: List<PlyAnalysisEntity>) = plies.forEach { upsertPly(it) }
         override fun observeGameAnalysis(gameId: Long): Flow<GameAnalysisEntity?> = flowOf(game)
         override suspend fun gameAnalysis(gameId: Long) = game
+        override suspend fun completedGameIdsBelow(version: Int) = listOfNotNull(game?.takeIf { it.completedAt != null && it.classifierVersion < version }?.gameId)
+        override suspend fun setClassifierVersion(gameId: Long, version: Int) { game = game?.copy(classifierVersion = version) }
         override suspend fun upsertGameAnalysis(analysis: GameAnalysisEntity) { game = analysis }
     }
 
@@ -63,6 +65,18 @@ class AnalysisRunnerTest {
         assertEquals("BEST", dao.plies[3]!!.classification) // Qh4# is not the engine's "best move" but a mating move is always best
         assertNull(dao.plies[4]!!.classification)
         assertEquals(42L, dao.game!!.completedAt)
+    }
+
+    @Test fun storesSecondLineScoreAndMove() = runTest {
+        val dao = FakeDao()
+        val second = EngineEval(-50, null, "d2d4", listOf("d2d4"), 16)
+        val mate2 = EngineEval(null, 3, "g1f3", listOf("g1f3"), 16)
+        val s = script + (fens[0] to script.getValue(fens[0]).copy(second = second)) + (fens[1] to script.getValue(fens[1]).copy(second = mate2))
+        assertTrue(AnalysisRunner(dao, {}, { f, _ -> s.getValue(f) }).analyse(game()).isSuccess)
+        assertEquals(Triple(-50, null, "d2d4"), dao.plies[0]!!.let { Triple(it.cp2, it.mate2, it.secondMove) })
+        assertEquals(Triple(null, 3, "g1f3"), dao.plies[1]!!.let { Triple(it.cp2, it.mate2, it.secondMove) })
+        assertNull(dao.plies[2]!!.secondMove) // no second line reported
+        assertEquals(1, dao.game!!.classifierVersion)
     }
 
     @Test fun cancelledRunResumesWithoutReanalysingSavedPlies() = runTest {

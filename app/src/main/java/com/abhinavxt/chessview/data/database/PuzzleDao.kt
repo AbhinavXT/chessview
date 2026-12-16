@@ -44,11 +44,12 @@ interface PuzzleDao {
 
     @Query(
         "UPDATE puzzles SET fen = :fen, played = :played, classification = :classification, winDrop = :winDrop, " +
-            "solution = :solution, accepted = :accepted, pv = :pv WHERE gameId = :gameId AND ply = :ply",
+            "solution = :solution, accepted = :accepted, pv = :pv, " +
+            "kind = :kind, phase = :phase WHERE gameId = :gameId AND ply = :ply",
     )
     suspend fun updateContent(
         gameId: Long, ply: Int, fen: String, played: String, classification: String,
-        winDrop: Double, solution: String, accepted: String, pv: String,
+        winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?,
     )
 
     @Query("DELETE FROM puzzles WHERE gameId = :gameId AND attempts = 0 AND ply NOT IN (:keep)")
@@ -58,7 +59,7 @@ interface PuzzleDao {
     suspend fun replaceForGame(gameId: Long, fresh: List<PuzzleEntity>) {
         require(fresh.all { it.gameId == gameId })
         insertNew(fresh)
-        fresh.forEach { updateContent(gameId, it.ply, it.fen, it.played, it.classification, it.winDrop, it.solution, it.accepted, it.pv) }
+        fresh.forEach { updateContent(gameId, it.ply, it.fen, it.played, it.classification, it.winDrop, it.solution, it.accepted, it.pv, it.kind, it.phase) }
         deleteStaleUnattempted(gameId, fresh.map { it.ply })
     }
 }
