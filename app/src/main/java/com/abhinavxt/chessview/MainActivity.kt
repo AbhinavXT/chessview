@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
     private val viewModel: GamesViewModel by viewModels {
         viewModelFactory { initializer { GamesViewModel(container.gameRepository, container.playerRepository, container.analysisHost,
-            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }, openingBook = { container.openingBook }) } }
+            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }, openingBook = { container.openingBook }, lessonDao = container.lessonDao) } }
     }
 
     private val puzzlesViewModel: PuzzlesViewModel by viewModels {
