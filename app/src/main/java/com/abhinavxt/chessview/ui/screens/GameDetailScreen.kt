@@ -345,7 +345,7 @@ private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, on
 @Composable
 private fun StepButton(glyph: String, desc: String, enabled: Boolean, onClick: () -> Unit) {
     IconButton(onClick, Modifier.semantics { contentDescription = desc }, enabled = enabled) {
-        Text(glyph, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge)
+        Text(glyph, Modifier.clearAndSetSemantics {}, style = if (glyph.length > 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false)
     }
 }
 
