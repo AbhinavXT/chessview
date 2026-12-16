@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.abhinavxt.chessview.ui.screens.AppShell
 import com.abhinavxt.chessview.ui.theme.ChessviewTheme
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.OpeningExplorerViewModel
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 
@@ -40,10 +41,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val explorerViewModel: OpeningExplorerViewModel by viewModels {
+        viewModelFactory { initializer { OpeningExplorerViewModel(container.gameRepository, container.playerRepository.active) } }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (container.claimAutoImport()) viewModel.import(quiet = true, onComplete = container::autoImportCompleted)
-        setContent { ChessviewTheme { AppShell(viewModel, puzzlesViewModel, tacticsViewModel) } }
+        setContent { ChessviewTheme { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel) } }
     }
 }

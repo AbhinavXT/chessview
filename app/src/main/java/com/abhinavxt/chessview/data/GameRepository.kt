@@ -25,6 +25,8 @@ class GameRepository(
     /** Cheap trigger for list refreshes: the count query is re-run on every insert batch, the full list query is not. */
     fun gameCount(): Flow<Int> = dao.observeCount()
 
+    suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = dao.explorerPage(username, white, afterId, limit)
+
     /** One-shot light rows (see [GameDao.observeGames]). */
     suspend fun games(username: String): List<GameEntity> = dao.observeGames(username).first()
 

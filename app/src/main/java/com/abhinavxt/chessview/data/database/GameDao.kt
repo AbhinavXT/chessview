@@ -16,6 +16,9 @@ private const val ECO_URL_LINE =
 private const val TERMINATION_LINE =
     "CASE WHEN instr(pgn, '[Termination \"') > 0 THEN substr(pgn, instr(pgn, '[Termination \"'), instr(substr(pgn, instr(pgn, '[Termination \"')), '\"]') + 1) || char(10) ELSE '' END"
 
+/** A game as the opening explorer reads it; [result] is the chess.com result code of the player. */
+data class ExplorerRow(val id: Long, val endTime: Long, val pgn: String, val result: String)
+
 @Dao
 interface GameDao {
     /**
@@ -32,6 +35,14 @@ interface GameDao {
     )
     fun observeGames(username: String): Flow<List<GameEntity>>
     @Query("SELECT pgn FROM games WHERE id = :id") suspend fun pgn(id: Long): String?
+
+    /** One page of full PGNs (standard chess, the player on the given colour) after [afterId], so callers never hold them all. */
+    @Query(
+        "SELECT id, endTime, pgn, CASE WHEN :white = 1 THEN whiteResult ELSE blackResult END AS result FROM games " +
+            "WHERE rules = 'chess' AND id > :afterId AND ((:white = 1 AND whiteUsername = :username COLLATE NOCASE) " +
+            "OR (:white = 0 AND blackUsername = :username COLLATE NOCASE)) ORDER BY id LIMIT :limit",
+    )
+    suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int): List<ExplorerRow>
     @Query(
         "SELECT * FROM games WHERE rules = 'chess' AND (whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE) " +
             "AND id NOT IN (SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",
