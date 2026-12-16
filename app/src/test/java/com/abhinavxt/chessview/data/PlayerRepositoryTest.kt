@@ -23,6 +23,7 @@ class FakePlayerDao(vararg names: String) : PlayerDao {
     val rows = MutableStateFlow(names.mapIndexed { i, n -> PlayerEntity(n, i.toLong()) })
     var removedKeep: List<String>? = null
     var onDelete: () -> Unit = {}
+    val focusDeleted = mutableListOf<String>()
     override fun observeAll() = rows
     override suspend fun insert(player: PlayerEntity): Long =
         if (rows.value.any { it.username == player.username }) -1 else { rows.value += player; 1 }
@@ -32,6 +33,7 @@ class FakePlayerDao(vararg names: String) : PlayerDao {
     override suspend fun deleteGamesNotIn(u: String, keep: List<String>) { onDelete(); removedKeep = keep }
     override suspend fun deletePuzzlesOfGamesNotIn(u: String, keep: List<String>) {}
     override suspend fun deleteArchivesOf(u: String) {}
+    override suspend fun deleteFocusOf(u: String) { focusDeleted += u }
 }
 
 class FakeChessCom(val failure: Exception? = null) : ChessComApi {
@@ -110,10 +112,12 @@ class PlayerRepositoryTest {
         assertEquals("2im2im", r.active.value)
         assertEquals(listOf("b"), dao.rows.value.map { it.username })
         assertEquals(listOf("2im2im", "b"), dao.removedKeep)
+        assertEquals(listOf("a"), dao.focusDeleted)
     }
 
     @Test fun ownerCannotBeRemoved() = runTest {
         val dao = FakePlayerDao("a"); repo(dao).remove("2im2im")
         assertEquals(null, dao.removedKeep)
+        assertEquals(emptyList<String>(), dao.focusDeleted)
     }
 }

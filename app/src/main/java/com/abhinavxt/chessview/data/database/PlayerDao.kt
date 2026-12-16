@@ -27,6 +27,7 @@ interface PlayerDao {
         deletePuzzlesOfGamesNotIn(u, others)
         deleteGamesNotIn(u, others)
         deleteArchivesOf(u)
+        deleteFocusOf(u)
         deletePlayer(u)
     }
 
@@ -57,6 +58,8 @@ interface PlayerDao {
     // instr, not LIKE: '_' is legal in usernames and is a LIKE wildcard.
     @Query("DELETE FROM archives WHERE instr(url, '/player/' || :u || '/games/') > 0")
     suspend fun deleteArchivesOf(u: String)
+
+    @Query("DELETE FROM lesson_focus WHERE username = :u") suspend fun deleteFocusOf(u: String)
 
     @Query("DELETE FROM players WHERE username = :u") suspend fun deletePlayer(u: String)
 }
