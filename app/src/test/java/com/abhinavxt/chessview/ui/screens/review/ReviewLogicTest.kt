@@ -4,19 +4,30 @@ import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.analysis.GameSummary
 import com.abhinavxt.chessview.data.analysis.Phase
 import com.abhinavxt.chessview.data.analysis.SideSummary
+import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ReviewLogicTest {
-    @Test fun arrowColourFollowsLastMove() {
-        assertEquals("e2e4" to ArrowKind.Best, arrowFor("e2e4", Classification.GOOD))
-        assertEquals("e2e4" to ArrowKind.Best, arrowFor("e2e4", null))
-        assertEquals("e2e4" to ArrowKind.Threat, arrowFor("e2e4", Classification.BLUNDER))
-        assertEquals("e2e4" to ArrowKind.Threat, arrowFor("e2e4", Classification.MISTAKE))
-        assertEquals("e2e4" to ArrowKind.Best, arrowFor("e2e4", Classification.INACCURACY))
-        assertNull(arrowFor(null, Classification.BEST))
-        assertNull(arrowFor("", Classification.BEST))
+    @Test fun arrowsShowPlayedAndBetterOnlyForFlaggedMoves() {
+        val both = listOf("a2a3" to ArrowKind.Played, "e2e4" to ArrowKind.Best)
+        assertEquals(both, arrowsFor("a2a3", "e2e4", "d7d5", Classification.BLUNDER))
+        assertEquals(both, arrowsFor("a2a3", "e2e4", "d7d5", Classification.MISTAKE))
+        assertEquals(both, arrowsFor("a2a3", "e2e4", "d7d5", Classification.INACCURACY))
+        assertEquals(listOf("d7d5" to ArrowKind.Best), arrowsFor("a2a3", "e2e4", "d7d5", Classification.GOOD))
+        assertEquals(listOf("d7d5" to ArrowKind.Best), arrowsFor(null, null, "d7d5", null))
+        assertEquals(listOf("a2a3" to ArrowKind.Played), arrowsFor("a2a3", null, null, Classification.BLUNDER))
+        assertEquals(emptyList<Pair<String, ArrowKind>>(), arrowsFor(null, null, "", Classification.BEST))
+    }
+
+    @Test fun runProgressCountsOnlyRowsSearchedInThisRun() {
+        fun row(ply: Int, c: String?) = PlyAnalysisEntity(1, ply, "", null, null, 0, null, null, "", 12, c)
+        // Deeper run over a finished 4-ply game: old rows are classified (last position never), new ones are not.
+        val old = listOf(row(0, "BEST"), row(1, "GOOD"), row(2, "BEST"), row(3, "BEST"), row(4, null))
+        assertEquals(0, runProgress(old, 4))
+        assertEquals(2, runProgress(listOf(row(0, null), row(1, null), row(2, "BEST"), row(3, "BEST"), row(4, null)), 4))
+        assertEquals(0, runProgress(emptyList(), 4))
     }
 
     @Test fun countRowsInOrder() {

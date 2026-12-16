@@ -4,17 +4,22 @@ import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.analysis.GameSummary
 import com.abhinavxt.chessview.engine.SearchLimits
 
-enum class ArrowKind { Best, Threat }
+enum class ArrowKind { Best, Played }
 
 /**
- * The board arrow for the position after [lastMove] (null at the start): the engine's best move here, green normally
- * and red when the move just played was a mistake or blunder (the arrow is then the punishment).
+ * Board arrows: after an inaccuracy, mistake or blunder, the move [played] (red) and the [prevBest] move that was
+ * better (green), both from the position before it; otherwise the engine's [best] move here (green).
  */
-internal fun arrowFor(bestMove: String?, lastClass: Classification?): Pair<String, ArrowKind>? {
-    val uci = bestMove?.takeIf { it.length >= 4 } ?: return null
-    val bad = lastClass == Classification.MISTAKE || lastClass == Classification.BLUNDER
-    return uci to if (bad) ArrowKind.Threat else ArrowKind.Best
+internal fun arrowsFor(played: String?, prevBest: String?, best: String?, lastClass: Classification?): List<Pair<String, ArrowKind>> {
+    fun String?.ok() = this?.takeIf { it.length >= 4 }
+    val flagged = lastClass == Classification.INACCURACY || lastClass == Classification.MISTAKE || lastClass == Classification.BLUNDER
+    if (flagged && played.ok() != null) return listOfNotNull(played.ok()?.let { it to ArrowKind.Played }, prevBest.ok()?.let { it to ArrowKind.Best })
+    return listOfNotNull(best.ok()?.let { it to ArrowKind.Best })
 }
+
+/** Plies searched in the current run: stored rows still without a classification (a finished game has them all; the last position never has one). */
+internal fun runProgress(rows: List<com.abhinavxt.chessview.data.database.PlyAnalysisEntity>, plyCount: Int): Int =
+    rows.count { it.classification == null && it.ply < plyCount }
 
 /** (classification, White count, Black count) rows of the summary table, best first. */
 internal fun countRows(s: GameSummary): List<Triple<Classification, Int, Int>> =

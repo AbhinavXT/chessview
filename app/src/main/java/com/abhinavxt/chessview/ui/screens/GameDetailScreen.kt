@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
@@ -36,15 +35,12 @@ import com.abhinavxt.chessview.ui.screens.review.MoveCard
 import com.abhinavxt.chessview.ui.screens.review.ReviewCard
 import com.abhinavxt.chessview.ui.screens.review.SummaryCard
 import com.abhinavxt.chessview.ui.screens.review.analysisMode
-import com.abhinavxt.chessview.ui.screens.review.arrowFor
+import com.abhinavxt.chessview.ui.screens.review.arrowsFor
+import com.abhinavxt.chessview.ui.screens.review.runProgress
 import com.abhinavxt.chessview.ui.screens.review.moveLabel
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -69,7 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.R
 import com.abhinavxt.chessview.chess.sqIndex
 import com.abhinavxt.chessview.data.analysis.Classification
-import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.insights.MyGame
 import com.abhinavxt.chessview.data.insights.Outcome
 import com.abhinavxt.chessview.data.insights.PgnParser
@@ -80,7 +75,6 @@ import com.abhinavxt.chessview.ui.components.EmptyState
 import com.abhinavxt.chessview.ui.components.EvalGraph
 import com.abhinavxt.chessview.ui.components.classificationColour
 import com.abhinavxt.chessview.ui.components.evalText
-import com.abhinavxt.chessview.ui.components.verdictText
 import com.abhinavxt.chessview.ui.components.winSeries
 import com.abhinavxt.chessview.ui.components.bestLine
 import com.abhinavxt.chessview.ui.components.MoveList
@@ -178,7 +172,8 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
     val linesState by vm.linesState.collectAsStateWithLifecycle()
     val showLines by vm.showLines.collectAsStateWithLifecycle()
     DisposableEffect(Unit) { onDispose { vm.cancelLines() } }
-    LaunchedEffect(rs.fen, row?.pv, g.entity.id) {
+    LaunchedEffect(rs.fen, row?.pv, g.entity.id, rs.plies.isNotEmpty()) {
+        if (rs.plies.isEmpty()) return@LaunchedEffect
         val seed = row?.takeIf { it.pv.isNotEmpty() }?.let {
             EngineLine(evalText(it.cp, it.mate, true, it.fen.split(' ').getOrNull(1) != "b"), bestLine(it.fen, it.pv, 8))
         }
@@ -189,10 +184,10 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
         val b = byPly[rs.cur - 1]; val a = byPly[rs.cur]
         if (b == null || a == null) null else runCatching { explain(b, a, lastClass) }.getOrNull()
     }
-    val arrow = arrowFor(row?.bestMove, lastClass)
     val green = classificationColour(Classification.BEST)
     val red = classificationColour(Classification.BLUNDER)
-    val arrows = listOfNotNull(arrow?.let { it.first to if (it.second == ArrowKind.Threat) red else green })
+    val arrows = arrowsFor(rs.plies.getOrNull(rs.cur - 1)?.uci, byPly[rs.cur - 1]?.bestMove, row?.bestMove, lastClass)
+        .map { it.first to if (it.second == ArrowKind.Played) red else green }
     val whiteToMove = rs.fen.split(' ').getOrNull(1) != "b"
     val flipped = g.side == Side.Black
     val myAcc = summary?.let { if (g.side == Side.White) it.white.accuracy else it.black.accuracy } ?: g.myAccuracy
@@ -230,7 +225,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
         item {
             val r = review
             AnalyseCard(
-                standardRules = r?.standardRules ?: true, running = r?.running == true, done = rs.rows.size, total = rs.total,
+                standardRules = r?.standardRules ?: true, running = r?.running == true, done = if (r?.running == true) runProgress(rs.rows, rs.plies.size) else rs.rows.size, total = rs.total,
                 complete = summary != null, started = rs.rows.isNotEmpty(),
                 mode = remember(rs.rows) { analysisMode(rs.rows.map { it.depth }) }, error = r?.error, onAnalyse = onAnalyse,
             )
