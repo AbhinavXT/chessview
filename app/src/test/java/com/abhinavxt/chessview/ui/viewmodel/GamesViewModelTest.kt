@@ -35,6 +35,8 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -365,17 +367,19 @@ class EngineLinesViewModelTest {
     private val start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
     private val afterE4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
 
-    private class Fake(val gate: CompletableDeferred<Unit>? = null, val cp: Int = 30) {
+    private class Fake(var gate: CompletableDeferred<Unit>? = null, val cp: Int = 30) {
         val calls = mutableListOf<String>()
         var cancelled = 0
-        val fn: suspend (String) -> List<com.abhinavxt.chessview.engine.EngineEval> = { fen ->
-            calls += fen
+        val limits = mutableListOf<com.abhinavxt.chessview.engine.SearchLimits>()
+        var onUpdate: ((List<com.abhinavxt.chessview.engine.EngineEval>) -> Unit)? = null
+        val fn: suspend (String, com.abhinavxt.chessview.engine.SearchLimits, ((List<com.abhinavxt.chessview.engine.EngineEval>) -> Unit)?) -> List<com.abhinavxt.chessview.engine.EngineEval> = { fen, lim, upd ->
+            calls += fen; limits += lim; onUpdate = upd
             try { gate?.await() } catch (e: kotlinx.coroutines.CancellationException) { cancelled++; throw e }
             listOf(com.abhinavxt.chessview.engine.EngineEval(cp, null, "e2e4", listOf("e2e4", "e7e5"), 18))
         }
     }
 
-    private fun vm(f: Fake, show: Boolean = true, lines: suspend (String) -> List<com.abhinavxt.chessview.engine.EngineEval> = f.fn) = GamesViewModel(
+    private fun vm(f: Fake, show: Boolean = true, host: AnalysisHost? = null, lines: suspend (String, com.abhinavxt.chessview.engine.SearchLimits, ((List<com.abhinavxt.chessview.engine.EngineEval>) -> Unit)?) -> List<com.abhinavxt.chessview.engine.EngineEval> = f.fn) = GamesViewModel(
         GameRepository(object : ChessComApi {
             override suspend fun archiveUrls(username: String) = emptyList<String>()
             override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> = Fetched.Fresh(emptyList(), null)
@@ -390,7 +394,7 @@ class EngineLinesViewModelTest {
             override suspend fun upsertArchive(archive: ArchiveEntity) {}
         }),
         PlayerRepository("me", FakePlayerDao(), FakeChessCom(), "me", {}, CoroutineScope(dispatcher)),
-        compute = dispatcher, lines = lines, initialShowLines = show,
+        analysisHost = host, compute = dispatcher, lines = lines, initialShowLines = show,
     ) {}
 
     @Test fun rapidRequestsMakeOneCall() = runTest(dispatcher) {
@@ -457,10 +461,76 @@ class EngineLinesViewModelTest {
     @Test fun crashShowsFriendlyErrorAndIsNotCached() = runTest(dispatcher) {
         var n = 0
         val ok = Fake()
-        val vm = vm(Fake().let { ok }, lines = { fen -> if (n++ == 0) throw java.io.IOException("boom") else ok.fn(fen) })
+        val vm = vm(Fake().let { ok }, lines = { fen, l, u -> if (n++ == 0) throw java.io.IOException("boom") else ok.fn(fen, l, u) })
         vm.requestLines(start); advanceUntilIdle()
         assertEquals(LinesUi.Error("Engine lines unavailable, try again"), vm.linesState.value)
         vm.requestLines(start); advanceUntilIdle()
         assertTrue(vm.linesState.value is LinesUi.Ready)
+    }
+
+    private fun ev(cp: Int, depth: Int) = com.abhinavxt.chessview.engine.EngineEval(cp, null, "e2e4", listOf("e2e4", "e7e5"), depth)
+
+    @Test fun liveStreamsPartialsThenCachesOnlyFinal() = runTest(dispatcher) {
+        val f = Fake(CompletableDeferred()); val vm = vm(f)
+        vm.requestLines(start, live = true); advanceTimeBy(LINES_DEBOUNCE_MS + 1); runCurrent()
+        assertEquals(com.abhinavxt.chessview.engine.SearchLimits.EXPLORE, f.limits.single())
+        f.onUpdate!!(listOf(ev(30, 9)))
+        val r = vm.linesState.value as LinesUi.Ready
+        assertTrue(r.searching); assertEquals(9, r.depth); assertEquals(30, r.cp); assertEquals(listOf("e2e4", "e7e5"), r.lines.single().pv)
+        assertNull(vm.scoreOf(start))
+        f.gate!!.complete(Unit); advanceUntilIdle()
+        assertFalse((vm.linesState.value as LinesUi.Ready).searching)
+        assertEquals(30 to null, vm.scoreOf(start))
+    }
+
+    @Test fun nonLiveDoesNotStream() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f)
+        vm.requestLines(start); advanceUntilIdle()
+        assertNull(f.onUpdate)
+    }
+
+    @Test fun staleUpdateFromOldSearchIsIgnored() = runTest(dispatcher) {
+        val f = Fake(CompletableDeferred()); val vm = vm(f)
+        vm.requestLines(start, live = true); advanceTimeBy(LINES_DEBOUNCE_MS + 1); runCurrent()
+        val old = f.onUpdate!!
+        vm.requestLines(afterE4, live = true); runCurrent()
+        assertEquals(1, f.cancelled)
+        old(listOf(ev(99, 12)))
+        assertTrue(vm.linesState.value is LinesUi.Loading)
+    }
+
+    @Test fun liveDoesNotWaitForAnalysisButNonLiveDoes() = runTest(dispatcher) {
+        val dao = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(com.abhinavxt.chessview.data.database.AnalysisDao::class.java)) { _, _, _ -> null } as com.abhinavxt.chessview.data.database.AnalysisDao
+        val host = AnalysisHost(dao, { _, _ -> Result.success(Unit) }, CoroutineScope(kotlinx.coroutines.Job()))
+        host.running.value = setOf(7L)
+        val f = Fake(); val vm = vm(f, host = host)
+        vm.requestLines(start, gameId = 7L); advanceUntilIdle()
+        assertEquals(0, f.calls.size)
+        vm.requestLines(afterE4, gameId = 7L, live = true); advanceUntilIdle()
+        assertEquals(listOf(afterE4), f.calls)
+    }
+
+    @Test fun deeperUsesFocusAndStopKeepsPartial() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f)
+        vm.requestLines(start, live = true); advanceUntilIdle()
+        f.gate = CompletableDeferred()
+        vm.deeper(); runCurrent()
+        assertEquals(com.abhinavxt.chessview.engine.SearchLimits.FOCUS, f.limits.last())
+        assertTrue((vm.linesState.value as LinesUi.Ready).searching)
+        f.onUpdate!!(listOf(ev(70, 24)))
+        assertEquals(24, (vm.linesState.value as LinesUi.Ready).depth)
+        vm.stopSearch(); runCurrent()
+        val r = vm.linesState.value as LinesUi.Ready
+        assertFalse(r.searching); assertEquals(24, r.depth)
+        assertNull(vm.scoreOf(start)?.takeIf { it.first == 70 }) // partial is not cached
+    }
+
+    @Test fun deeperFinalReplacesCacheEntry() = runTest(dispatcher) {
+        var cp = 30
+        val vm = vm(Fake(), lines = { _, _, _ -> listOf(ev(cp, 18)) })
+        vm.requestLines(start); advanceUntilIdle()
+        assertEquals(30 to null, vm.scoreOf(start))
+        cp = 45; vm.deeper(); advanceUntilIdle()
+        assertEquals(45 to null, vm.scoreOf(start))
     }
 }
