@@ -8,8 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PuzzleGroupsTest {
-    private fun p(game: Long, kind: String? = null, phase: String? = null, box: Int = 0, dueAt: Long = 0, attempts: Int = 0, failures: Int = 0) =
-        PuzzleEntity(game, 1, "f", "a2a3", "BLUNDER", 30.0, "e2e4", "e2e4", "", 0, attempts, failures, null, null, box, dueAt, kind, phase)
+    private fun p(game: Long, kind: String? = null, phase: String? = null, box: Int = 0, dueAt: Long = 0, attempts: Int = 0, failures: Int = 0, cause: String? = null) =
+        PuzzleEntity(game, 1, "f", "a2a3", "BLUNDER", 30.0, "e2e4", "e2e4", "", 0, attempts, failures, null, null, box, dueAt, kind, phase, cause)
 
     @Test fun themesIncludingNullAsOther() {
         val g = groupPuzzles(
@@ -70,5 +70,21 @@ class PuzzleGroupsTest {
         val rnd = Random(1)
         val n = List(3000) { pickTheme(emptyMap(), listOf("fork", "pin"), rnd, mapOf("fork" to 100)) }.count { it == "fork" }
         assertTrue("fork should be about 75%: $n", n in 2100..2400)
+    }
+
+    @Test fun causeGroupsAndSummary() {
+        val ps = listOf(p(1, cause = "LAST_MOVE_BLINDNESS"), p(2, cause = "LAST_MOVE_BLINDNESS"), p(3, cause = "HUNG_PIECE"), p(4, cause = null), p(5, cause = "UNKNOWN"))
+        val g = groupPuzzles(ps, GroupBy.CAUSE, 100, { null })
+        assertEquals(listOf("Last-move blindness", "Hung pieces", "Other"), g.map { it.name })
+        assertEquals(listOf(2, 1, 2), g.map { it.total })
+        assertEquals("Most common: Last-move blindness (2) · Hung pieces (1)", causeSummary(ps))
+        assertNull(causeSummary(listOf(p(1))))
+    }
+
+    @Test fun recommendsByCause() {
+        val r = recommend(emptyMap(), emptyMap(), mapOf("LAST_MOVE_BLINDNESS" to 11, "HUNG_PIECE" to 10, "POSITIONAL" to 20, "IGNORED_THREAT" to 4))
+        assertEquals(listOf("defensiveMove", "hangingPiece"), r.map { it.theme }) // POSITIONAL has none; IGNORED_THREAT repeats defensiveMove
+        assertEquals(listOf("defensiveMove", "intermezzo"), r[0].themes)
+        assertEquals("Last-move blindness: 11 of your mistakes", r[0].reason)
     }
 }

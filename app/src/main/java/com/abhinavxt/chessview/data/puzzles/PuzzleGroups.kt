@@ -1,10 +1,11 @@
 package com.abhinavxt.chessview.data.puzzles
 
+import com.abhinavxt.chessview.data.analysis.Cause
 import com.abhinavxt.chessview.data.analysis.ExplanationKind
 import com.abhinavxt.chessview.data.analysis.Phase
 import com.abhinavxt.chessview.data.database.PuzzleEntity
 
-enum class GroupBy { THEME, PHASE, OPENING }
+enum class GroupBy { THEME, PHASE, OPENING, CAUSE }
 
 /** One tappable group of my puzzles. [solvedPct] counts the first answer (no failures), over puzzles tried; null if none tried. */
 data class PuzzleGroup(val name: String, val puzzles: List<PuzzleEntity>, val due: Int, val solvedPct: Int?) {
@@ -27,6 +28,18 @@ val KIND_NAMES = mapOf(
     ExplanationKind.ALLOWS to "Allowed tactics",
 )
 
+val CAUSE_NAMES = mapOf(
+    Cause.HUNG_PIECE to "Hung pieces",
+    Cause.IGNORED_THREAT to "Ignored threats",
+    Cause.LAST_MOVE_BLINDNESS to "Last-move blindness",
+    Cause.ALLOWED_TACTIC to "Allowed tactics",
+    Cause.MISSED_TACTIC to "Missed tactics",
+    Cause.BAD_TRADE to "Bad trades",
+    Cause.POSITIONAL to "Positional",
+)
+
+private fun causeName(cause: String?) = CAUSE_NAMES[Cause.entries.firstOrNull { it.name == cause }] ?: "Other"
+
 private fun kindName(kind: String?) = KIND_NAMES[ExplanationKind.entries.firstOrNull { it.name == kind }] ?: "Other"
 private fun phaseName(phase: String?) = Phase.entries.firstOrNull { it.name == phase }?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "Other"
 
@@ -43,6 +56,7 @@ fun groupPuzzles(puzzles: List<PuzzleEntity>, by: GroupBy, now: Long, openingOf:
     val named = when (by) {
         GroupBy.THEME -> puzzles.groupBy { kindName(it.kind) }
         GroupBy.PHASE -> puzzles.groupBy { phaseName(it.phase) }
+        GroupBy.CAUSE -> puzzles.groupBy { causeName(it.cause) }
         GroupBy.OPENING -> {
             val byName = puzzles.groupBy { openingOf(it.gameId) ?: OTHER_OPENINGS }
             val top = byName.filterKeys { it != OTHER_OPENINGS }.entries.sortedByDescending { it.value.size }.take(TOP_OPENINGS).map { it.key }.toSet()
@@ -78,6 +92,24 @@ val KIND_THEMES = mapOf(
     ExplanationKind.ALLOWS to listOf("defensiveMove"),
 )
 
+/** Lichess tags that train each cause. MISSED_TACTIC uses [KIND_THEMES] (per kind) and POSITIONAL has none. */
+val CAUSE_THEMES = mapOf(
+    Cause.HUNG_PIECE to listOf("hangingPiece"),
+    Cause.IGNORED_THREAT to listOf("defensiveMove"),
+    Cause.LAST_MOVE_BLINDNESS to listOf("defensiveMove", "intermezzo"),
+    Cause.ALLOWED_TACTIC to listOf("defensiveMove"),
+    Cause.BAD_TRADE to listOf("trappedPiece"),
+)
+
+private fun causeReason(cause: Cause, n: Int) = "${CAUSE_NAMES.getValue(cause)}: $n of your mistakes"
+
+/** "Most common: Last-move blindness (11) · Hung pieces (10)"; null when no puzzle has a known cause. */
+fun causeSummary(puzzles: List<PuzzleEntity>): String? {
+    val top = puzzles.groupingBy { it.cause }.eachCount().mapNotNull { (c, n) -> Cause.entries.firstOrNull { it.name == c }?.let { CAUSE_NAMES[it]?.to(n) } }
+        .sortedByDescending { it.second }.take(2)
+    return if (top.isEmpty()) null else "Most common: " + top.joinToString(" · ") { "${it.first} (${it.second})" }
+}
+
 private val PHASE_THEMES = mapOf(Phase.ENDGAME to "endgame", Phase.OPENING to "opening")
 
 private fun reason(kind: ExplanationKind, n: Int): String {
@@ -100,9 +132,9 @@ const val RECENT_GAMES = 50
 
 /**
  * Top 3 recommendations from mistake counts per [ExplanationKind] name and per [Phase] name (ENDGAME and OPENING count).
- * Biggest count first, table order on ties; a theme already recommended by a bigger count is not repeated.
+ * Cause counts add recommendations through [CAUSE_THEMES]. Biggest count first, table order on ties; a theme already recommended by a bigger count is not repeated.
  */
-fun recommend(kindCounts: Map<String, Int>, phaseCounts: Map<String, Int> = emptyMap()): List<Recommendation> {
+fun recommend(kindCounts: Map<String, Int>, phaseCounts: Map<String, Int> = emptyMap(), causeCounts: Map<String, Int> = emptyMap()): List<Recommendation> {
     val all = KIND_THEMES.mapNotNull { (k, themes) ->
         val n = kindCounts[k.name] ?: 0
         if (n > 0) Recommendation(themes.first(), n, reason(k, n), themes) else null
@@ -110,7 +142,11 @@ fun recommend(kindCounts: Map<String, Int>, phaseCounts: Map<String, Int> = empt
         val n = phaseCounts[p.name] ?: 0
         if (n > 0) Recommendation(tag, n, "$n of your recent mistakes ${if (n == 1) "was" else "were"} in the ${if (p == Phase.ENDGAME) "endgame" else "opening"}") else null
     }
-    return all.sortedByDescending { it.count }.distinctBy { it.theme }.take(3)
+    val byCause = CAUSE_THEMES.mapNotNull { (c, themes) ->
+        val n = causeCounts[c.name] ?: 0
+        if (n > 0) Recommendation(themes.first(), n, causeReason(c, n), themes) else null
+    }
+    return (all + byCause).sortedByDescending { it.count }.distinctBy { it.theme }.take(3)
 }
 
 /** Theme tag to mistake count for [pickTheme], from the recommendations. */

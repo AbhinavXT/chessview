@@ -347,7 +347,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
             AnalyseCard(
                 standardRules = r?.standardRules ?: true, running = r?.running == true, done = if (r?.running == true) runProgress(rs.rows, rs.plies.size) else rs.rows.size, total = rs.total,
                 complete = summary != null, started = rs.rows.isNotEmpty(),
-                mode = remember(rs.rows) { analysisMode(rs.rows.map { it.depth }) }, error = r?.error, onAnalyse = onAnalyse,
+                mode = remember(rs.rows) { analysisMode(rs.rows.map { it.depth }) }, error = r?.error, onAnalyse = onAnalyse, onCancel = { vm.cancelAnalysis(g.url) },
             )
         }
     }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.FilterChip
 import com.abhinavxt.chessview.data.puzzles.GroupBy
+import com.abhinavxt.chessview.data.puzzles.causeSummary
 import com.abhinavxt.chessview.data.puzzles.PuzzleGroup
 import com.abhinavxt.chessview.data.puzzles.Recommendation
 import com.abhinavxt.chessview.data.puzzles.themeName
@@ -223,10 +224,11 @@ private fun GroupsCard(by: GroupBy, onBy: (GroupBy) -> Unit, groups: List<Puzzle
     CardBox {
         Text("Practise by group", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            listOf(GroupBy.THEME to "By theme", GroupBy.PHASE to "By phase", GroupBy.OPENING to "By opening").forEach { (g, label) ->
+            listOf(GroupBy.THEME to "By theme", GroupBy.PHASE to "By phase", GroupBy.OPENING to "By opening", GroupBy.CAUSE to "By cause").forEach { (g, label) ->
                 FilterChip(by == g, { onBy(g) }, { Text(label) })
             }
         }
+        if (by == GroupBy.CAUSE) causeSummary(groups.flatMap { it.puzzles })?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         if (groups.isEmpty()) Text("Your puzzles appear here after analysing games", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         groups.forEach { g ->
             Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Practise ${g.name}", role = Role.Button) { onStart(g) }.padding(vertical = Spacing.s), horizontalArrangement = Arrangement.SpaceBetween) {

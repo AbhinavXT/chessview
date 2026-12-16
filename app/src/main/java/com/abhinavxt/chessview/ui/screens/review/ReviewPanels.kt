@@ -298,7 +298,7 @@ private fun AccuracyBlock(side: String, s: SideSummary, modifier: Modifier) {
 @Composable
 internal fun AnalyseCard(
     standardRules: Boolean, running: Boolean, done: Int, total: Int, complete: Boolean, started: Boolean,
-    mode: Pair<String, Int>?, error: String?, onAnalyse: (deep: Boolean) -> Unit,
+    mode: Pair<String, Int>?, error: String?, onAnalyse: (deep: Boolean) -> Unit, onCancel: () -> Unit = {},
 ) {
     var wasRunning by remember { mutableStateOf(false) }
     var justFinished by remember { mutableStateOf(false) }
@@ -310,6 +310,8 @@ internal fun AnalyseCard(
             running -> {
                 LinearProgressIndicator(progress = { (done.toFloat() / total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
                 Text("Analysing, $done of $total positions", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onCancel) { Text("Stop analysis") }
+                Text("Moves analysed so far are kept.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             complete -> {
                 Text(
