@@ -13,6 +13,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.produceState
+import com.abhinavxt.chessview.chess.LineSource
+import com.abhinavxt.chessview.chess.Variation
+import com.abhinavxt.chessview.chess.sqIndex
+import com.abhinavxt.chessview.ui.viewmodel.FREE_HINTS
+import com.abhinavxt.chessview.ui.viewmodel.Hint
+import com.abhinavxt.chessview.ui.viewmodel.Lesson
+import com.abhinavxt.chessview.ui.viewmodel.MAX_HINT
+import com.abhinavxt.chessview.ui.viewmodel.MissReason
+import com.abhinavxt.chessview.ui.viewmodel.causeLabel
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,6 +70,7 @@ fun PuzzleSessionScreen(vm: PuzzlesViewModel, onOpenGame: (url: String, ply: Int
     val results by vm.results.collectAsStateWithLifecycle()
     val stats by vm.stats.collectAsStateWithLifecycle()
     val cursor by vm.cursor.collectAsStateWithLifecycle()
+    val reasons by vm.reasons.collectAsStateWithLifecycle()
     val s = session
     val index = cursor.index
     val total = s?.cards?.size ?: 0
@@ -79,6 +94,12 @@ fun PuzzleSessionScreen(vm: PuzzlesViewModel, onOpenGame: (url: String, ply: Int
                     onShow = vm::showSolution,
                     preview = { uci -> s.outcome(index, uci) },
                     solution = { s.solution(index) },
+                    hints = cursor.hints,
+                    hintFor = { level -> s.hint(index, level) },
+                    onHint = vm::hint,
+                    loadLesson = { vm.lesson(index) },
+                    reason = vm.reasonFor(index, reasons),
+                    onReason = { r -> vm.setReason(index, r) },
                     onNext = vm::next,
                     onOpenGame = onOpenGame,
                     modifier = Modifier.padding(padding),
@@ -100,6 +121,12 @@ private fun PuzzleBody(
     answer: (String) -> PuzzleOutcome,
     preview: (String) -> PuzzleOutcome,
     solution: () -> PuzzleOutcome,
+    hints: Int,
+    hintFor: (Int) -> Hint?,
+    onHint: () -> Unit,
+    loadLesson: suspend () -> Lesson?,
+    reason: MissReason?,
+    onReason: (MissReason?) -> Unit,
     onNext: () -> Unit,
     onOpenGame: (String, Int) -> Unit,
     modifier: Modifier,
@@ -117,15 +144,32 @@ private fun PuzzleBody(
         if (tentative != null) { delay(600); tentative = null }
     }
 
+    val done = phase == Phase.CORRECT || phase == Phase.SHOWN
+    val lesson by produceState<Lesson?>(null, done) { value = if (done) loadLesson() else null }
+    // A lesson line being played on the board: its start position and where we are in it.
+    var line by remember { mutableStateOf<Pair<String, Variation>?>(null) }
+    val lv = line
+    val lineFen = lv?.let { (base, v) -> if (v.idx < 0) base else v.fens(base).getOrNull(v.idx) ?: base }
+    val hint = hints.takeIf { it > 0 && phase != Phase.CORRECT && phase != Phase.SHOWN }?.let { hintFor(it) }
+    val hintMarks = if (hints >= 2) hintFor(hints)?.highlight else null
+
     SessionBoard(
-        fen = shown?.fenAfter ?: card.fen,
+        fen = lineFen ?: shown?.fenAfter ?: card.fen,
         flipped = card.flipped,
-        highlight = shown?.highlight ?: card.highlight,
-        inputEnabled = phase == Phase.ASK && tentative == null,
-        onMove = { uci -> if (!answer(uci).correct) tentative = uci },
+        highlight = if (lv != null) lv.second.ucis.getOrNull(lv.second.idx)?.let { u -> if (u.length >= 4) sqIndex(u.substring(0, 2)) to sqIndex(u.substring(2, 4)) else null }
+        else shown?.highlight ?: hintMarks ?: card.highlight,
+        inputEnabled = if (lv != null) true else phase == Phase.ASK && tentative == null,
+        onMove = { uci ->
+            val cur = line
+            if (cur != null) line = cur.first to cur.second.play(uci, cur.first)
+            else if (!answer(uci).correct) tentative = uci
+        },
         modifier = modifier,
     ) {
-        Panel(card, phase, outcome, missed, isLast, onTryAgain = onTryAgain, onShow = onShow, onNext = onNext, onOpenGame = onOpenGame)
+        Panel(card, phase, outcome, missed, isLast, onTryAgain = onTryAgain, onShow = onShow, onNext = onNext, onOpenGame = onOpenGame, hint = hint, hints = hints, onHint = onHint)
+        if (done) lesson?.let { l ->
+            LessonCard(l, reason, onReason, line = lv, onPlay = { base, ucis, src -> line = base to Variation(0, ucis, -1, src) }, onStep = { d -> line = line?.let { it.first to it.second.step(d) } }, onClose = { line = null })
+        }
     }
 }
 
@@ -182,6 +226,9 @@ private fun Panel(
     onShow: () -> Unit,
     onNext: () -> Unit,
     onOpenGame: (String, Int) -> Unit,
+    hint: Hint?,
+    hints: Int,
+    onHint: () -> Unit,
 ) {
     PanelCard {
         Text(if (card.flipped) "Black to move" else "White to move", style = MaterialTheme.typography.titleSmall)
@@ -197,17 +244,58 @@ private fun Panel(
         } else {
             Text("Tap a piece, then a square.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        hint?.let {
+            Text(it.text, style = MaterialTheme.typography.titleSmall)
+            if (hints > FREE_HINTS) Text("Hints from here on count this puzzle as missed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    val hintButton: @Composable () -> Unit = {
+        if (hints < MAX_HINT) OutlinedButton(onHint) { Text(if (hints == 0) "Hint" else "Another hint") }
     }
     when (phase) {
-        Phase.ASK -> OutlinedButton(onShow) { Text("Show solution") }
+        Phase.ASK -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            hintButton()
+            OutlinedButton(onShow) { Text("Show solution") }
+        }
         Phase.WRONG -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Button(onTryAgain) { Text("Try again") }
+            hintButton()
             OutlinedButton(onShow) { Text("Show solution") }
         }
         Phase.CORRECT, Phase.SHOWN -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Button(onNext) { Text(if (isLast) "Finish" else "Next") }
             val url = card.gameUrl
             if (url != null && card.gamePly != null) OutlinedButton({ onOpenGame(url, card.gamePly) }) { Text("Open game") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LessonCard(
+    l: Lesson, reason: MissReason?, onReason: (MissReason?) -> Unit, line: Pair<String, Variation>?,
+    onPlay: (String, List<String>, LineSource) -> Unit, onStep: (Int) -> Unit, onClose: () -> Unit,
+) {
+    PanelCard {
+        Text(l.title, style = MaterialTheme.typography.titleMedium)
+        causeLabel(l.cause)?.let { AssistChip({}, label = { Text(it) }) }
+        l.facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        if (line != null) {
+            val (base, v) = line
+            Text(v.sans(base).take(v.idx + 1).joinToString(" ").ifEmpty { "Start of the line" }, style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                OutlinedButton({ onStep(-1) }, enabled = v.idx >= 0) { Text("\u25C0") }
+                OutlinedButton({ onStep(1) }, enabled = v.idx < v.ucis.lastIndex) { Text("\u25B6") }
+                OutlinedButton(onClose) { Text("\u2715") }
+            }
+        } else FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            if (l.allowed.isNotEmpty()) OutlinedButton({ onPlay(l.allowedFen, l.allowed, LineSource.ENGINE_REFUTATION) }) { Text("Play what it allowed \u25B6") }
+            if (l.better.isNotEmpty()) OutlinedButton({ onPlay(l.betterFen, l.better, LineSource.ENGINE_BEST) }) { Text("Play the better line \u25B6") }
+        }
+        l.tip?.let { Text("Habit: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+        Text("Why did you miss it?", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            MissReason.entries.forEach { r -> FilterChip(r == reason, { onReason(if (r == reason) null else r) }, label = { Text(r.label) }) }
         }
     }
 }

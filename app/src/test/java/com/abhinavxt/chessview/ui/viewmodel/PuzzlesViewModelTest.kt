@@ -5,6 +5,7 @@ import com.abhinavxt.chessview.data.database.GameDao
 import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.database.PuzzleDao
 import com.abhinavxt.chessview.data.database.PuzzleEntity
+import com.abhinavxt.chessview.chess.sqIndex
 import com.abhinavxt.chessview.data.puzzles.Verdict
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.CoroutineScope
@@ -90,6 +91,39 @@ class PuzzlesViewModelTest {
         assertEquals(setOf("me", "op"), claimed)
         assertEquals("op", askedUnanalysed.last())
         assertTrue("me" in askedUnanalysed)
+    }
+
+    @Test fun freeHintKeepsFirstTryButPieceHintCountsAsMissed() {
+        val dao = FakePuzzles(listOf(puzzle(0)))
+        val vm = vm(dao); vm.begin()
+        vm.hint(); dispatcher.scheduler.runCurrent()
+        assertEquals(1, vm.cursor.value.hints)
+        assertTrue(vm.results.value.isEmpty())
+        vm.hint(); dispatcher.scheduler.runCurrent()
+        assertEquals(2, vm.cursor.value.hints)
+        assertEquals(mapOf(0 to false), vm.results.value)
+        assertEquals("Correct", vm.submit("e2e4").title) // later solve is practice only
+        dispatcher.scheduler.runCurrent()
+        assertEquals(1, dao.recorded.size)
+        assertEquals("FAILED", dao.recorded[0].result)
+        vm.hint(); vm.hint(); vm.hint() // capped at the square rung
+        assertEquals(MAX_HINT, vm.cursor.value.hints)
+        vm.next(); assertEquals(0, vm.cursor.value.hints)
+    }
+
+    @Test fun hintLadderTextAndSquares() {
+        val s = PuzzleSession(1, listOf(puzzle(0)), emptyMap())
+        assertEquals("Look for checks, captures and threats.", s.hint(0, 1)!!.text)
+        assertEquals("Use your pawn.", s.hint(0, 2)!!.text)
+        assertEquals(sqIndex("e2") to sqIndex("e2"), s.hint(0, 2)!!.highlight)
+        assertEquals(sqIndex("e2") to sqIndex("e4"), s.hint(0, 3)!!.highlight)
+        assertEquals(null, s.hint(0, 4))
+    }
+
+    @Test fun hintIdeaSpotsForkAndMate() {
+        // Knight on e5 forks king g6 and queen c6 from d4... simple: Nc7+ forks Ke8 and Ra8.
+        assertEquals("There's a fork.", hintIdea("r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "d5c7", emptyList()))
+        assertEquals("There's a forced mate.", hintIdea("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8", emptyList()))
     }
 
     @Test fun firstAnswerRecordsOnceAndRetryDoesNot() {
