@@ -101,4 +101,22 @@ class TacticsTest {
         assertEquals(emptyList<Pin>(), newPins(pos("4k3/3n4/2n5/8/8/8/8/4KB2 w - - 0 1"), "f1b5")) // two pieces in between
         assertEquals(emptyList<Pin>(), newPins(pos("4k3/8/p1n5/8/8/8/8/4KB2 w - - 0 1"), "f1b5")) // pinner can be taken
     }
+
+    private fun queenPins(fen: String, white: Boolean) = relativePins(pos(fen), white).map { it.pinned + "<" + it.pinner }
+
+    @Test fun relativePinDetection() {
+        assertEquals(listOf("f6<g5"), queenPins("3qk3/8/5n2/6B1/8/8/8/6K1 b - - 0 1", false)) // bishop
+        assertEquals(listOf("d5<d1"), queenPins("3q2k1/8/8/3n4/8/8/8/3R2K1 b - - 0 1", false)) // rook along the file
+        assertEquals(emptyList<String>(), queenPins("3q2k1/8/8/3n4/8/8/8/3Q2K1 b - - 0 1", false)) // queen pinner
+        assertEquals(emptyList<String>(), queenPins("3q2k1/8/8/3q4/8/8/8/3R2K1 b - - 0 1", false)) // pinned piece is a queen
+        assertEquals(emptyList<String>(), queenPins("3q2k1/8/8/3n4/3n4/8/8/3R2K1 b - - 0 1", false)) // two pieces in between
+        assertEquals(emptyList<String>(), queenPins("3q2k1/8/8/3n4/8/8/8/3B2K1 b - - 0 1", false)) // bishop does not pin along a file
+        assertEquals(emptyList<String>(), queenPins("3q2k1/8/8/3n4/8/8/8/3R2K1 w - - 0 1", true)) // wrong colour
+    }
+
+    @Test fun newQueenPinsFound() {
+        assertEquals(listOf("f6"), newQueenPins(pos("3qk3/8/5n2/8/8/8/8/2B3K1 w - - 0 1"), "c1g5").map { it.pinned })
+        assertEquals(emptyList<Pin>(), newQueenPins(pos("3qk3/8/5n2/8/8/8/8/2B3K1 w - - 0 1"), "c1f4")) // no pin
+        assertEquals(emptyList<Pin>(), newQueenPins(pos("3qk3/8/5n1p/8/8/8/8/2B3K1 w - - 0 1"), "c1g5")) // pinner can be taken by the h6 pawn
+    }
 }
