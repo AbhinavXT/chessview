@@ -93,8 +93,9 @@ private fun newPinsBy(pos: Position, uci: String, pinsOf: (Position, Boolean) ->
  * Enemy squares hit by the piece that [uci] moves, when played from [pos]: the king, or a piece worth more than the
  * mover, or a hanging one. Empty unless the move is legal, the mover is not a king, and it cannot simply be taken.
  */
-fun forkTargets(pos: Position, uci: String): List<String> {
-    if (uci !in pos.legalMoves()) return emptyList()
+fun forkTargets(pos: Position, uci: String): List<String> = if (uci in pos.legalMoves()) forkTargetsOfLegal(pos, uci) else emptyList()
+
+private fun forkTargetsOfLegal(pos: Position, uci: String): List<String> {
     val next = pos.play(uci)
     val to = uci.substring(2, 4)
     val mover = next.pieceAt(to)!!
@@ -148,7 +149,7 @@ fun threats(fen: String): List<Threat> {
         val to = m.substring(2, 4)
         val next = pos.play(m)
         val taken = pos.pieceAt(to)
-        val forks = forkTargets(pos, m)
+        val forks = forkTargetsOfLegal(pos, m) // m is from legalMoves(), so skip the legality re-check
         when {
             next.isCheck() && next.legalMoves().isEmpty() -> Threat(m, ThreatKind.MATE, emptyList())
             taken != null && value(taken) >= 3 && isHanging(pos, to) -> Threat(m, ThreatKind.WIN_PIECE, listOf(to))

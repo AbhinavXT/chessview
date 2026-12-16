@@ -12,7 +12,7 @@ import com.abhinavxt.chessview.data.insights.Spent
 
 enum class Cause { HUNG_PIECE, IGNORED_THREAT, LAST_MOVE_BLINDNESS, ALLOWED_TACTIC, MISSED_TACTIC, BAD_TRADE, POSITIONAL }
 
-/** [lines] are ordered plain-English facts (at most 4), [marks] squares to ring, [refutation] the opponent's reply line in UCI. */
+/** [cause] is null for a non-flaw, or when the reply line is missing and nothing else explains it. [lines] are ordered plain-English facts (at most 4), [marks] squares to ring, [refutation] the opponent's reply line in UCI. */
 data class Insight(val cause: Cause?, val lines: List<String>, val tip: String?, val marks: Set<String>, val refutation: List<String>)
 
 private const val MAX_LINES = 4
@@ -38,11 +38,9 @@ internal fun band(win: Double) = when {
     win >= 30 -> "slightly worse"; win >= 10 -> "clearly worse"; else -> "losing"
 }
 
-private fun material(swing: Int) = when { swing >= 9 -> "a queen"; swing >= 5 -> "a rook"; swing >= 3 -> "a piece"; else -> "two pawns" }
 
 private fun clock(secs: Int) = "%d:%02d".format(secs / 60, secs % 60)
 
-private fun Position.name(sq: String) = NAMES.getValue(pieceAt(sq)!!.uppercaseChar())
 
 private val MISSED = setOf(ExplanationKind.MISSED_MATE, ExplanationKind.MISSED_FORK, ExplanationKind.MISSED_PIN, ExplanationKind.MISSED_MATERIAL)
 private val ALLOWED = setOf(ExplanationKind.ALLOWS_MATE, ExplanationKind.ALLOWS_FORK, ExplanationKind.ALLOWS_PIN)
@@ -59,39 +57,59 @@ fun insight(
 ): Insight {
     val played = before.move ?: return NONE
     if (cls == null || !cls.isFlaw) return NONE
-    return try { build(prev, before, after, cls, played, spent, clockLeft, baseSecs) } catch (_: RuntimeException) { NONE }
+    return try { build(prev, before, after, cls, played, spent, clockLeft, baseSecs) } catch (_: RuntimeException) { NONE } // unreadable FEN
 }
+
+/** [block]'s result, or null when the data it reads is odd; each fact fails on its own so the others survive. */
+private inline fun <T> safe(block: () -> T): T? = try { block() } catch (_: RuntimeException) { null }
+
+private fun uciOk(m: String?) = m != null && m.length >= 4
+
+private fun material(swing: Int) = when (swing) {
+    1 -> "a pawn"; 2 -> "two pawns"; 3 -> "a minor piece"; 5 -> "a rook"; 9 -> "a queen"
+    else -> "$swing points of material"
+}
+
+private fun Position.nameOrNull(sq: String) = pieceAt(sq)?.let { NAMES[it.uppercaseChar()] }
 
 private fun build(
     prev: PlyAnalysisEntity?, before: PlyAnalysisEntity, after: PlyAnalysisEntity, cls: Classification,
     played: String, spent: Spent?, clockLeft: Int?, baseSecs: Int?,
 ): Insight {
     val posBefore = Position.fromFen(before.fen)
-    val posAfter = Position.fromFen(after.fen)
     val white = posBefore.whiteToMove
-    val refutation = pv(after)
-    val reply = after.bestMove ?: refutation.firstOrNull()
+    val posAfter = safe { Position.fromFen(after.fen) }
+    val refutation = pv(after).filter { it.length >= 4 }
+    val reply = (after.bestMove ?: refutation.firstOrNull()).takeIf(::uciOk)
     val replyTo = reply?.substring(2, 4)
-    val san = before.san ?: sanLine(before.fen, listOf(played))
-    val expl = explain(before, after, cls)
+    val san = before.san ?: safe { sanLine(before.fen, listOf(played)) } ?: played
+    val expl = safe { explain(before, after, cls) }
 
-    val aWas = winPercent(before.cp, before.mate, white).let { if (white) it else 100 - it }
-    val aNow = winPercent(after.cp, after.mate, !white).let { if (white) it else 100 - it }
+    // White-POV evals -> the mover's win%; null when a row has no score.
+    fun moverWin(cp: Int?, mate: Int?, whiteToMove: Boolean) =
+        safe { winPercent(cp, mate, whiteToMove).let { if (white) it else 100 - it } }
+    val aWas = moverWin(before.cp, before.mate, white)
+    val aNow = moverWin(after.cp, after.mate, !white)
 
-    val ourNow = looseSquares(posAfter, white)
-    val ourThen = looseSquares(posBefore, white)
-    val newlyHanging = ourNow.hanging - ourThen.hanging.toSet()
-    val newlyLoose = ourNow.loose - ourThen.loose.toSet()
-    val marks = (newlyHanging + newlyLoose).toSet()
+    val ourNow = posAfter?.let { safe { looseSquares(it, white) } }
+    val ourThen = safe { looseSquares(posBefore, white) }
+    val newlyHanging = ((ourNow?.hanging ?: emptyList()) - (ourThen?.hanging ?: emptyList()).toSet())
+    val newlyLoose = ((ourNow?.loose ?: emptyList()) - (ourThen?.loose ?: emptyList()).toSet())
+    // The opponent's own moves in the reply line (every other ply) and where they land.
+    val hitSquares = refutation.filterIndexed { i, _ -> i % 2 == 0 }.map { it.substring(2, 4) }.toSet()
+    val hungHit = newlyHanging.filter { it in hitSquares || it == replyTo }
+    val looseHit = newlyLoose.filter { it in hitSquares }
+    val marks = (newlyHanging + looseHit).toSet()
 
-    val threat: Threat? = if (reply == null) null else threats(before.fen).firstOrNull {
-        it.uci == reply || (it.kind == ThreatKind.WIN_PIECE && it.uci.substring(2, 4) == replyTo)
+    val threat: Threat? = if (reply == null) null else safe {
+        threats(before.fen).firstOrNull { it.uci == reply || (it.kind == ThreatKind.WIN_PIECE && it.uci.substring(2, 4) == replyTo) }
     }
-    val swing = materialSwing(before.fen, listOf(played) + refutation, 6)
-    val matedIn = after.mate != null && after.mate != 0 && (after.mate > 0) != white || (after.mate == 0 && posAfter.whiteToMove == white)
-    val lastTo = prev?.move?.substring(2, 4)
+    val swing = if (refutation.isEmpty()) null else safe { materialSwing(before.fen, listOf(played) + refutation, 4) }
+    val matedIn = after.mate != null && (if (after.mate == 0) posAfter?.whiteToMove == white else (after.mate > 0) != white)
+    val lastTo = prev?.move?.takeIf(::uciOk)?.substring(2, 4)
     val blind = lastTo != null && reply != null && (reply.substring(0, 2) == lastTo || replyTo == lastTo || threat?.uci?.substring(0, 2) == lastTo)
 
+    // No reply line and nothing else matched: the cause is unknown, not "positional".
     val cause = when {
         replyTo != null && replyTo in newlyHanging || (expl?.kind == ExplanationKind.HANGS_PIECE && threat == null) -> Cause.HUNG_PIECE
         threat != null -> Cause.IGNORED_THREAT
@@ -99,40 +117,45 @@ private fun build(
         expl?.kind in MISSED -> Cause.MISSED_TACTIC
         expl?.kind in ALLOWED -> Cause.ALLOWED_TACTIC
         expl?.kind == ExplanationKind.BAD_CAPTURE -> Cause.BAD_TRADE
-        (swing ?: 0) > -MIN_SWING && !matedIn -> Cause.POSITIONAL
+        matedIn -> Cause.ALLOWED_TACTIC
+        swing == null -> null
+        swing > -MIN_SWING -> Cause.POSITIONAL
         else -> Cause.ALLOWED_TACTIC
     }
 
     val facts = ArrayList<String>()
     expl?.let { facts += it.text + "." }
-    if (cause == Cause.IGNORED_THREAT && threat != null) {
+    if (cause == Cause.IGNORED_THREAT && threat != null) safe {
         val flipped = Position.fromFen(passTurn(before.fen))
         val desc = when (threat.kind) {
             ThreatKind.MATE -> "mate"
-            ThreatKind.WIN_PIECE -> "winning your ${flipped.name(threat.targets[0])} on ${threat.targets[0]}"
-            ThreatKind.FORK -> "a fork of your " + threat.targets.joinToString(" and your ") { flipped.name(it) }
+            ThreatKind.WIN_PIECE -> "winning your ${flipped.nameOrNull(threat.targets[0])} on ${threat.targets[0]}"
+            ThreatKind.FORK -> "a fork of your " + threat.targets.joinToString(" and your ") { flipped.nameOrNull(it) ?: "piece" }
         }
-        facts += "Your opponent was threatening ${sanLine(flipped.fen, listOf(threat.uci))}, $desc. $san did not deal with it."
+        facts += "Your opponent was threatening ${sanLine(flipped.fen, listOf(threat.uci))}, $desc. Your move $san did not deal with it."
     }
-    newlyHanging.firstOrNull()?.let { facts += "After $san your ${posAfter.name(it)} on $it is attacked and not defended well enough." }
-    newlyLoose.firstOrNull { it == replyTo }?.let { facts += "After $san your ${posAfter.name(it)} on $it has no defender." }
-    if (cause == Cause.LAST_MOVE_BLINDNESS) {
-        val piece = posBefore.name(lastTo!!)
-        facts += "The reply uses the $piece your opponent just moved to $lastTo: look at what each moved piece attacks."
+    hungHit.firstOrNull()?.let { sq -> posAfter?.nameOrNull(sq)?.let { facts += "After $san your $it on $sq is attacked and not defended well enough." } }
+    looseHit.firstOrNull()?.let { sq -> posAfter?.nameOrNull(sq)?.let { facts += "After $san your $it on $sq has no defender." } }
+    if (cause == Cause.LAST_MOVE_BLINDNESS) posBefore.nameOrNull(lastTo!!)?.let {
+        facts += "The reply uses the $it your opponent just moved to $lastTo: look at what each moved piece attacks."
     }
+    val best = before.bestMove?.takeIf(::uciOk)?.let { safe { sanLine(before.fen, listOf(it)) } }
     if (cause == Cause.POSITIONAL) {
-        val best = before.bestMove?.let { sanLine(before.fen, listOf(it)) }
-        facts += "No material is lost soon; the position just gets worse." + (best?.let { " $it kept you ${band(aWas)}." } ?: "")
-    } else if (swing != null && swing <= -MIN_SWING && refutation.isNotEmpty()) {
+        facts += "No material is lost soon; the position just gets worse." + (best?.let { " The best move, $it, kept you ${aWas?.let(::band) ?: "better off"}." } ?: "")
+    } else if (swing == null) {
+        best?.let { facts += "The engine preferred $it." }
+    } else if (swing <= -MIN_SWING) {
         facts += "Their best reply ${sanLine(after.fen, refutation.take(3))} wins ${material(-swing)}."
     }
-    facts += "$san dropped your winning chances from ${aWas.toInt()}% to ${aNow.toInt()}% (${band(aWas)} → ${band(aNow)})."
+    val change = if (aWas != null && aNow != null)
+        "Your move $san dropped your winning chances from ${aWas.toInt()}% to ${aNow.toInt()}% (${band(aWas)} → ${band(aNow)})." else null
 
     val low = clockLeft != null && (clockLeft < LOW_CLOCK_SECS || (baseSecs != null && clockLeft < LOW_CLOCK_SHARE * baseSecs))
     val time = listOfNotNull(
         if (low) "You had ${clock(clockLeft!!)} left." else null,
         if (spent != null && spent.secs <= QUICK_MOVE_SECS) "You spent ${spent.secs}s on this move." else null,
     )
-    val lines = facts.distinct().take(MAX_LINES - time.size) + time
-    return Insight(cause, lines, TIPS.getValue(cause), marks, refutation)
+    // Budget: the win-chance line and time lines are kept; the other facts fill what is left, in order.
+    val lines = facts.distinct().take(MAX_LINES - time.size - (if (change != null) 1 else 0)) + listOfNotNull(change) + time
+    return Insight(cause, lines, cause?.let { TIPS.getValue(it) }, marks, refutation)
 }
