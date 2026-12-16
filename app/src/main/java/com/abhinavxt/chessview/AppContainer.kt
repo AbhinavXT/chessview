@@ -96,7 +96,10 @@ class AppContainer(context: Context) {
 
     private fun defaultLimits() = if (deepAnalysis) SearchLimits.DEEP else SearchLimits.REVIEW
 
-    val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { fen, limits -> engine.analyse(fen, limits) }) }
+    val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { fen, limits ->
+        if (AnalysisRunner.LINES <= 1) engine.analyse(fen, limits)
+        else engine.analyseLines(fen, AnalysisRunner.LINES, limits).let { it.first().copy(second = it.getOrNull(1)) }
+    }) }
 
     val analysisHost by lazy {
         AnalysisHost(database.analysisDao(), { g, limits ->

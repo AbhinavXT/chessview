@@ -20,4 +20,7 @@ data class PlyAnalysisEntity(
     val pv: String, // space-separated UCI
     val depth: Int,
     val classification: String?, // Classification.name for `move`; null until game completes, null at final ply
+    val cp2: Int? = null, // second-best line, White POV; null when mate or not searched
+    val mate2: Int? = null,
+    val secondMove: String? = null, // UCI first move of the second-best line
 )

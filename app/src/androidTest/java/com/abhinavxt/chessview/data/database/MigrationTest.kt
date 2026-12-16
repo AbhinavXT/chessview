@@ -76,4 +76,29 @@ class MigrationTest {
         db.execSQL("INSERT INTO lichess_puzzles VALUES ('a','fen','e2e4 e7e5',400,' fork ',0,0,NULL,NULL,0,0)")
         db.query("SELECT COUNT(*) FROM lichess_puzzles").use { it.moveToFirst(); assertEquals(1, it.getInt(0)) }
     }
+
+    @Test fun migrate5To6KeepsDataAndAddsColumnsWithDefaults() {
+        helper.createDatabase("migration-test-6", 5).apply {
+            execSQL(
+                "INSERT INTO games VALUES (1,'https://www.chess.com/game/live/1','1. e4 e5',1700000000,'rapid','600','chess',1," +
+                    "'start','end','2im2im',1200,'win','opp',1180,'checkmated',NULL,NULL,'arch',1700000100)",
+            )
+            execSQL("INSERT INTO ply_analysis VALUES (1,1,'fen','e2e4','e4',30,NULL,'e7e5','e7e5 g1f3',18,'BEST')")
+            execSQL("INSERT INTO game_analysis VALUES (1,'Stockfish',16,1700000300)")
+            execSQL("INSERT INTO puzzles VALUES (1,1,'fen','e2e4','blunder',0.3,'d2d4','d2d4','d2d4 d7d5',1700000200,3,2,'FAILED',1700000250,2,1700000900)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("migration-test-6", 6, true)
+        db.query("SELECT cp, depth, classification, cp2, mate2, secondMove FROM ply_analysis").use {
+            it.moveToFirst(); assertEquals(30, it.getInt(0)); assertEquals(18, it.getInt(1)); assertEquals("BEST", it.getString(2))
+            for (c in 3..5) assertEquals(true, it.isNull(c))
+        }
+        db.query("SELECT depth, completedAt, classifierVersion FROM game_analysis").use {
+            it.moveToFirst(); assertEquals(16, it.getInt(0)); assertEquals(1700000300L, it.getLong(1)); assertEquals(1, it.getInt(2))
+        }
+        db.query("SELECT attempts, failures, lastResult, box, dueAt, kind, phase FROM puzzles").use {
+            it.moveToFirst(); assertEquals(3, it.getInt(0)); assertEquals(2, it.getInt(1)); assertEquals("FAILED", it.getString(2))
+            assertEquals(2, it.getInt(3)); assertEquals(1700000900L, it.getLong(4)); assertEquals(true, it.isNull(5)); assertEquals(true, it.isNull(6))
+        }
+    }
 }

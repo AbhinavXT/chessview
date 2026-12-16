@@ -41,6 +41,8 @@ class PuzzleGeneratorTest {
         override fun observeGameAnalysis(gameId: Long) = TODO()
         override suspend fun completedGameIds() = completed
         override suspend fun gameAnalysis(gameId: Long) = TODO()
+        override suspend fun completedGameIdsBelow(version: Int) = TODO()
+        override suspend fun setClassifierVersion(gameId: Long, version: Int) = TODO()
         override suspend fun upsertGameAnalysis(analysis: com.abhinavxt.chessview.data.database.GameAnalysisEntity) = TODO()
     }
 
@@ -54,7 +56,7 @@ class PuzzleGeneratorTest {
         override suspend fun insertNew(puzzles: List<PuzzleEntity>) = TODO()
         override suspend fun updateContent(
             gameId: Long, ply: Int, fen: String, played: String, classification: String,
-            winDrop: Double, solution: String, accepted: String, pv: String,
+            winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?,
         ) = TODO()
         override suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>) = TODO()
         override suspend fun replaceForGame(gameId: Long, fresh: List<PuzzleEntity>) { writes++; rows = fresh }

@@ -57,6 +57,7 @@ class AnalysisRunner(
                     rows[i] = PlyAnalysisEntity(
                         game.id, i, fens[i], p?.uci, p?.san, e.cpWhite, e.mateWhite, e.bestMove,
                         e.pv.joinToString(" "), e.depth, null,
+                        e.second?.cpWhite, e.second?.mateWhite, e.second?.bestMove,
                     ).also { dao.upsertPly(it) }
                 }
                 onProgress(i + 1, total)
@@ -84,7 +85,9 @@ class AnalysisRunner(
         if (it.cpWhite == null && it.mateWhite == null) throw EngineCrashedException("engine returned no score")
     }
 
-    private companion object {
-        const val ENGINE = "Stockfish"
+    companion object {
+        /** Lines searched per position: line 1 is the score, line 2 feeds "only move" detection. Set to 1 to switch it off. */
+        const val LINES = 2
+        private const val ENGINE = "Stockfish"
     }
 }

@@ -30,6 +30,12 @@ interface AnalysisDao {
     @Query("SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL")
     suspend fun completedGameIds(): List<Long>
 
+    @Query("SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL AND classifierVersion < :version")
+    suspend fun completedGameIdsBelow(version: Int): List<Long>
+
+    @Query("UPDATE game_analysis SET classifierVersion = :version WHERE gameId = :gameId")
+    suspend fun setClassifierVersion(gameId: Long, version: Int)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertGameAnalysis(analysis: GameAnalysisEntity)
 

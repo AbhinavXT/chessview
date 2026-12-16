@@ -24,4 +24,6 @@ data class PuzzleEntity(
     val lastAttemptAt: Long? = null,
     val box: Int = 0,
     val dueAt: Long = 0,
+    val kind: String? = null, // ExplanationKind name; content, retagged on regeneration
+    val phase: String? = null, // Phase name
 )
