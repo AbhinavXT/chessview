@@ -233,7 +233,7 @@ private fun GroupsCard(by: GroupBy, onBy: (GroupBy) -> Unit, groups: List<Puzzle
                 Column(Modifier.weight(1f)) {
                     Text(g.name, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "${g.total} puzzles · ${g.due} due" + (g.solvedPct?.let { " · first try $it%" } ?: ""),
+                        "${g.total} puzzle${if (g.total == 1) "" else "s"} · ${g.due} due" + (g.solvedPct?.let { " · first try $it%" } ?: ""),
                         style = MaterialTheme.typography.bodySmall.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
