@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.abhinavxt.chessview.ui.screens.AppShell
 import com.abhinavxt.chessview.ui.theme.ChessviewTheme
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.LearnViewModel
 import com.abhinavxt.chessview.ui.viewmodel.OpeningExplorerViewModel
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
@@ -62,6 +63,11 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { OpeningExplorerViewModel(container.gameRepository, container.playerRepository.active) } }
     }
 
+    private val learnViewModel: LearnViewModel by viewModels {
+        // TODO(K5): pass onFocusActivated to request POST_NOTIFICATIONS when a focus is switched on.
+        viewModelFactory { initializer { LearnViewModel(container.lessonDao, container.playerRepository.active) } }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -79,7 +85,7 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
                 )
             }
-            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, settings) }
+            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, learnViewModel, settings) }
         }
     }
 

@@ -19,6 +19,8 @@ interface LessonDao {
 
     @Query("SELECT * FROM lesson_focus WHERE username = lower(:u) ORDER BY activatedAt") fun observeFocus(u: String): Flow<List<LessonFocusEntity>>
 
+    @Query("SELECT url FROM games WHERE id = :gameId") suspend fun gameUrl(gameId: Long): String?
+
     @Query("SELECT * FROM lesson_focus WHERE username = lower(:u)") suspend fun focusOf(u: String): List<LessonFocusEntity>
 
     @Query("DELETE FROM lesson_focus WHERE username = lower(:u)") suspend fun deleteFocusOf(u: String)
