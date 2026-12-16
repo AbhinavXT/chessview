@@ -38,7 +38,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** The permanent first player; other players are tracked in the `players` table. */
 const val OWNER = "2im2im"
 
-
 class AppContainer(context: Context) {
     // The binary ships as libstockfish.so so it is executable; the process starts on the first analyse.
     val engine by lazy {

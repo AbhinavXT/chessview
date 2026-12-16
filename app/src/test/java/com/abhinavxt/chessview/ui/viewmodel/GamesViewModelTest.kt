@@ -474,7 +474,7 @@ class EngineLinesViewModelTest {
         val f = Fake(CompletableDeferred()); val vm = vm(f)
         vm.requestLines(start, live = true); advanceTimeBy(LINES_DEBOUNCE_MS + 1); runCurrent()
         assertEquals(com.abhinavxt.chessview.engine.SearchLimits.EXPLORE, f.limits.single())
-        f.onUpdate!!(listOf(ev(30, 9)))
+        f.onUpdate!!(listOf(ev(30, 9))); runCurrent()
         val r = vm.linesState.value as LinesUi.Ready
         assertTrue(r.searching); assertEquals(9, r.depth); assertEquals(30, r.cp); assertEquals(listOf("e2e4", "e7e5"), r.lines.single().pv)
         assertNull(vm.scoreOf(start))
@@ -495,7 +495,7 @@ class EngineLinesViewModelTest {
         val old = f.onUpdate!!
         vm.requestLines(afterE4, live = true); runCurrent()
         assertEquals(1, f.cancelled)
-        old(listOf(ev(99, 12)))
+        old(listOf(ev(99, 12))); runCurrent()
         assertTrue(vm.linesState.value is LinesUi.Loading)
     }
 
@@ -517,7 +517,7 @@ class EngineLinesViewModelTest {
         vm.deeper(); runCurrent()
         assertEquals(com.abhinavxt.chessview.engine.SearchLimits.FOCUS, f.limits.last())
         assertTrue((vm.linesState.value as LinesUi.Ready).searching)
-        f.onUpdate!!(listOf(ev(70, 24)))
+        f.onUpdate!!(listOf(ev(70, 24))); runCurrent()
         assertEquals(24, (vm.linesState.value as LinesUi.Ready).depth)
         vm.stopSearch(); runCurrent()
         val r = vm.linesState.value as LinesUi.Ready
@@ -532,5 +532,34 @@ class EngineLinesViewModelTest {
         assertEquals(30 to null, vm.scoreOf(start))
         cp = 45; vm.deeper(); advanceUntilIdle()
         assertEquals(45 to null, vm.scoreOf(start))
+    }
+
+    @Test fun lateUpdateAfterCacheHitRequestDoesNotOverwrite() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f)
+        vm.requestLines(afterE4); advanceUntilIdle() // cache B
+        f.gate = CompletableDeferred()
+        vm.requestLines(start, live = true); advanceTimeBy(LINES_DEBOUNCE_MS + 1); runCurrent()
+        val a = f.onUpdate!!
+        vm.requestLines(afterE4); runCurrent() // cache hit for B
+        a(listOf(ev(99, 12))); runCurrent()
+        val r = vm.linesState.value as LinesUi.Ready
+        assertFalse(r.searching); assertEquals(30, r.cp)
+    }
+
+    @Test fun stopBeforeFirstDepthLeavesLoading() = runTest(dispatcher) {
+        val vm = vm(Fake(CompletableDeferred()))
+        vm.requestLines(start); advanceTimeBy(LINES_DEBOUNCE_MS + 1); runCurrent()
+        vm.deeper(); runCurrent()
+        assertTrue(vm.linesState.value is LinesUi.Loading)
+        vm.stopSearch(); runCurrent()
+        assertTrue(vm.linesState.value is LinesUi.Error)
+    }
+
+    @Test fun deeperOnStalemateIsNoOp() = runTest(dispatcher) {
+        val f = Fake(); val vm = vm(f)
+        vm.requestLines("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1"); advanceUntilIdle()
+        vm.deeper(); advanceUntilIdle()
+        assertEquals(0, f.calls.size)
+        assertEquals("Stalemate", (vm.linesState.value as LinesUi.Ready).note)
     }
 }

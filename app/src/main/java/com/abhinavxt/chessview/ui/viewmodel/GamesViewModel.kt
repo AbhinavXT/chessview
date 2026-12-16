@@ -390,7 +390,9 @@ class GamesViewModel(
     fun deeper() {
         val fen = linesFen ?: return
         if (!_showLines.value) return
+        if ((_linesState.value as? LinesUi.Ready)?.note != null) return // checkmate / stalemate: nothing to search
         linesJob?.cancel()
+        stateBeforeDeeper = _linesState.value
         (_linesState.value as? LinesUi.Ready)?.let { _linesState.value = it.copy(searching = true) }
             ?: run { _linesState.value = LinesUi.Loading(linesSeed) }
         linesJob = viewModelScope.launch { runSearch(fen, SearchLimits.FOCUS, stream = true) }
@@ -399,8 +401,12 @@ class GamesViewModel(
     /** Stops a running search and keeps the last partial result on screen. */
     fun stopSearch() {
         linesJob?.cancel()
-        (_linesState.value as? LinesUi.Ready)?.let { _linesState.value = it.copy(searching = false) }
+        val cur = _linesState.value
+        _linesState.value = if (cur is LinesUi.Ready) cur.copy(searching = false)
+        else if (cur is LinesUi.Loading) stateBeforeDeeper?.takeIf { it !is LinesUi.Loading } ?: LinesUi.Error("Search stopped, try again")
+        else cur
     }
+    private var stateBeforeDeeper: LinesUi? = null
 
     /** Final cached line-1 score (cp, mate) for [fen], White POV; null if none. */
     fun scoreOf(fen: String): Pair<Int?, Int?>? = linesCache[fen]?.takeIf { it.cp != null || it.mate != null }?.let { it.cp to it.mate }
@@ -416,9 +422,12 @@ class GamesViewModel(
 
     private suspend fun runSearch(fen: String, limits: SearchLimits, stream: Boolean) {
         val job = currentCoroutineContext()[Job]
-        // onUpdate runs on the engine thread: it only writes state, and only for the search still current.
+        // onUpdate runs on the engine thread and must not block: build off main, then check and write together on main.
         val onUpdate: ((List<EngineEval>) -> Unit)? = if (!stream) null else { evals ->
-            if (job != null && job.isActive && linesJob === job) _linesState.value = toReady(fen, evals, true)
+            val ready = toReady(fen, evals, true)
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                if (job != null && job.isActive && linesJob === job) _linesState.value = ready
+            }
         }
         _linesState.value = try {
             val t0 = System.nanoTime()
