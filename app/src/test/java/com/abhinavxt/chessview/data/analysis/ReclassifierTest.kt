@@ -72,6 +72,14 @@ class ReclassifierTest {
         assertEquals(snapshot.second, puzzles.rows)
     }
 
+    @Test fun skipsAGameThatIsBeingReanalysed() = runTest {
+        val analysis = Analysis(old, GameAnalysisEntity(1, "Stockfish", 12, null, 1)) // completedAt cleared by a new run
+        val ids = object : AnalysisDao by analysis { override suspend fun completedGameIdsBelow(version: Int) = listOf(1L) }
+        Reclassifier(ids, Puzzles(emptyList()), { false }).run()
+        assertEquals(0, analysis.writes)
+        assertEquals(1, analysis.game.classifierVersion)
+    }
+
     @Test fun bookComesFromTheStoredPositions() = runTest {
         val analysis = Analysis(old, GameAnalysisEntity(1, "Stockfish", 12, 5, 1))
         val book = old.take(3).map { it.fen }.toSet() + old[3].fen // positions 0..3; the move into position 1 is book

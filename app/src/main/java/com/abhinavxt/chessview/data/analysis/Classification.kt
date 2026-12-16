@@ -27,6 +27,7 @@ object Thresholds {
     const val BLUNDER = 15.0
     const val EXCELLENT = 2.0 // drop below this is "excellent"
     const val GREAT_GAP = 10.0 // best move beats the second line by this much win%
+    const val GREAT_MAX_WIN_ALT = 80.0 // the second line must not keep a clearly winning position
     const val BRILLIANT_MAX_WIN_BEFORE = 97.0 // already winning: a sacrifice is not brilliant
     const val BRILLIANT_MIN_WIN_AFTER = 50.0 // and it must not leave the mover worse
     const val BRILLIANT_MIN_SWING = -2 // material swing over the engine line that makes it a sacrifice
@@ -77,6 +78,7 @@ fun classifyGame(rows: List<PlyAnalysisEntity>, isBook: (ply: Int) -> Boolean = 
         val drop = drops[i]
         inBook = inBook && isBook(i + 1)
         val prev = rows.getOrNull(i - 1)
+        // shortcut: piece count misses en passant (same count change but different square) and promotion captures; fine for a label
         val prevCaptured = prev != null && pieceTotal(prev.fen) > pieceTotal(r.fen)
         val gaveMate = rows[i + 1].mate == 0
         when {
@@ -84,9 +86,10 @@ fun classifyGame(rows: List<PlyAnalysisEntity>, isBook: (ply: Int) -> Boolean = 
             gaveMate -> Classification.BEST
             isBrilliant(r, rows[i + 1], drop, mover(i, win[i]), mover(i, win[i + 1])) -> Classification.BRILLIANT
             move == r.bestMove && (r.cp2 != null || r.mate2 != null) && !(prevCaptured && prev?.move?.substring(2, 4) == move.substring(2, 4)) &&
-                mover(i, win[i]) - mover(i, winPercent(r.cp2, r.mate2, white[i])) >= Thresholds.GREAT_GAP -> Classification.GREAT
+                mover(i, winPercent(r.cp2, r.mate2, white[i])).let { alt ->
+                    mover(i, win[i]) - alt >= Thresholds.GREAT_GAP && alt < Thresholds.GREAT_MAX_WIN_ALT } -> Classification.GREAT
             move == r.bestMove -> Classification.BEST
-            drop >= Thresholds.MISTAKE && prev != null && white[i - 1] != white[i] && drops[i - 1] >= Thresholds.MISTAKE &&
+            drop >= Thresholds.MISTAKE && prev != null && drops[i - 1] >= Thresholds.MISTAKE &&
                 mover(i, win[i + 1]) >= mover(i, win[i - 1]) - Thresholds.INACCURACY -> Classification.MISS
             else -> classify(move, r.bestMove, drop)
         }

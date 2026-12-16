@@ -33,6 +33,9 @@ class Reclassifier(
     }
 
     private suspend fun reclassify(id: Long) {
+        // The id list is stale by now: a re-analysis may have started since, so skip unless still completed and old.
+        val g = analysis.gameAnalysis(id)
+        if (g == null || g.completedAt == null || g.classifierVersion >= CLASSIFIER_VERSION) return
         val rows = analysis.plies(id).sortedBy { it.ply }
         // Unusable rows keep their old labels; the version is still stamped so they are not retried on every start.
         if (rows.size >= 2 && rows.indices.all { rows[it].ply == it && (rows[it].cp != null || rows[it].mate != null) }) {

@@ -67,6 +67,13 @@ class ClassifyGameTest {
         assertEquals(Classification.BEST, classifyGame(ev(null))[0]) // unknown is not "only move"
     }
 
+    @Test fun noGreatWhenTheAlternativeStillWins() {
+        val mate = rows(startpos, listOf("e2e4"), listOf(Ev(300, "e2e4", cp2 = 500), Ev(300, "e7e5")))
+        assertEquals(Classification.BEST, classifyGame(mate)[0]) // +5 alternative is ~86%
+        val great = rows(startpos, listOf("e2e4"), listOf(Ev(300, "e2e4", cp2 = 0), Ev(300, "e7e5")))
+        assertEquals(Classification.GREAT, classifyGame(great)[0])
+    }
+
     @Test fun recaptureIsNotGreat() {
         val r = rows("3qk3/8/8/3p4/4P3/8/8/4K3 w - - 0 1", listOf("e4d5", "d8d5"),
             listOf(Ev(0, "e4d5", cp2 = -400), Ev(0, "d8d5", cp2 = 400), Ev(0, "e1e2")))
