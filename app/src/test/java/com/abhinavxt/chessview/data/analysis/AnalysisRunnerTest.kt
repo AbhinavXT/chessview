@@ -60,7 +60,7 @@ class AnalysisRunnerTest {
         assertEquals(listOf(1, 2, 3, 4, 5), progress)
         assertEquals(5, dao.plies.size)
         assertEquals("BLUNDER", dao.plies[2]!!.classification) // g4: 0 -> -400 for White
-        assertEquals("GOOD", dao.plies[3]!!.classification) // Qh4# wins; not best-move match, but not a blunder
+        assertEquals("BEST", dao.plies[3]!!.classification) // Qh4# is not the engine's "best move" but a mating move is always best
         assertNull(dao.plies[4]!!.classification)
         assertEquals(42L, dao.game!!.completedAt)
     }

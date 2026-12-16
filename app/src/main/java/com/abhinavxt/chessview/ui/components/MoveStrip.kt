@@ -52,7 +52,7 @@ fun MoveStrip(
 ) {
     val state = rememberLazyListState()
     val style = MaterialTheme.typography.bodyMedium.merge(Numeric)
-    LaunchedEffect(selected) {
+    LaunchedEffect(selected, labels) { // labels widen the chips, so re-centre when they arrive
         if (selected !in moves.indices) return@LaunchedEffect
         val target = stripIndex(selected)
         snapshotFlow { state.layoutInfo.viewportSize.width }.first { it > 0 } // layout is empty on first composition
