@@ -26,15 +26,17 @@ abstract class FetchStockfish @Inject constructor(private val exec: ExecOperatio
         fun ok() = tgz.exists() && sha256Of(tgz) == sha256.get()
         if (!ok()) {
             val url = "https://github.com/official-stockfish/Stockfish/releases/download/${tag.get()}/stockfish-android-arm64-universal.tar.gz"
-            var local = false
+            val out = try {
+                tgz.outputStream()
+            } catch (e: Exception) {
+                throw GradleException("Could not write $tgz (${e.message}); check disk space and permissions", e)
+            }
             try {
                 val conn = URI(url).toURL().openConnection().apply { connectTimeout = 30_000; readTimeout = 120_000 }
-                conn.getInputStream().use { i -> local = true; tgz.outputStream().use { i.copyTo(it) } }
+                out.use { o -> conn.getInputStream().use { it.copyTo(o) } }
             } catch (e: Exception) {
                 tgz.delete()
-                val why = if (local && e is java.io.IOException) "Could not write $tgz (${e.message}); check disk space and permissions"
-                else "Could not download Stockfish from $url (${e.javaClass.simpleName}: ${e.message}); check the network and retry"
-                throw GradleException(why, e)
+                throw GradleException("Could not download Stockfish from $url (${e.javaClass.simpleName}: ${e.message}); check the network and retry", e)
             }
             if (!ok()) {
                 val got = sha256Of(tgz)
