@@ -130,4 +130,15 @@ class InsightsTest {
         assertFalse(GameFilter(query = "  ").isActive)
         assertTrue(GameFilter(openingFamily = "a").isActive)
     }
+
+    @Test fun ratingChartStartsOnTheClassPlayedMostRecently() {
+        val games = listOf(
+            entity("b1", 10, tc = "bullet", wr = 1000), entity("b2", 20, tc = "bullet", wr = 1010), entity("b3", 30, tc = "bullet", wr = 1020),
+            entity("d2", 500, tc = "daily", wr = 1500), entity("d1", 400, tc = "daily", wr = 1490),
+        )
+        val series = computeInsights(games, "2im2im").stats.ratingSeries
+        assertEquals(30L, series.getValue("bullet").last().endTime) // last point is the newest game of the class
+        assertEquals(500L, series.getValue("daily").last().endTime)
+        assertEquals("daily", latestRatingClass(series, listOf("bullet", "daily"))) // bullet has more games but ended earlier
+    }
 }

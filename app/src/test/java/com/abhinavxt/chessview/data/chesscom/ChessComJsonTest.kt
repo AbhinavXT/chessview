@@ -43,4 +43,9 @@ class ChessComJsonTest {
         assertNull(g.initialSetup)
         assertEquals("chess", g.rules)
     }
+
+    @Test fun parseMonthFromStreamMatchesString() {
+        val text = res("month-2025-12.json")
+        assertEquals(ChessComJson.parseMonth(text), ChessComJson.parseMonth(text.byteInputStream()))
+    }
 }

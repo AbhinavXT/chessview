@@ -50,6 +50,10 @@ data class GameFilter(
         get() = timeClass != null || outcome != null || side != null || query.isNotBlank() || openingFamily != null
 }
 
+/** The chart to show first: the time class among [classes] played most recently (the busiest one may have stopped months ago). */
+fun latestRatingClass(series: Map<String, List<RatingPoint>>, classes: List<String>): String =
+    classes.maxByOrNull { series.getValue(it).last().endTime } ?: classes.first()
+
 private fun wdlOf(games: List<MyGame>) = games.fold(Wdl()) { w, g -> w + g.outcome }
 
 fun openingStats(games: List<MyGame>): List<OpeningStat> =
