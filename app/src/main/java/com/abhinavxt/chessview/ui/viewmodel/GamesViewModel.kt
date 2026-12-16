@@ -30,6 +30,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import com.abhinavxt.chessview.data.analysis.analysisNotice
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
@@ -118,6 +119,18 @@ class AnalysisHost(
 ) {
     val running = MutableStateFlow<Set<Long>>(emptySet())
     val errors = MutableStateFlow<Map<Long, String>>(emptyMap())
+    private val jobs = java.util.concurrent.ConcurrentHashMap<Long, Job>()
+
+    /** What the ongoing notification shows; null when nothing runs. */
+    val notice: Flow<com.abhinavxt.chessview.data.analysis.AnalysisNotice?> by lazy {
+        combine(running, batch, ::analysisNotice).distinctUntilChanged()
+    }
+
+    /** Cancels the batch and every single-game run (the notification's Cancel); saved rows stay. */
+    fun cancelAll() {
+        cancelBatch()
+        jobs.values.forEach { it.cancel() }
+    }
 
     /** Starts analysis unless this game is already running. Every failure becomes the error state; none crashes the process. */
     fun start(g: GameEntity, limits: SearchLimits = defaultLimits()) {
@@ -126,7 +139,7 @@ class AnalysisHost(
             running.value += g.id
         }
         errors.value -= g.id
-        scope.launch {
+        jobs[g.id] = scope.launch {
             try {
                 analyse(g, limits).onFailure { fail(g.id, it) }
             } catch (e: CancellationException) {
@@ -134,6 +147,7 @@ class AnalysisHost(
             } catch (e: Exception) {
                 fail(g.id, e)
             } finally {
+                jobs.remove(g.id)
                 running.value -= g.id
             }
         }
