@@ -48,7 +48,7 @@ private fun LessonRow.summary() =
 @Composable
 fun LearnScreen(
     vm: LearnViewModel, playerMenu: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-    openGameAt: (String, Int?) -> Unit, onLesson: (LessonId) -> Unit, onExplorer: () -> Unit, onTactics: () -> Unit, onThemes: () -> Unit,
+    openGameAt: (String, Int?) -> Unit, onLesson: (LessonId) -> Unit, onExplorer: () -> Unit, onTactics: () -> Unit, onThemes: () -> Unit, onDrills: () -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
@@ -93,7 +93,7 @@ fun LearnScreen(
                     Box2(area.title()) {
                         when (area) {
                             Area.OPENING -> TextButton(onExplorer) { Text("Opening explorer") }
-                            Area.ENDGAME -> TextButton(onThemes) { Text("Train endgame themes") }
+                            Area.ENDGAME -> Row { TextButton(onThemes) { Text("Train endgame themes") }; TextButton(onDrills) { Text("Endgame drills") } }
                             Area.TACTICS -> TextButton(onTactics) { Text("Tactics trainer") }
                             Area.MIDDLEGAME -> {}
                         }
