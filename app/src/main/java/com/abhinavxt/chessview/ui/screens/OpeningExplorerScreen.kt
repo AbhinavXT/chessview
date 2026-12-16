@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import com.abhinavxt.chessview.chess.START_FEN
 import com.abhinavxt.chessview.chess.replay
 import com.abhinavxt.chessview.data.insights.MyGame
 import com.abhinavxt.chessview.data.insights.Side
+import com.abhinavxt.chessview.data.insights.drillOver
 import com.abhinavxt.chessview.data.insights.moveText
 import com.abhinavxt.chessview.ui.components.BackTopBar
 import com.abhinavxt.chessview.ui.components.ChessBoard
@@ -45,6 +47,7 @@ import com.abhinavxt.chessview.ui.components.EmptyState
 import com.abhinavxt.chessview.ui.components.GameCard
 import com.abhinavxt.chessview.ui.components.WdlBar
 import com.abhinavxt.chessview.ui.theme.Spacing
+import com.abhinavxt.chessview.ui.theme.results
 import com.abhinavxt.chessview.ui.viewmodel.OpeningExplorerViewModel
 
 private const val GAME_LIST_CAP = 50
@@ -56,6 +59,12 @@ fun OpeningExplorerScreen(vm: OpeningExplorerViewModel, games: List<MyGame>?, on
     val tree by vm.tree.collectAsStateWithLifecycle()
     var showGames by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showGames || path.isNotEmpty()) { if (showGames) showGames = false else vm.up() }
+    val drill by vm.drill.collectAsStateWithLifecycle()
+    drill?.let { d ->
+        BackHandler { vm.exitDrill() }
+        DrillScreen(d, flipped = side == Side.Black, vm)
+        return
+    }
     val t = tree
     val node = remember(t, path) { t?.node(path) }
     val ids = remember(node) { node?.gameIds.orEmpty().take(GAME_LIST_CAP) }
@@ -108,6 +117,7 @@ fun OpeningExplorerScreen(vm: OpeningExplorerViewModel, games: List<MyGame>?, on
                                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                                     OutlinedButton(onClick = vm::up, enabled = path.isNotEmpty()) { Text("Back") }
                                     OutlinedButton(onClick = vm::reset, enabled = path.isNotEmpty()) { Text("Start") }
+                                    OutlinedButton(onClick = vm::startDrill, enabled = !drillOver(t, path)) { Text("Drill") }
                                 }
                             }
                         }
@@ -137,6 +147,40 @@ fun OpeningExplorerScreen(vm: OpeningExplorerViewModel, games: List<MyGame>?, on
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DrillScreen(d: OpeningExplorerViewModel.Drill, flipped: Boolean, vm: OpeningExplorerViewModel) {
+    val fen = remember(d.path) { d.fen }
+    Scaffold(topBar = { BackTopBar("Drill your repertoire", { vm.exitDrill() }) }) { p ->
+        SessionBoard(
+            fen = fen, flipped = flipped, highlight = null,
+            inputEnabled = !d.over && (d.path.size % 2 == 0) == !flipped,
+            onMove = vm::drillMove,
+            modifier = Modifier.padding(top = p.calculateTopPadding()),
+        ) {
+            PanelCard {
+                Text(moveText(d.path).ifEmpty { "Start position" }, style = MaterialTheme.typography.titleMedium)
+                if (d.over) {
+                    Text("${d.correct} of ${d.answered} correct", style = MaterialTheme.typography.titleMedium)
+                } else if (d.feedback == null) {
+                    Text("Play your usual move.", style = MaterialTheme.typography.bodyMedium)
+                }
+                d.feedback?.let {
+                    Text(it.text, style = MaterialTheme.typography.titleMedium, color = if (it.good) MaterialTheme.results.win else MaterialTheme.colorScheme.error)
+                    it.hint?.let { h -> Text(h, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+            if (d.over) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    Button(vm::restartDrill) { Text("Again") }
+                    OutlinedButton({ vm.exitDrill(toStart = true) }) { Text("Done") }
+                }
+            } else if (d.triedHere && d.feedback?.good == false) {
+                OutlinedButton(vm::drillShow) { Text("Show") }
             }
         }
     }
