@@ -6,6 +6,7 @@ import com.abhinavxt.chessview.data.GameRepository
 import com.abhinavxt.chessview.data.PlayerRepository
 import com.abhinavxt.chessview.data.analysis.AnalysisRunner
 import com.abhinavxt.chessview.data.analysis.AnalysisService
+import com.abhinavxt.chessview.data.analysis.OpeningBook
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
 import com.abhinavxt.chessview.data.puzzles.LichessImporter
 import com.abhinavxt.chessview.data.puzzles.PuzzleGenerator
@@ -41,6 +42,9 @@ class AppContainer(context: Context) {
     val engine by lazy {
         StockfishEngine(NativeUciProcessFactory(File(context.applicationInfo.nativeLibraryDir, "libstockfish.so")))
     }
+
+    /** Loaded on first use; the first caller must be off the main thread. */
+    val openingBook by lazy { OpeningBook.load { context.assets.open("openings.tsv") } }
 
     private val database = AppDatabase.create(context)
     val gameDao = database.gameDao()
