@@ -37,7 +37,13 @@ import com.abhinavxt.chessview.data.analysis.isFlaw
 import com.abhinavxt.chessview.data.analysis.parseClassification
 import com.abhinavxt.chessview.data.analysis.Explanation
 import com.abhinavxt.chessview.data.analysis.GameSummary
+import com.abhinavxt.chessview.data.analysis.SideSummary
 import com.abhinavxt.chessview.data.analysis.Phase
+import com.abhinavxt.chessview.data.insights.Spent
+import com.abhinavxt.chessview.data.insights.formatSpent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.ui.components.ClassificationBadge
 import com.abhinavxt.chessview.ui.components.EngineLine
@@ -62,7 +68,7 @@ internal fun ReviewCard(modifier: Modifier = Modifier, content: @Composable () -
  * the engine preferred, the score change and, when there is one, the plain-language explanation.
  */
 @Composable
-internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, explanation: Explanation?, analysed: Boolean) {
+internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, explanation: Explanation?, analysed: Boolean, spent: Spent? = null, bookText: String? = null) {
     ReviewCard {
         val c = parseClassification(before?.classification)
         if (index < 0) {
@@ -74,8 +80,13 @@ internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, afte
             return@ReviewCard
         }
         val name = moveLabel(index, san ?: before?.san ?: "")
+        val extra = @Composable {
+            spent?.let { Text(formatSpent(it.secs) + if (it.long) " · long think" else "", style = MaterialTheme.typography.bodySmall.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            bookText?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        }
         if (c == null || before == null) {
             Text(name, style = MaterialTheme.typography.titleMedium)
+            extra()
             if (!analysed) Text("Move not classified yet — analyse the game to rate every move", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@ReviewCard
         }
@@ -99,6 +110,7 @@ internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, afte
                 LegendDot(classificationColour(Classification.BEST), "Better")
             }
         }
+        extra()
         explanation?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium) }
     }
 }
@@ -142,25 +154,26 @@ private val PHASE_NAMES = mapOf(Phase.OPENING to "Opening", Phase.MIDDLEGAME to 
 
 /** Our own accuracy per side, counts per classification, my mistakes by phase and tappable turning points. */
 @Composable
-internal fun SummaryCard(s: GameSummary, mySideWhite: Boolean, turning: List<Pair<Int, String>>, onJump: (Int) -> Unit) {
+internal fun SummaryCard(
+    s: GameSummary, mySideWhite: Boolean, turning: List<Pair<Int, String>>,
+    bookText: String?, onJump: (Int) -> Unit, onClass: (Classification, Boolean) -> Unit,
+) {
     ReviewCard {
         Text("Game summary", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth()) {
-            AccuracyBlock("White", s.white.accuracy, Modifier.weight(1f))
-            AccuracyBlock("Black", s.black.accuracy, Modifier.weight(1f))
+            AccuracyBlock("White", s.white, Modifier.weight(1f))
+            AccuracyBlock("Black", s.black, Modifier.weight(1f))
         }
         Text("Accuracy from Stockfish on this device, so it differs from chess.com's.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         countRows(s).forEach { (c, w, b) ->
-            Row(
-                Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${labelName(c)}: White $w, Black $b" },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-            ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 ClassificationBadge(c, size = 20.dp)
                 Text(verdictName(c), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Text("$w", Modifier.weight(0.4f), style = MaterialTheme.typography.bodyMedium.merge(Numeric), textAlign = TextAlign.Center)
-                Text("$b", Modifier.weight(0.4f), style = MaterialTheme.typography.bodyMedium.merge(Numeric), textAlign = TextAlign.Center)
+                CountCell(c, "White", w, Modifier.weight(0.4f)) { onClass(c, true) }
+                CountCell(c, "Black", b, Modifier.weight(0.4f)) { onClass(c, false) }
             }
         }
+        bookText?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         val mine = if (mySideWhite) s.white else s.black
         Text("Your mistakes and blunders by phase", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth()) {
@@ -180,11 +193,28 @@ internal fun SummaryCard(s: GameSummary, mySideWhite: Boolean, turning: List<Pai
     }
 }
 
+/** A classification count; tapping it jumps to that player's next move of the class. A zero count is plain text. */
 @Composable
-private fun AccuracyBlock(side: String, accuracy: Double, modifier: Modifier) {
-    Column(modifier.semantics(mergeDescendants = true) { contentDescription = "$side accuracy ${formatAccuracy(accuracy)}" }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(formatAccuracy(accuracy), style = MaterialTheme.typography.headlineMedium.merge(Numeric))
+private fun CountCell(c: Classification, side: String, n: Int, modifier: Modifier, onClick: () -> Unit) {
+    val desc = if (n > 0) "${className(c)}s by $side: $n, tap to go to the next" else "${className(c)}s by $side: 0"
+    Text(
+        "$n",
+        modifier.heightIn(min = 48.dp).then(if (n > 0) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .semantics { contentDescription = desc }.padding(vertical = Spacing.m),
+        style = MaterialTheme.typography.bodyMedium.merge(Numeric).let { if (n > 0) it.copy(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold) else it },
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+private fun AccuracyBlock(side: String, s: SideSummary, modifier: Modifier) {
+    val phases = Phase.entries.joinToString(" · ") { "${PHASE_NAMES.getValue(it)} ${formatAccuracy(s.accuracyByPhase[it])}" }
+    Column(modifier.semantics(mergeDescendants = true) { contentDescription = "$side accuracy ${formatAccuracy(s.accuracy)}. $phases" }, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(formatAccuracy(s.accuracy), style = MaterialTheme.typography.headlineMedium.merge(Numeric))
         Text(side, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Phase.entries.forEach {
+            Text("${PHASE_NAMES.getValue(it)} ${formatAccuracy(s.accuracyByPhase[it])}", style = MaterialTheme.typography.bodySmall.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

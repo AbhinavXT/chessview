@@ -25,8 +25,12 @@ class AppSettings(private val store: KeyValueStore) {
     val theme: StateFlow<ThemeChoice> = _theme
     val appearance: StateFlow<Appearance> = _appearance
     val deepAnalysis: StateFlow<Boolean> = _deep
+    private val _keyFilter = MutableStateFlow(store.getString("review.keyFilter") ?: "Me")
+    /** Whose key moments the review's star buttons step through: "Me", "Opponent" or "Both". */
+    val keyFilter: StateFlow<String> = _keyFilter
 
     fun setTheme(t: ThemeChoice) { _theme.value = t; store.putString("theme", t.key) }
     fun setAppearance(a: Appearance) { _appearance.value = a; store.putString("appearance", a.name) }
+    fun setKeyFilter(v: String) { _keyFilter.value = v; store.putString("review.keyFilter", v) }
     fun setDeepAnalysis(v: Boolean) { _deep.value = v; store.putBoolean("analysis.mode.deep", v) }
 }

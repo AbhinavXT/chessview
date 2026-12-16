@@ -253,6 +253,8 @@ class GamesViewModel(
     private val lines: suspend (String) -> List<EngineEval> = { emptyList() },
     initialShowLines: Boolean = true,
     private val saveShowLines: (Boolean) -> Unit = {},
+    /** The opening book; the first call loads it, so call off the main thread. */
+    val openingBook: () -> com.abhinavxt.chessview.data.analysis.OpeningBook? = { null },
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
     private val active = players.active

@@ -47,3 +47,40 @@ internal fun analysisEstimate(positions: Int, deep: Boolean): String {
     val seconds = positions * (if (deep) 4.0 else 0.7)
     return if (seconds < 60) "under a minute" else "about ${(seconds / 60).roundToInt()} min"
 }
+
+/** Board plies (move index + 1, so the position after the move) of [white]'s moves rated [cls]; [classes] is indexed by move. */
+private fun plies(classes: List<Classification?>, white: Boolean, cls: Classification) =
+    classes.indices.filter { classes[it] == cls && (it % 2 == 0) == white }.map { it + 1 }
+
+/** The first [white] move rated [cls] after board ply [cur], wrapping to the first; null when there is none. */
+internal fun nextOfClass(classes: List<Classification?>, white: Boolean, cls: Classification, cur: Int): Int? =
+    plies(classes, white, cls).let { p -> p.firstOrNull { it > cur } ?: p.firstOrNull() }
+
+/** (position, total) of board ply [ply] among that player's moves of its class, 1-based; null when [ply] is not such a move. */
+internal fun indexInClass(classes: List<Classification?>, white: Boolean, cls: Classification, ply: Int): Pair<Int, Int>? =
+    plies(classes, white, cls).let { p -> p.indexOf(ply).takeIf { it >= 0 }?.let { it + 1 to p.size } }
+
+enum class KeyFilter { Me, Opponent, Both }
+
+private val KEY_CLASSES = setOf(Classification.BRILLIANT, Classification.GREAT, Classification.MISS, Classification.MISTAKE, Classification.BLUNDER)
+
+/** Board plies worth stopping at: key classes of the filtered side(s) plus the [bookExit] ply, in order. */
+internal fun keyMoments(classes: List<Classification?>, mySideWhite: Boolean, filter: KeyFilter, bookExit: Int?): List<Int> =
+    (classes.indices.filter { i ->
+        classes[i] in KEY_CLASSES && when (filter) {
+            KeyFilter.Both -> true
+            KeyFilter.Me -> (i % 2 == 0) == mySideWhite
+            KeyFilter.Opponent -> (i % 2 == 0) != mySideWhite
+        }
+    }.map { it + 1 } + listOfNotNull(bookExit)).distinct().sorted()
+
+/** The key moment after ([dir] > 0) or before the board ply [cur]; null at the ends. */
+internal fun nextKey(list: List<Int>, cur: Int, dir: Int): Int? = if (dir > 0) list.firstOrNull { it > cur } else list.lastOrNull { it < cur }
+
+/** "Blunder", "Miss": a classification's singular name. */
+internal fun className(c: Classification) = c.name.lowercase().replaceFirstChar { it.uppercase() }
+
+/** "Book until 6… Nf6 · Sicilian Defense: Najdorf Variation · your 12th game in this opening"; [exitPly] is the board ply after the last book move. */
+internal fun bookLine(exitPly: Int, san: String, name: String?, games: Int): String =
+    "Book until ${moveLabel(exitPly - 1, san)}" + (name?.let { " · $it" } ?: "") +
+        if (name != null && games > 0) " · your ${com.abhinavxt.chessview.data.analysis.ordinal(games)} game in this opening" else ""
