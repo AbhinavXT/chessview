@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.abhinavxt.chessview.R
+import com.abhinavxt.chessview.ui.theme.AppSettings
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -46,7 +49,7 @@ import kotlinx.coroutines.launch
 private enum class PlayerDialog { None, Add, Manage }
 
 @Composable
-fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel, explorer: OpeningExplorerViewModel) {
+fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel, explorer: OpeningExplorerViewModel, settings: AppSettings) {
     val nav = rememberNavState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -62,6 +65,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
             onAdd = { vm.resetAdd(); dialog = PlayerDialog.Add },
             onManage = { dialog = PlayerDialog.Manage },
         )
+        IconButton(onClick = { nav.push(Route.Settings) }) { Icon(painterResource(R.drawable.ic_settings), contentDescription = "Settings") }
     }
     when (dialog) {
         PlayerDialog.Add -> AddPlayerDialog(addState, vm::addPlayer, onDismiss = { dialog = PlayerDialog.None; vm.resetAdd() })
@@ -124,6 +128,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lichess.org/training/$id")))
                     }, onBack = { nav.back() })
                 }
+                Route.Settings -> SettingsScreen(settings, onBack = { nav.back() })
                 Route.Themes -> ThemesScreen(tactics, onPick = { nav.push(Route.TacticsSession(it)) }, onBack = { nav.back() })
                 Route.OpeningExplorer -> {
                     val insights by vm.insights.collectAsStateWithLifecycle()

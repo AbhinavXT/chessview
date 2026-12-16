@@ -17,6 +17,7 @@ class NavigationTest {
             Route.TacticsSession(null),
             Route.TacticsSession("fork"),
             Route.Themes,
+            Route.Settings,
             Route.OpeningExplorer,
             Route.OpeningGames("Sicilian Defense", Side.Black),
             Route.OpeningGames("a|b", Side.White),

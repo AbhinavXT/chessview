@@ -27,10 +27,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.abhinavxt.chessview.ui.theme.ChessviewTheme
-import com.abhinavxt.chessview.ui.theme.BoardCoordOnDark
-import com.abhinavxt.chessview.ui.theme.BoardCoordOnLight
-import com.abhinavxt.chessview.ui.theme.BoardDark
-import com.abhinavxt.chessview.ui.theme.BoardLight
+import com.abhinavxt.chessview.ui.theme.LocalBoardColors
 import com.abhinavxt.chessview.ui.theme.PieceBlackFill
 import com.abhinavxt.chessview.ui.theme.PieceBlackStroke
 import com.abhinavxt.chessview.ui.theme.PieceWhiteFill
@@ -106,22 +103,24 @@ fun ChessBoard(
     val tapModifier = if (onSquareTap == null) Modifier else Modifier.pointerInput(flipped) {
         detectTapGestures { o -> squareAtOffset(o.x, o.y, size.width.toFloat(), flipped)?.let { latestTap?.invoke(it) } }
     }
+    val boardColors = LocalBoardColors.current
     Canvas(
         modifier.fillMaxWidth().widthIn(max = 480.dp).aspectRatio(1f).then(tapModifier).semantics { contentDescription = desc },
     ) {
         val sq = size.width / 8f
+        val bc = boardColors
         val coordStyle = TextStyle(fontSize = (sq * 0.2f).toSp(), fontWeight = FontWeight.Bold)
         for (row in 0..7) for (col in 0..7) {
             // Screen (row from top, col from left) -> index into the a8-first array.
             val idx = squareAt(row, col, flipped)
             val light = (row + col) % 2 == 0
             val topLeft = Offset(col * sq, row * sq)
-            drawRect(if (light) BoardLight else BoardDark, topLeft, Size(sq, sq))
+            drawRect(if (light) bc.light else bc.dark, topLeft, Size(sq, sq))
             if (highlight != null && (idx == highlight.first || idx == highlight.second)) {
-                drawRect(Color(0x66FFEB3B), topLeft, Size(sq, sq))
+                drawRect(bc.lastMove, topLeft, Size(sq, sq))
             }
-            if (idx == selected) drawRect(Color(0x6600B0FF), topLeft, Size(sq, sq))
-            val coord = coordStyle.copy(color = if (light) BoardCoordOnLight else BoardCoordOnDark)
+            if (idx == selected) drawRect(bc.selection, topLeft, Size(sq, sq))
+            val coord = coordStyle.copy(color = if (light) bc.coordOnLight else bc.coordOnDark)
             if (col == 0) drawText(measurer, ('1' + (7 - idx / 8)).toString(), topLeft + Offset(sq * 0.05f, sq * 0.03f), coord)
             if (row == 7) {
                 val file = ('a' + idx % 8).toString()
@@ -131,7 +130,7 @@ fun ChessBoard(
             if (idx in targets) {
                 val piece = cells[idx]
                 val c = topLeft + Offset(sq / 2f, sq / 2f)
-                val dot = if (light) Color(0x80000000) else Color(0xB3FFFFFF) // dark on light squares, light on dark
+                val dot = if (light) bc.dotOnLight else bc.dotOnDark // dark on light squares, light on dark
                 if (piece != null) drawCircle(dot, sq * 0.46f, c, style = Stroke(width = sq * 0.07f))
                 else drawCircle(dot, sq * 0.15f, c)
             }

@@ -15,6 +15,8 @@ import com.abhinavxt.chessview.data.database.AppDatabase
 import com.abhinavxt.chessview.engine.NativeUciProcessFactory
 import com.abhinavxt.chessview.engine.SearchLimits
 import com.abhinavxt.chessview.engine.StockfishEngine
+import com.abhinavxt.chessview.ui.theme.AppSettings
+import com.abhinavxt.chessview.ui.theme.KeyValueStore
 import com.abhinavxt.chessview.ui.viewmodel.AnalysisHost
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -47,6 +49,12 @@ class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    val settings = AppSettings(object : KeyValueStore {
+        override fun getString(key: String) = prefs.getString(key, null)
+        override fun putString(key: String, value: String) { prefs.edit().putString(key, value).apply() }
+        override fun getBoolean(key: String, default: Boolean) = prefs.getBoolean(key, default)
+        override fun putBoolean(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply() }
+    })
     val playerRepository = PlayerRepository(
         OWNER, database.playerDao(), chessCom, prefs.getString("active_player", null),
         { prefs.edit().putString("active_player", it).apply() }, appScope,
@@ -70,8 +78,8 @@ class AppContainer(context: Context) {
 
     /** The Quick/Deep setting; applied to every analysis started without an explicit choice. */
     var deepAnalysis: Boolean
-        get() = prefs.getBoolean("analysis.mode.deep", false)
-        set(v) { prefs.edit().putBoolean("analysis.mode.deep", v).apply() }
+        get() = settings.deepAnalysis.value
+        set(v) = settings.setDeepAnalysis(v)
 
     /** The "Engine lines" panel setting. */
     var showLines: Boolean

@@ -109,7 +109,7 @@ val LocalClassificationColors = staticCompositionLocalOf { LightClassificationCo
 val MaterialTheme.classification: ClassificationColors
     @Composable @ReadOnlyComposable get() = LocalClassificationColors.current
 
-// Board and pieces are the same in both modes.
+// Club room board; the other themes carry their own in ThemeChoice. Pieces are the same everywhere.
 val BoardLight = Color(0xFFEBE3CC)
 val BoardDark = Color(0xFF6E9174)
 val BoardCoordOnLight = Color(0xFF6E9174)
