@@ -81,6 +81,9 @@ data class Review(
     val standardRules: Boolean,
 )
 
+/** [results] are every result of the player's own side, newest first. */
+data class FocusData(val focus: List<com.abhinavxt.chessview.data.database.LessonFocusEntity>, val results: List<com.abhinavxt.chessview.data.database.LessonResultEntity>)
+
 const val BATCH_SIZE = 20
 
 /** What the engine-lines panel shows for the position last requested. */
@@ -267,6 +270,7 @@ class GamesViewModel(
     private val saveShowLines: (Boolean) -> Unit = {},
     /** The opening book; the first call loads it, so call off the main thread. */
     val openingBook: () -> com.abhinavxt.chessview.data.analysis.OpeningBook? = { null },
+    private val lessonDao: com.abhinavxt.chessview.data.database.LessonDao? = null,
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
     private val active = players.active
@@ -476,6 +480,12 @@ class GamesViewModel(
                 Review(replayed(pgn), rows, g.id in run, errs[g.id], g.rules == "chess")
             })
         }
+    }
+
+    /** The focus lessons and the results of [username]'s own side, for the review's focus card. */
+    fun focusData(username: String): Flow<FocusData?> {
+        val dao = lessonDao ?: return flowOf(null)
+        return combine(dao.observeFocus(username), dao.observeResultsOf(username), ::FocusData)
     }
 
     private suspend fun replayed(pgn: String): List<Ply> = withContext(Dispatchers.Default) {
