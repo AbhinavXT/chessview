@@ -102,7 +102,7 @@ private fun TacticsCard(
     CardBox {
         Text("Tactics", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Rating ${rating.display}${if (rating.provisional) " ±" else ""}" +
+            "Rating ${rating.display}${if (rating.provisional) " (provisional)" else ""}" +
                 when {
                     stats == null -> " · …"
                     stats.attempts == 0 -> " · No puzzles tried yet"
@@ -122,7 +122,7 @@ private fun TacticsCard(
             }
             TacticsCardState.Ready -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 Button(onStart) { Text("Start") }
-                OutlinedButton(onThemes) { Text("By theme") }
+                OutlinedButton(onThemes) { Text("Train by theme") }
             }
         }
         Text("Puzzles from the Lichess open database (CC0).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -10,6 +10,7 @@ import com.abhinavxt.chessview.data.puzzles.TacticsImportState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -126,6 +127,30 @@ class TacticsViewModelTest {
         assertEquals(TPhase.SHOWN, v.ui.value.phase)
         assertEquals("FAILED", dao.recorded.single().result)
         assertTrue(v.ui.value.fen.contains("2n")) // Nc6 played
+    }
+
+    @Test fun showSolutionEndsOnTheLinesFinalPositionWithSan() {
+        val v = vm(FakeDao(listOf(line)))
+        v.begin("fork")
+        v.play("e7e5") // reveal from mid-line, not from the start
+        v.showSolution(); dispatcher.scheduler.advanceUntilIdle()
+        val expected = com.abhinavxt.chessview.data.puzzles.startFen(start, "e2e4").let { f ->
+            listOf("e7e5", "g1f3", "b8c6").fold(f) { acc, m -> com.abhinavxt.chessview.chess.Position.fromFen(acc).play(m).fen }
+        }
+        assertEquals(expected, v.ui.value.fen)
+        assertEquals("Nc6", v.ui.value.solution)
+        assertEquals("Nf3 Nc6", sanLine(com.abhinavxt.chessview.data.puzzles.startFen(start, "e2e4").let { com.abhinavxt.chessview.chess.Position.fromFen(it).play("e7e5").fen }, listOf("g1f3", "b8c6")))
+    }
+
+    @Test fun intermediateCorrectMoveShowsCorrectBeforeReplyThenSolved() {
+        val v = vm(FakeDao(listOf(line)))
+        v.begin("fork")
+        assertEquals(1, v.ui.value.puzzleNo)
+        val seen = mutableListOf<TPhase>()
+        val job = kotlinx.coroutines.CoroutineScope(dispatcher).launch { v.ui.collect { seen += it.phase } }
+        v.play("e7e5"); v.play("b8c6")
+        job.cancel()
+        assertEquals(listOf(TPhase.ASK, TPhase.CORRECT, TPhase.ASK, TPhase.SOLVED), seen.fold(listOf<TPhase>()) { l, p -> if (l.lastOrNull() == p) l else l + p })
     }
 
     @Test fun dueReviewsComeBeforeNewPuzzles() {

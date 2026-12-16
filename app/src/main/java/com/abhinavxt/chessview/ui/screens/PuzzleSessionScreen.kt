@@ -29,7 +29,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import android.widget.Toast
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.abhinavxt.chessview.chess.Position
+import com.abhinavxt.chessview.chess.sqName
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.ui.components.BackTopBar
@@ -46,6 +50,7 @@ import com.abhinavxt.chessview.ui.viewmodel.PuzzleOutcome
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.SESSION_SIZE
 import com.abhinavxt.chessview.data.puzzles.TacticsImportState
+import com.abhinavxt.chessview.data.puzzles.themeName
 import com.abhinavxt.chessview.ui.viewmodel.TACTICS_SESSION_SIZE
 import com.abhinavxt.chessview.ui.viewmodel.TPhase
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
@@ -141,6 +146,7 @@ internal fun SessionBoard(
     modifier: Modifier,
     panel: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
     val input = remember(fen) { MoveInput(fen) }
     var selected by remember(fen) { mutableStateOf<Int?>(null) }
     var targets by remember(fen) { mutableStateOf<Set<Int>>(emptySet()) }
@@ -152,7 +158,11 @@ internal fun SessionBoard(
             is TapResult.Selected -> { selected = r.from; targets = r.targets }
             is TapResult.Move -> { clear(); onMove(r.uci) }
             is TapResult.NeedsPromotion -> { clear(); promo = r.from to r.to }
-            TapResult.Cleared -> clear()
+            TapResult.Cleared -> {
+                val own = Position.fromFen(fen).let { p -> p.pieceAt(sqName(i))?.isUpperCase() == fen.split(' ')[1].equals("w") }
+                if (selected == null && own) Toast.makeText(context, "No legal moves for that piece", Toast.LENGTH_SHORT).show()
+                clear()
+            }
         }
     }
 
@@ -255,7 +265,8 @@ private fun PanelCard(content: @Composable () -> Unit) {
 fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, onOpenLichess: (id: String) -> Unit, onBack: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(theme) { vm.ensureStarted(theme) }
-    Scaffold(topBar = { BackTopBar("Tactics", onBack) }) { padding ->
+    val head = ui.puzzleNo.takeIf { it > 0 && ui.phase != TPhase.COMPLETE }?.let { "Puzzle $it of $TACTICS_SESSION_SIZE" } ?: "Tactics"
+    Scaffold(topBar = { BackTopBar(theme?.takeIf { ui.puzzleNo > 0 }?.let { "${themeName(it)} \u00b7 $head" } ?: head, onBack) }) { padding ->
         when (ui.phase) {
             TPhase.IDLE, TPhase.LOADING -> if (ui.fen.isEmpty()) {
                 val imp by vm.importProgress.collectAsStateWithLifecycle()
@@ -298,7 +309,12 @@ fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, onOpenLichess: (i
                     when (ui.phase) {
                         TPhase.WRONG -> Text("Not quite", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
                         TPhase.SOLVED -> Text(if (ui.counted) "Solved" else "Solved \u2014 counted as missed", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.results.win)
-                        TPhase.SHOWN -> Text("Solution", style = MaterialTheme.typography.titleMedium)
+                        TPhase.CORRECT -> Text("Correct \u2014 keep going", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.results.win)
+                        TPhase.SHOWN -> {
+                            val moves = ui.solution.orEmpty().split(' ').filter { it.isNotEmpty() }
+                            Text(if (moves.isEmpty()) "Solution" else "Best move: ${moves[0]}", style = MaterialTheme.typography.titleMedium)
+                            if (moves.size > 1) Text("Line: ${moves.joinToString(" ")}", style = MaterialTheme.typography.bodyMedium)
+                        }
                         else -> Text("Tap a piece, then a square.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     ui.themes?.let { Text("Themes: $it", style = MaterialTheme.typography.bodyMedium) }
