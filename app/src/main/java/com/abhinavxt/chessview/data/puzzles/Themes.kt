@@ -30,12 +30,19 @@ fun themeStats(rows: List<Triple<String, Int, Int>>): Map<String, ThemeStat> {
 /** Laplace-smoothed failure rate: untried is 0.5. */
 fun weight(s: ThemeStat?): Double = ((s?.failures ?: 0) + 1.0) / ((s?.attempts ?: 0) + 2.0)
 
-/** Weighted random pick among [available] trainable themes (those with unattempted puzzles); null if none. */
-fun pickTheme(stats: Map<String, ThemeStat>, available: Collection<String>, rnd: Random): String? {
+/** Weight of a recommended theme is multiplied by min(3, 1 + n/5), n being how often I made that kind of mistake. */
+fun boostFactor(n: Int): Double = minOf(3.0, 1.0 + n / 5.0)
+
+/**
+ * Weighted random pick among [available] trainable themes (those with unattempted puzzles); null if none.
+ * [boost] maps recommended themes to their mistake counts (see [boostFactor]).
+ */
+fun pickTheme(stats: Map<String, ThemeStat>, available: Collection<String>, rnd: Random, boost: Map<String, Int> = emptyMap()): String? {
     val c = available.filter { it !in META }
     if (c.isEmpty()) return null
-    var x = rnd.nextDouble() * c.sumOf { weight(stats[it]) }
-    for (t in c) { x -= weight(stats[t]); if (x < 0) return t }
+    fun w(t: String) = weight(stats[t]) * (boost[t]?.let(::boostFactor) ?: 1.0)
+    var x = rnd.nextDouble() * c.sumOf(::w)
+    for (t in c) { x -= w(t); if (x < 0) return t }
     return c.last()
 }
 
