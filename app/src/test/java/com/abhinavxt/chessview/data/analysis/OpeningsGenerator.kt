@@ -29,7 +29,7 @@ class OpeningsGenerator {
             plies.forEachIndexed { i, p ->
                 val epd = p.fenAfter.split(' ').take(4).joinToString(" ")
                 val named = i == plies.lastIndex
-                if (named && rows[epd]?.startsWith("\t\t") != false) rows[epd] = "$eco\t$name"
+                if (named && rows[epd].let { it == null || it == "\t" }) rows[epd] = "$eco\t$name"
                 else if (!named) rows.putIfAbsent(epd, "\t")
             }
         }
