@@ -29,19 +29,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import android.widget.Toast
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import com.abhinavxt.chessview.chess.Position
-import com.abhinavxt.chessview.chess.sqName
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.ui.components.BackTopBar
 import com.abhinavxt.chessview.ui.components.ChessBoard
 import com.abhinavxt.chessview.ui.components.EmptyState
-import com.abhinavxt.chessview.ui.components.MoveInput
-import com.abhinavxt.chessview.ui.components.PromotionPicker
-import com.abhinavxt.chessview.ui.components.TapResult
+import com.abhinavxt.chessview.ui.components.rememberBoardInput
 import com.abhinavxt.chessview.ui.theme.Spacing
 import com.abhinavxt.chessview.ui.theme.results
 import com.abhinavxt.chessview.ui.viewmodel.Phase
@@ -146,37 +140,16 @@ internal fun SessionBoard(
     modifier: Modifier,
     panel: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val input = remember(fen) { MoveInput(fen) }
-    var selected by remember(fen) { mutableStateOf<Int?>(null) }
-    var targets by remember(fen) { mutableStateOf<Set<Int>>(emptySet()) }
-    var promo by remember(fen) { mutableStateOf<Pair<Int, Int>?>(null) }
-
-    fun clear() { selected = null; targets = emptySet() }
-    fun tap(i: Int) {
-        when (val r = input.tap(i)) {
-            is TapResult.Selected -> { selected = r.from; targets = r.targets }
-            is TapResult.Move -> { clear(); onMove(r.uci) }
-            is TapResult.NeedsPromotion -> { clear(); promo = r.from to r.to }
-            TapResult.Cleared -> {
-                val own = Position.fromFen(fen).let { p -> p.pieceAt(sqName(i))?.isUpperCase() == fen.split(' ')[1].equals("w") }
-                if (selected == null && own) Toast.makeText(context, "No legal moves for that piece", Toast.LENGTH_SHORT).show()
-                clear()
-            }
-        }
-    }
-
-    promo?.let { (f, t) -> PromotionPicker(f, t, { promo = null; onMove(it) }, { promo = null }) }
-
+    val input = rememberBoardInput(fen, inputEnabled, onMove)
     val board: @Composable (Modifier) -> Unit = { m ->
         ChessBoard(
             fen = fen,
             flipped = flipped,
             modifier = m,
             highlight = highlight,
-            selected = selected,
-            targets = targets,
-            onSquareTap = if (inputEnabled && promo == null) ::tap else null,
+            selected = input.selected,
+            targets = input.targets,
+            onSquareTap = input.onTap,
         )
     }
     BoxWithConstraints(modifier.fillMaxSize()) {

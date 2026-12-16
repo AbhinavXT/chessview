@@ -44,6 +44,8 @@ fun EngineLines(
     depth: Int? = null,
     loading: Boolean = false,
     message: String? = null,
+    /** When set, each row is a button that plays that line (index into [lines]). */
+    onLineClick: ((Int) -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         Row(
@@ -64,7 +66,9 @@ fun EngineLines(
         if (message != null) Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else lines.forEachIndexed { i, l ->
             Row(
-                Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Line ${i + 1}, evaluation ${l.eval}, ${l.san}" },
+                Modifier.fillMaxWidth()
+                    .then(if (onLineClick != null) Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "Play this line", role = Role.Button) { onLineClick(i) } else Modifier)
+                    .semantics(mergeDescendants = true) { contentDescription = "Line ${i + 1}, evaluation ${l.eval}, ${l.san}" },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {
