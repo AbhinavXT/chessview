@@ -279,7 +279,7 @@ class GamesViewModel(
     }
 
     /** Games paired with the player they were loaded for, so games and username are never out of step. */
-    private val allGames = active.flatMapLatest { u -> repo.gameCount().distinctUntilChanged().throttled(INSIGHTS_MIN_INTERVAL_MS).map { u to repo.games(u) } } // a long import must not re-query and recompute per batch; the last count always gets a final refresh
+    private val allGames = active.flatMapLatest { u -> repo.gameSignature(u).distinctUntilChanged().throttled(INSIGHTS_MIN_INTERVAL_MS).map { u to repo.games(u) } } // a long import must not re-query and recompute per batch; the last signature always gets a final refresh
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val games: StateFlow<List<GameEntity>> =

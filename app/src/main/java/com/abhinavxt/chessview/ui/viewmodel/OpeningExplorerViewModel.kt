@@ -40,11 +40,11 @@ class OpeningExplorerViewModel(
     fun reset() { _path.value = emptyList() }
 
     private var shown: Pair<String, Side>? = null
-    private val cache = HashMap<Triple<String, Side, Int>, OpeningTree>() // keyed by game count so an import invalidates it
+    private val cache = HashMap<Triple<String, Side, String>, OpeningTree>() // keyed by the games' change signature so an import invalidates it
 
     /** null while building. */
     val tree: StateFlow<OpeningTree?> =
-        combine(activePlayer, _side, repo.gameCount().distinctUntilChanged(), ::Triple).flatMapLatest { (u, s, n) ->
+        activePlayer.flatMapLatest { u -> combine(_side, repo.gameSignature(u).distinctUntilChanged()) { s, n -> Triple(u, s, n) } }.flatMapLatest { (u, s, n) ->
             flow {
                 val key = Triple(u, s, n)
                 if (u to s != shown) { // another player or side: start over; a count change keeps the position and the old tree on screen

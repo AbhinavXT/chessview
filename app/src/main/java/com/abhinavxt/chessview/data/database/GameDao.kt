@@ -8,13 +8,20 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-// SQL for one PGN tag line, e.g. [ECO "B01"] plus a newline, or '' when the tag is absent.
+// SQL for one PGN tag line, e.g. [ECO "B01"] plus a newline, or '' when the tag is absent. The line runs to its
+// newline (CR dropped), not to the first quote-bracket, because a value may hold an escaped quote or a bracket.
+private const val ECO_START = "instr(pgn, '[ECO \"')"
+private const val ECO_TAIL = "substr(pgn, $ECO_START)"
 private const val ECO_LINE =
-    "CASE WHEN instr(pgn, '[ECO \"') > 0 THEN substr(pgn, instr(pgn, '[ECO \"'), instr(substr(pgn, instr(pgn, '[ECO \"')), '\"]') + 1) || char(10) ELSE '' END"
+    "CASE WHEN $ECO_START > 0 THEN rtrim(substr($ECO_TAIL, 1, CASE WHEN instr($ECO_TAIL, char(10)) > 0 THEN instr($ECO_TAIL, char(10)) - 1 ELSE length($ECO_TAIL) END), char(13)) || char(10) ELSE '' END"
+private const val ECO_URL_START = "instr(pgn, '[ECOUrl \"')"
+private const val ECO_URL_TAIL = "substr(pgn, $ECO_URL_START)"
 private const val ECO_URL_LINE =
-    "CASE WHEN instr(pgn, '[ECOUrl \"') > 0 THEN substr(pgn, instr(pgn, '[ECOUrl \"'), instr(substr(pgn, instr(pgn, '[ECOUrl \"')), '\"]') + 1) || char(10) ELSE '' END"
+    "CASE WHEN $ECO_URL_START > 0 THEN rtrim(substr($ECO_URL_TAIL, 1, CASE WHEN instr($ECO_URL_TAIL, char(10)) > 0 THEN instr($ECO_URL_TAIL, char(10)) - 1 ELSE length($ECO_URL_TAIL) END), char(13)) || char(10) ELSE '' END"
+private const val TERMINATION_START = "instr(pgn, '[Termination \"')"
+private const val TERMINATION_TAIL = "substr(pgn, $TERMINATION_START)"
 private const val TERMINATION_LINE =
-    "CASE WHEN instr(pgn, '[Termination \"') > 0 THEN substr(pgn, instr(pgn, '[Termination \"'), instr(substr(pgn, instr(pgn, '[Termination \"')), '\"]') + 1) || char(10) ELSE '' END"
+    "CASE WHEN $TERMINATION_START > 0 THEN rtrim(substr($TERMINATION_TAIL, 1, CASE WHEN instr($TERMINATION_TAIL, char(10)) > 0 THEN instr($TERMINATION_TAIL, char(10)) - 1 ELSE length($TERMINATION_TAIL) END), char(13)) || char(10) ELSE '' END"
 
 /** A game as the opening explorer reads it; [result] is the chess.com result code of the player. */
 data class ExplorerRow(val id: Long, val endTime: Long, val pgn: String, val result: String)
@@ -24,7 +31,7 @@ interface GameDao {
     /**
      * Light rows for lists, insights and openings: [GameEntity.pgn] holds only the ECO, ECOUrl and Termination tag lines
      * (the only header values the app reads from a list row), never the moves, so 100k games fit in memory. Each tag
-     * ends at its closing quote-bracket, so line endings and a missing blank line do not matter. Use [pgn] for the
+     * runs to its line end, so values holding quotes or brackets survive and a missing blank line does not matter. Use [pgn] for the
      * full text of one game.
      */
     @Query(
@@ -48,7 +55,12 @@ interface GameDao {
             "AND id NOT IN (SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",
     )
     suspend fun unanalysed(username: String, limit: Int): List<GameEntity>
-    @Query("SELECT COUNT(*) FROM games") fun observeCount(): Flow<Int>
+    /** Changes on any insert or delete of the player's games, even when the count stays equal (delete + insert). */
+    @Query(
+        "SELECT COUNT(*) || ':' || COALESCE(SUM(id), 0) FROM games " +
+            "WHERE whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE",
+    )
+    fun observeSignature(username: String): Flow<String>
     @Query("SELECT * FROM archives") suspend fun archives(): List<ArchiveEntity>
     // Must stay IGNORE (or @Upsert): REPLACE deletes the game row and CASCADE would wipe its analysis.
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertGames(games: List<GameEntity>): List<Long> // -1 = already there

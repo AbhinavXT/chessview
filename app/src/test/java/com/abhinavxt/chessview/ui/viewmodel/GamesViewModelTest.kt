@@ -58,12 +58,12 @@ class GamesViewModelTest {
         override suspend fun monthGames(archiveUrl: String, etag: String?): Fetched<List<ChessComGame>> = Fetched.Fresh(games, null)
     }
 
-    private class Dao(val stored: List<GameEntity> = emptyList()) : GameDao {
+    private class Dao(var stored: List<GameEntity> = emptyList(), val signature: Flow<String> = flowOf("")) : GameDao {
         override fun observeGames(username: String): Flow<List<GameEntity>> =
             flowOf(stored.filter { it.whiteUsername.equals(username, true) || it.blackUsername.equals(username, true) })
         override suspend fun pgn(id: Long): String? = null
         override suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = emptyList<com.abhinavxt.chessview.data.database.ExplorerRow>()
-        override fun observeCount(): Flow<Int> = flowOf(0)
+        override fun observeSignature(username: String): Flow<String> = signature
         override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
         override suspend fun archives(): List<ArchiveEntity> = emptyList()
         override suspend fun insertGames(games: List<GameEntity>): List<Long> = games.map { 1L }
@@ -188,6 +188,19 @@ class GamesViewModelTest {
         vm.setFilter(com.abhinavxt.chessview.data.insights.GameFilter(query = "zzz"))
         runCurrent()
         assertEquals(0, vm.filteredGames.value?.size)
+    }
+
+    @Test fun listRefreshesWhenSignatureChangesWithTheSameCount() = runTest(dispatcher) {
+        val sig = kotlinx.coroutines.flow.MutableStateFlow("1:1")
+        val dao = Dao(listOf(entity("u1", "me", "op")), sig)
+        val vm = vm(Api(), dao)
+        backgroundScope.launch { vm.games.collect {} }
+        runCurrent()
+        assertEquals(listOf("u1"), vm.games.value.map { it.url })
+        dao.stored = listOf(entity("u2", "me", "op")) // delete u1 + insert u2: count unchanged, sum differs
+        sig.value = "1:2"
+        advanceUntilIdle()
+        assertEquals(listOf("u2"), vm.games.value.map { it.url })
     }
 
     private fun entity(url: String, white: String, black: String) = com.abhinavxt.chessview.data.database.GameEntity(
@@ -370,7 +383,7 @@ class EngineLinesViewModelTest {
             override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(emptyList())
             override suspend fun pgn(id: Long): String? = null
             override suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = emptyList<com.abhinavxt.chessview.data.database.ExplorerRow>()
-            override fun observeCount(): Flow<Int> = flowOf(0)
+            override fun observeSignature(username: String): Flow<String> = flowOf("")
             override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
             override suspend fun archives(): List<ArchiveEntity> = emptyList()
             override suspend fun insertGames(games: List<GameEntity>): List<Long> = emptyList()
