@@ -79,3 +79,8 @@ internal fun nextKey(list: List<Int>, cur: Int, dir: Int): Int? = if (dir > 0) l
 
 /** "Blunder", "Miss": a classification's singular name. */
 internal fun className(c: Classification) = c.name.lowercase().replaceFirstChar { it.uppercase() }
+
+/** "Book until 6… Nf6 · Sicilian Defense: Najdorf Variation · your 12th game in this opening"; [exitPly] is the board ply after the last book move. */
+internal fun bookLine(exitPly: Int, san: String, name: String?, games: Int): String =
+    "Book until ${moveLabel(exitPly - 1, san)}" + (name?.let { " · $it" } ?: "") +
+        if (name != null && games > 0) " · your ${com.abhinavxt.chessview.data.analysis.ordinal(games)} game in this opening" else ""

@@ -40,4 +40,9 @@ class ReviewNavTest {
         assertEquals(5, nextKey(l, 2, 1)); assertEquals(2, nextKey(l, 5, -1))
         assertNull(nextKey(l, 9, 1)); assertNull(nextKey(l, 2, -1)); assertEquals(2, nextKey(l, 0, 1))
     }
+
+    @Test fun bookLineLabelsBlackAndDropsCountWhenZero() {
+        assertEquals("Book until 6… Nf6 · Sicilian Defense · your 12th game in this opening", bookLine(12, "Nf6", "Sicilian Defense", 12))
+        assertEquals("Book until 3. Bb5", bookLine(5, "Bb5", null, 0))
+    }
 }

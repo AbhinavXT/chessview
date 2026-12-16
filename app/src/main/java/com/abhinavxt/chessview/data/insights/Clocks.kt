@@ -9,11 +9,13 @@ private val CLK = Regex("""\[%clk\s+(\d+):(\d+):(\d+(?:\.\d+)?)]""")
 private val RESULTS = setOf("1-0", "0-1", "1/2-1/2", "*")
 private val MOVE_NUMBER = Regex("""^\d+\.+""")
 private const val LONG_THINK_SHARE = 0.2
+private const val LONG_THINK_MIN_SECS = 10
 
 /** The clock after each mainline move, in seconds, null where the comment is missing. Mirrors [PgnParser.parse]'s move tokens. */
 private fun clocks(pgn: String): List<Double?> {
     val out = ArrayList<Double?>()
-    val body = pgn.lineSequence().dropWhile { it.trim().startsWith("[") || it.isBlank() }.joinToString(" ")
+    // shortcut: a ';' inside a {} comment would cut it short; chess.com does not emit ';' comments
+    val body = pgn.lineSequence().map { it.substringBefore(';') }.dropWhile { it.trim().startsWith("[") || it.isBlank() }.joinToString(" ")
     var i = 0; var depth = 0
     val tok = StringBuilder()
     fun flush() {
@@ -59,7 +61,7 @@ fun moveSpent(pgn: String, timeControl: String): List<Spent?> {
         own[side] = now ?: 0.0; known[side] = now != null
         if (now == null || !ok) null else {
             val spent = (before - now + inc).coerceAtLeast(0.0)
-            Spent(spent.roundToInt(), spent > LONG_THINK_SHARE * before)
+            Spent(spent.roundToInt(), spent >= LONG_THINK_MIN_SECS && spent > LONG_THINK_SHARE * before)
         }
     }
 }

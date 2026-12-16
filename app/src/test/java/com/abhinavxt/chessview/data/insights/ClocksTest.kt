@@ -36,4 +36,14 @@ class ClocksTest {
         assertTrue(s[0]!!.long); assertFalse(s[1]!!.long)
         assertEquals("1m 05s", formatSpent(65)); assertEquals("14s", formatSpent(14))
     }
+
+    @Test fun shortThinkBelowFloorIsNotLong() {
+        val s = moveSpent(pgn("1. e4 {[%clk 0:00:03]}"), "10+0") // 7s of 10s left is over 20% but under the floor
+        assertFalse(s[0]!!.long)
+    }
+
+    @Test fun semicolonCommentsAreSkipped() {
+        val p = pgn("1. e4 {[%clk 0:09:57]} ; see e5 Nf3 here\n1... e5 {[%clk 0:09:50]}")
+        assertEquals(listOf(8, 15), moveTimes(p, "600+5"))
+    }
 }

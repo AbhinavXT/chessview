@@ -19,8 +19,13 @@ class BookExitTest {
     @Test fun noBookMoveIsNull() { assertNull(bookExit(f("S w - -", "Z b - -"), book)) }
 
     @Test fun gamesCountIgnoresPunctuation() {
-        val mine = listOf("Sicilian Defense Najdorf Variation Opocensky Variation", "Sicilian Defense Najdorf Variation", "French Defense")
-        assertEquals(2, gamesInOpening("Sicilian Defense: Najdorf Variation", mine))
+        val mine = listOf("Sicilian Defense Najdorf Variation Opocensky Variation", "Sicilian Defense", "French Defense", "Sicilian Defensexyz", "Sicilian Defense: Smith-Morra")
+        assertEquals(3, gamesInOpening("Sicilian Defense: Najdorf Variation", mine)) // family match, word-boundary safe
+        assertEquals(1, gamesInOpening("French Defense", mine))
         assertEquals("12th", ordinal(12)); assertEquals("21st", ordinal(21)); assertEquals("3rd", ordinal(3))
+    }
+
+    @Test fun wholeGameInBook() {
+        assertEquals(BookExit(2, "Sicilian Defense"), bookExit(f("S w - -", "A w - -", "B b - -"), book))
     }
 }

@@ -36,10 +36,10 @@ fun bookExit(fens: List<String>, book: OpeningBook): BookExit? {
 
 private fun normOpening(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
-/** Games (including this one) whose chess.com opening name starts with the book name; names differ in punctuation, so both are normalised. */
+/** Games whose chess.com opening name is the book name's family (text before ':') or starts with it at a word boundary. */
 fun gamesInOpening(bookName: String, openings: List<String>): Int {
-    val n = normOpening(bookName)
-    return openings.count { normOpening(it).startsWith(n) }
+    val family = normOpening(bookName.substringBefore(':'))
+    return openings.count { normOpening(it).let { n -> n == family || n.startsWith("$family ") } }
 }
 
 fun ordinal(n: Int) = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }

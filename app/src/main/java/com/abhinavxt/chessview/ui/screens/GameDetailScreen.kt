@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -103,7 +104,7 @@ import androidx.compose.ui.text.style.TextAlign
 import com.abhinavxt.chessview.data.analysis.BookExit
 import com.abhinavxt.chessview.data.analysis.bookExit
 import com.abhinavxt.chessview.data.analysis.gamesInOpening
-import com.abhinavxt.chessview.data.analysis.ordinal
+import com.abhinavxt.chessview.ui.screens.review.bookLine
 import com.abhinavxt.chessview.data.insights.moveSpent
 import com.abhinavxt.chessview.ui.screens.review.KeyFilter
 import com.abhinavxt.chessview.ui.screens.review.className
@@ -192,14 +193,17 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val sans = moves.ifEmpty { rs.plies.map { it.san } }
     val spent = remember(pgn) { pgn?.let { moveSpent(it, g.entity.timeControl) }.orEmpty() }
     val insights by vm.insights.collectAsStateWithLifecycle()
-    val exit by produceState<BookExit?>(null, rs.plies) {
+    val bookInfo by produceState<Pair<BookExit, String>?>(null, rs.plies, insights, sans) {
         val fens = listOfNotNull(rs.plies.firstOrNull()?.fenBefore) + rs.plies.map { it.fenAfter }
-        value = withContext(Dispatchers.Default) { vm.openingBook()?.let { bookExit(fens, it) } }
+        value = withContext(Dispatchers.Default) {
+            vm.openingBook()?.let { bk -> bookExit(fens, bk)?.let { e ->
+                val count = e.name?.let { gamesInOpening(it, insights?.games?.map { m -> m.opening }.orEmpty()) } ?: 0
+                e to bookLine(e.ply, sans.getOrNull(e.ply - 1) ?: "", e.name, count)
+            } }
+        }
     }
-    val bookText = exit?.let { e ->
-        val count = e.name?.let { gamesInOpening(it, insights?.games?.map { m -> m.opening }.orEmpty()) } ?: 0
-        "Book until ${moveLabel(e.ply - 1, sans.getOrNull(e.ply - 1) ?: "")}" + (e.name?.let { " · $it" } ?: "") + if (count > 0) " · your ${ordinal(count)} game in this opening" else ""
-    }
+    val exit = bookInfo?.first
+    val bookText = bookInfo?.second
     val keyFilter by settings.keyFilter.collectAsStateWithLifecycle()
     val filter = KeyFilter.entries.firstOrNull { it.name == keyFilter } ?: KeyFilter.Me
     val keys = remember(labels, g.side, filter, exit) { keyMoments(labels, g.side == Side.White, filter, exit?.ply) }
@@ -333,7 +337,7 @@ private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, on
     }
     if (rs.rows.isNotEmpty()) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.l)) {
         KeyFilter.entries.forEachIndexed { i, f ->
-            SegmentedButton(filter == f, { onFilter(f.name) }, SegmentedButtonDefaults.itemShape(i, KeyFilter.entries.size), label = { Text(if (f == KeyFilter.Me) "Me" else if (f == KeyFilter.Both) "Both" else "Opponent") })
+            SegmentedButton(filter == f, { onFilter(f.name) }, modifier = Modifier.heightIn(min = 48.dp), shape = SegmentedButtonDefaults.itemShape(i, KeyFilter.entries.size), icon = {}, label = { Text(f.name, maxLines = 1) })
         }
     }
 }
