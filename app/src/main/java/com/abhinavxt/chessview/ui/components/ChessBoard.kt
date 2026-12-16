@@ -86,6 +86,7 @@ private val PIECE_RES = mapOf(
     'k' to R.drawable.piece_bk, 'q' to R.drawable.piece_bq, 'r' to R.drawable.piece_br, 'b' to R.drawable.piece_bb, 'n' to R.drawable.piece_bn, 'p' to R.drawable.piece_bp,
 )
 
+private const val PIECE_ORDER = "KQRBNPkqrbnp"
 private const val SLIDE_MS = 180
 private val BoardShape = RoundedCornerShape(10.dp)
 
@@ -135,13 +136,13 @@ fun ChessBoard(
         detectTapGestures { o -> squareAtOffset(o.x, o.y, size.width.toFloat(), flipped)?.let { latestTap?.invoke(it) } }
     }
     val boardColors = LocalBoardColors.current
-    val painters = PIECE_RES.mapValues { painterResource(it.value) } // painterResource caches the vector, so this is cheap on recomposition
-    val animationsOn = LocalContext.current.let { ctx ->
-        remember(ctx) { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
-    }
+    val painters = PIECE_ORDER.map { painterResource(PIECE_RES.getValue(it)) } // painterResource caches the vector; the list is tiny
+    val resolver = LocalContext.current.contentResolver
     // Compared during composition so the first frame of a new position already starts the slide from the old one.
     val previousFen = remember { arrayOf(fen) }
     val motion = remember(fen) {
+        // Read per motion so turning animations off in system settings applies without a restart.
+        val animationsOn = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         val m = if (animationsOn) detectMotion(previousFen[0], fen) else null
         previousFen[0] = fen
         m?.let { it to Animatable(0f) }
@@ -195,16 +196,23 @@ fun ChessBoard(
                     val p = motion?.second?.value ?: 1f
                     val moving = if (motion != null && p < 1f) motion.first else null
                     fun piece(c: Char, at: Offset, alpha: Float = 1f) {
-                        translate(at.x + inset.x, at.y + inset.y) { with(painters.getValue(c)) { draw(pieceSize, alpha) } }
+                        val i = PIECE_ORDER.indexOf(c)
+                        if (i < 0) return // unknown letter in a malformed FEN: leave the square empty
+                        translate(at.x + inset.x, at.y + inset.y) { with(painters[i]) { draw(pieceSize, alpha) } }
                     }
                     for (idx in 0..63) {
                         val c = cells[idx] ?: continue
-                        if (moving != null && moving.slides.any { it.to == idx }) continue
+                        if (moving != null && (moving.captured?.first == idx || moving.slides.any { it.to == idx })) continue
                         piece(c, topLeftOf(idx))
                     }
                     if (moving != null) {
-                        moving.captured?.let { (sqIdx, c) -> piece(c, topLeftOf(sqIdx), 1f - p) }
-                        for (s in moving.slides) piece(s.piece, topLeftOf(s.from) + (topLeftOf(s.to) - topLeftOf(s.from)) * p)
+                        moving.captured?.let { (sqIdx, c) -> piece(c, topLeftOf(sqIdx), if (moving.reversed) p else 1f - p) }
+                        // A promoting pawn slides as a pawn, then crossfades to the new piece over the last 40%.
+                        val fade = ((p - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                        for (s in moving.slides) {
+                            val at = topLeftOf(s.from) + (topLeftOf(s.to) - topLeftOf(s.from)) * p
+                            if (s.end == s.piece) piece(s.piece, at) else { piece(s.piece, at, 1f - fade); piece(s.end, at, fade) }
+                        }
                     }
                     // Markers go above the pieces so a capture ring stays visible.
                     for (idx in targets) {
@@ -215,7 +223,9 @@ fun ChessBoard(
                         if (cells[idx] != null) drawCircle(dot, sq * 0.45f, c, style = Stroke(width = sq * 0.08f))
                         else drawCircle(dot, sq * 0.14f, c)
                     }
-                    drawRoundRect(frame.copy(alpha = 0.55f), style = Stroke(width = sq * 0.03f), cornerRadius = CornerRadius(10.dp.toPx()))
+                    // Inset by half the stroke so the whole line stays inside the clipped board.
+                    val half = sq * 0.015f
+                    drawRoundRect(frame.copy(alpha = 0.55f), Offset(half, half), Size(size.width - half * 2, size.height - half * 2), CornerRadius(10.dp.toPx() - half), Stroke(width = sq * 0.03f))
                 }
             },
     )
