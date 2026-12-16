@@ -9,6 +9,7 @@ import com.abhinavxt.chessview.data.database.GameEntity
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 
 data class ImportProgress(val monthsDone: Int, val monthsTotal: Int, val newGames: Int)
 
@@ -21,7 +22,11 @@ class GameRepository(
 ) {
     suspend fun pgn(id: Long): String? = dao.pgn(id)
 
-    fun games(username: String): Flow<List<GameEntity>> = dao.observeGames(username)
+    /** Cheap trigger for list refreshes: the count query is re-run on every insert batch, the full list query is not. */
+    fun gameCount(): Flow<Int> = dao.observeCount()
+
+    /** One-shot light rows (see [GameDao.observeGames]). */
+    suspend fun games(username: String): List<GameEntity> = dao.observeGames(username).first()
 
     /**
      * Returns the number of new games. The name is normalised (callers validate with isValid before adding a

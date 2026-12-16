@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
@@ -278,7 +279,7 @@ class GamesViewModel(
     }
 
     /** Games paired with the player they were loaded for, so games and username are never out of step. */
-    private val allGames = active.flatMapLatest { u -> repo.games(u).throttled(INSIGHTS_MIN_INTERVAL_MS).map { u to it } } // a long import must not recompute per batch
+    private val allGames = active.flatMapLatest { u -> repo.gameCount().distinctUntilChanged().throttled(INSIGHTS_MIN_INTERVAL_MS).map { u to repo.games(u) } } // a long import must not re-query and recompute per batch; the last count always gets a final refresh
         .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 1)
 
     val games: StateFlow<List<GameEntity>> =

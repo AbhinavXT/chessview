@@ -40,6 +40,16 @@ class GameDaoTest {
         assertEquals(3, dao.observeCount().first())
     }
 
+    @Test fun listRowsCarryOnlyEcoEcoUrlAndTermination() = runBlocking {
+        val hdr = "[Event \"x\"]\r\n[ECO \"B01\"]\r\n[ECOUrl \"https://www.chess.com/openings/Scandinavian-Defense\"]\r\n[Termination \"a won\"]\r\n\r\n1. e4 d5"
+        dao.insertGames(listOf(game("u1", 100).copy(pgn = hdr), game("u2", 200).copy(pgn = "[ECO \"C20\"]"), game("u3", 50)))
+        val rows = dao.observeGames("a").first().associate { it.url to it.pgn }
+        assertEquals("[ECO \"B01\"]\n[ECOUrl \"https://www.chess.com/openings/Scandinavian-Defense\"]\n[Termination \"a won\"]\n", rows["u1"])
+        assertEquals("[ECO \"C20\"]\n", rows["u2"])
+        assertEquals("", rows["u3"])
+        assertEquals(hdr, dao.pgn(dao.observeGames("a").first().first { it.url == "u1" }.id))
+    }
+
     @Test fun duplicateUrlIsIgnoredAndReported() = runBlocking {
         dao.insertGames(listOf(game("u1", 100)))
         val ids = dao.insertGames(listOf(game("u1", 100), game("u2", 200)))

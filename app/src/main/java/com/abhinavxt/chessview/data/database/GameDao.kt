@@ -8,14 +8,24 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+// SQL for one PGN tag line, e.g. [ECO "B01"] plus a newline, or '' when the tag is absent.
+private const val ECO_LINE =
+    "CASE WHEN instr(pgn, '[ECO \"') > 0 THEN substr(pgn, instr(pgn, '[ECO \"'), instr(substr(pgn, instr(pgn, '[ECO \"')), '\"]') + 1) || char(10) ELSE '' END"
+private const val ECO_URL_LINE =
+    "CASE WHEN instr(pgn, '[ECOUrl \"') > 0 THEN substr(pgn, instr(pgn, '[ECOUrl \"'), instr(substr(pgn, instr(pgn, '[ECOUrl \"')), '\"]') + 1) || char(10) ELSE '' END"
+private const val TERMINATION_LINE =
+    "CASE WHEN instr(pgn, '[Termination \"') > 0 THEN substr(pgn, instr(pgn, '[Termination \"'), instr(substr(pgn, instr(pgn, '[Termination \"')), '\"]') + 1) || char(10) ELSE '' END"
+
 @Dao
 interface GameDao {
     /**
-     * Light rows for lists, insights and openings: [GameEntity.pgn] holds only the header block (up to the blank line),
-     * never the moves, so thousands of games fit in memory. Use [pgn] for the full text of one game.
+     * Light rows for lists, insights and openings: [GameEntity.pgn] holds only the ECO, ECOUrl and Termination tag lines
+     * (the only header values the app reads from a list row), never the moves, so 100k games fit in memory. Each tag
+     * ends at its closing quote-bracket, so line endings and a missing blank line do not matter. Use [pgn] for the
+     * full text of one game.
      */
     @Query(
-        "SELECT id, url, substr(pgn, 1, COALESCE(NULLIF(instr(pgn, char(10) || char(10)), 0), 3000)) AS pgn, endTime, timeClass, " +
+        "SELECT id, url, $ECO_LINE || $ECO_URL_LINE || $TERMINATION_LINE AS pgn, endTime, timeClass, " +
             "timeControl, rules, rated, initialFen, finalFen, whiteUsername, whiteRating, whiteResult, blackUsername, blackRating, " +
             "blackResult, whiteAccuracy, blackAccuracy, archiveUrl, importedAt FROM games " +
             "WHERE whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE ORDER BY endTime DESC",

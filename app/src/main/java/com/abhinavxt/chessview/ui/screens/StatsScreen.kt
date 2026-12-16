@@ -44,6 +44,7 @@ import com.abhinavxt.chessview.data.insights.MyGame
 import com.abhinavxt.chessview.data.insights.Outcome
 import com.abhinavxt.chessview.data.insights.Side
 import com.abhinavxt.chessview.data.insights.Stats
+import com.abhinavxt.chessview.data.insights.latestRatingClass
 import com.abhinavxt.chessview.data.insights.Wdl
 import com.abhinavxt.chessview.ui.components.EmptyState
 import com.abhinavxt.chessview.ui.components.RatingChart
@@ -142,7 +143,7 @@ private fun RatingCard(s: Stats) = StatCard("Rating") {
         Muted("Play at least two rated games in a time control to see its rating chart.")
         return@StatCard
     }
-    var selected by rememberSaveable { mutableStateOf(classes.first()) }
+    var selected by rememberSaveable { mutableStateOf(latestRatingClass(s.ratingSeries, classes)) }
     val tc = if (selected in classes) selected else classes.first()
     if (classes.size > 1) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
