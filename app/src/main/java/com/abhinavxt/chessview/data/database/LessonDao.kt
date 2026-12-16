@@ -10,11 +10,11 @@ import kotlinx.coroutines.flow.Flow
 interface LessonDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertFocus(focus: LessonFocusEntity)
 
-    @Query("SELECT * FROM lesson_focus WHERE username = :u ORDER BY activatedAt") fun observeFocus(u: String): Flow<List<LessonFocusEntity>>
+    @Query("SELECT * FROM lesson_focus WHERE username = lower(:u) ORDER BY activatedAt") fun observeFocus(u: String): Flow<List<LessonFocusEntity>>
 
-    @Query("SELECT * FROM lesson_focus WHERE username = :u") suspend fun focusOf(u: String): List<LessonFocusEntity>
+    @Query("SELECT * FROM lesson_focus WHERE username = lower(:u)") suspend fun focusOf(u: String): List<LessonFocusEntity>
 
-    @Query("DELETE FROM lesson_focus WHERE username = :u") suspend fun deleteFocusOf(u: String)
+    @Query("DELETE FROM lesson_focus WHERE username = lower(:u)") suspend fun deleteFocusOf(u: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertResults(results: List<LessonResultEntity>)
 
@@ -25,14 +25,14 @@ interface LessonDao {
     // Results of the games [u] played, for the side [u] played, newest first.
     @Query(
         "SELECT r.* FROM lesson_results r JOIN games g ON g.id = r.gameId WHERE r.lessonId = :lessonId " +
-            "AND ((r.white = 1 AND lower(g.whiteUsername) = :u) OR (r.white = 0 AND lower(g.blackUsername) = :u)) " +
+            "AND ((r.white = 1 AND lower(g.whiteUsername) = lower(:u)) OR (r.white = 0 AND lower(g.blackUsername) = lower(:u))) " +
             "ORDER BY r.endTime DESC, r.gameId DESC",
     )
     fun observeResults(u: String, lessonId: String): Flow<List<LessonResultEntity>>
 
     @Query(
         "SELECT r.* FROM lesson_results r JOIN games g ON g.id = r.gameId " +
-            "WHERE (r.white = 1 AND lower(g.whiteUsername) = :u) OR (r.white = 0 AND lower(g.blackUsername) = :u) " +
+            "WHERE (r.white = 1 AND lower(g.whiteUsername) = lower(:u)) OR (r.white = 0 AND lower(g.blackUsername) = lower(:u)) " +
             "ORDER BY r.endTime DESC, r.gameId DESC",
     )
     fun observeResultsOf(u: String): Flow<List<LessonResultEntity>>

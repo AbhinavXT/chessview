@@ -29,7 +29,7 @@ fun progress(results: List<LessonResultEntity>, focus: LessonFocusEntity?, learn
     val since = applicable.filter { it.endTime > at }
     val before = applicable.filter { it.endTime <= at }.take(BASELINE_RESULTS)
     val streak = since.takeWhile { it.success }.size
-    val learned = streak >= learnAfter
+    val learned = focus?.learnedAt != null || streak >= learnAfter // sticky: the evaluator sets learnedAt the first time the streak is reached
     val slipping = learned && applicable.take(SLIPPING_WINDOW).count { !it.success } >= SLIPPING_WRONG
     return LessonProgress(applicable.take(RECENT_RESULTS), streak, since.count { it.success }, since.size, before.count { it.success }, before.size, learned, slipping)
 }
@@ -40,10 +40,11 @@ fun suggest(results: List<LessonResultEntity>, focus: List<LessonFocusEntity>, a
         .take(SUGGEST_WINDOW)
     val inWindow = window.flatMap { it.value }.filter { it.applicable }.groupBy { it.lessonId }
     val active = focus.filter { it.active }.map { it.lessonId }.toSet()
+    val learned = focus.filter { it.learnedAt != null }.map { it.lessonId }.toSet()
     return inWindow.mapNotNull { (id, rs) ->
         val area = areas[id] ?: return@mapNotNull null
         val wrong = rs.count { !it.success }
-        if (id in active || wrong == 0 || rs.size < SUGGEST_MIN_APPLICABLE) return@mapNotNull null
+        if (id in active || id in learned || wrong == 0 || rs.size < SUGGEST_MIN_APPLICABLE) return@mapNotNull null
         Suggestion(id, "Wrong in $wrong of your last ${window.size} games.", wrong * if (area == Area.TACTICS) TACTICS_WEIGHT else 1.0)
     }.sortedByDescending { it.score }.take(SUGGEST_MAX)
 }

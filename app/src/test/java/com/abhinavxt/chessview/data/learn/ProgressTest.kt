@@ -65,4 +65,19 @@ class ProgressTest {
         val old = (1L..40L).map { r(it, it > 10) } // the 10 oldest wrong games fall outside the last 30
         assertEquals(0, suggest(old, emptyList(), areas).size)
     }
+
+    @Test fun learnedIsStickyAndSlippingAfterTwoMisses() {
+        val f = focus().copy(learnedAt = 100, active = false)
+        val rs = (1L..5L).map { r(it, true) } + listOf(r(6, false), r(7, false))
+        val p = progress(rs, f, 5)
+        assertEquals(0, p.streak); assertTrue(p.learned); assertTrue(p.slipping)
+        assertFalse(progress(rs, focus(), 5).learned) // never marked learned and no streak
+    }
+
+    @Test fun suggestSkipsLearnedLessons() {
+        val areas = mapOf("NO_HANGING" to Area.TACTICS)
+        val rs = (1L..5L).map { r(it, false) }
+        assertEquals(1, suggest(rs, emptyList(), areas).size)
+        assertEquals(0, suggest(rs, listOf(focus(active = false).copy(learnedAt = 5)), areas).size)
+    }
 }
