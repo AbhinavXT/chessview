@@ -5,6 +5,7 @@ data class Pgn(val headers: Map<String, String>, val sanMoves: List<String>)
 object PgnParser {
     private val HEADER = Regex("""^\[(\w+)\s+"((?:[^"\\]|\\.)*)"\]\s*$""")
     private val RESULTS = setOf("1-0", "0-1", "1/2-1/2", "*")
+    private val UNESCAPE = Regex("""\\(.)""") // one pass, so \\" is a backslash then a quote
     private val MOVE_NUMBER = Regex("""^\d+\.+""")
 
     fun headers(pgn: String): Map<String, String> {
@@ -13,7 +14,7 @@ object PgnParser {
             val t = line.trim()
             if (t.isEmpty() && out.isEmpty()) continue
             val m = HEADER.matchEntire(t) ?: break
-            out[m.groupValues[1]] = m.groupValues[2].replace("\\\"", "\"").replace("\\\\", "\\")
+            out[m.groupValues[1]] = UNESCAPE.replace(m.groupValues[2]) { it.value[1].toString() }
         }
         return out
     }

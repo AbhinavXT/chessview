@@ -18,7 +18,7 @@ class HeaderSliceTest {
     /** Kotlin mirror of the SQL in GameDao.observeGames; keep both in step. */
     private fun slice(pgn: String) = listOf("ECO", "ECOUrl", "Termination").joinToString("") { tag ->
         val at = pgn.indexOf("[$tag \"")
-        if (at < 0) "" else pgn.substring(at, pgn.indexOf("\"]", at) + 2) + "\n"
+        if (at < 0) "" else pgn.substring(at).substringBefore('\n').trimEnd('\r') + "\n"
     }
     private val light = full.map { e -> e.copy(pgn = slice(e.pgn)) }
 
@@ -27,6 +27,11 @@ class HeaderSliceTest {
         assertEquals(mapOf("ECO" to "B01", "ECOUrl" to "https://www.chess.com/openings/Scandinavian-Defense", "Termination" to "T"), PgnParser.headers(slice(crlf)))
         assertEquals(mapOf("ECO" to "C20"), PgnParser.headers(slice("[ECO \"C20\"]")))
         assertEquals(emptyMap<String, String>(), PgnParser.headers(slice("1. e4 e5")))
+    }
+
+    @Test fun sliceKeepsValuesWithEscapedQuotesAndBrackets() {
+        val pgn = "[ECO \"B01\"]\n[Termination \"a \\\"won]\\\" [x] by \\\\\"]\r\n\r\n1. e4"
+        assertEquals(mapOf("ECO" to "B01", "Termination" to "a \"won]\" [x] by \\"), PgnParser.headers(slice(pgn)))
     }
 
     @Test fun headerOnlyPgnGivesSameInsights() {
