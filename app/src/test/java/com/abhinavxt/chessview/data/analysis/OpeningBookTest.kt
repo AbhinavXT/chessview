@@ -36,7 +36,7 @@ class OpeningBookTest {
             p = p.play(m)
             assertTrue(m, b.isBook(p.fen))
         }
-        assertFalse(b.isBook(Position.START.play("a2a3").fen))
+        assertFalse(b.isBook(listOf("e2e4","h7h5","a2a4","a7a5").fold(Position.START) { p, m -> p.play(m) }.fen))
     }
 
     @Test fun unnamedRowIsBookWithoutName() {
