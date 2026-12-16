@@ -59,6 +59,19 @@ class AnalysisHostTest {
         assertNull(h.notice.first())
     }
 
+    @Test fun cancelStopsOneGameAndCancellingABatchGameStopsTheBatch() = runTest {
+        val h = host { _, _ -> CompletableDeferred<Unit>().await(); Result.success(Unit) }
+        h.start(game(1))
+        h.startBatch(listOf(game(2), game(3)))
+        h.cancel(1)
+        assertFalse(1L in h.running.value)
+        assertTrue(2L in h.running.value)
+        assertTrue(h.errors.value.isEmpty())
+        h.cancel(2)
+        assertTrue(h.running.value.isEmpty())
+        assertNull(h.batch.value)
+    }
+
     @Test fun failureResultBecomesError() = runTest {
         val h = host { g, _ -> Result.failure(IllegalStateException("nope")) }
         h.start(game())
