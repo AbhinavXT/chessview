@@ -1,6 +1,8 @@
 package com.abhinavxt.chessview.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +45,7 @@ private val BarBlack = Color(0xFF2B2926)
 @Composable
 fun EvalBar(cp: Int?, mate: Int?, whiteToMove: Boolean, flipped: Boolean, modifier: Modifier = Modifier) {
     val target = evalBarFraction(cp, mate, whiteToMove)
-    val f by animateFloatAsState(target, label = "evalBar")
+    val f by animateFloatAsState(target, tween(180, easing = FastOutSlowInEasing), label = "evalBar") // same timing as the board slide
     val label = if (cp == null && mate == null) "" else evalText(cp, mate, true, whiteToMove).removePrefix("+").removePrefix("−")
     val desc = if (cp == null && mate == null) "Evaluation bar, no score yet"
         else "White winning chances ${(target * 100).roundToInt()} percent, evaluation ${evalText(cp, mate, true, whiteToMove)} for White"

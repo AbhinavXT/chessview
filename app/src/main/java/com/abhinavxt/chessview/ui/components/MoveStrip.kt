@@ -1,6 +1,9 @@
 package com.abhinavxt.chessview.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -41,6 +44,9 @@ internal fun stripIndex(index: Int) = index / 2 * 3 + 1 + index % 2
 /** Scroll offset that centres an item of [item] px in a viewport of [viewport] px (negative = leave room before it). */
 internal fun centringOffset(viewport: Int, item: Int) = -(viewport - item) / 2
 
+/** Pixels to scroll so an item at [offset] of [size] px ends up centred between the viewport edges. */
+internal fun centringDelta(offset: Int, size: Int, viewStart: Int, viewEnd: Int): Float = (offset + size / 2f) - (viewStart + viewEnd) / 2f
+
 /** Horizontal move list for portrait: the selected move ([selected], -1 for none) is kept centred. */
 @Composable
 fun MoveStrip(
@@ -56,10 +62,14 @@ fun MoveStrip(
         if (selected !in moves.indices) return@LaunchedEffect
         val target = stripIndex(selected)
         snapshotFlow { state.layoutInfo.viewportSize.width }.first { it > 0 } // layout is empty on first composition
-        state.scrollToItem(target) // bring it on screen so its own size is measured
+        // Slide from where the strip is; only a far jump (target off screen) snaps first, so a step never snaps then animates.
+        var item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+        if (item == null) {
+            state.scrollToItem(target)
+            item = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target } ?: return@LaunchedEffect
+        }
         val info = state.layoutInfo
-        val size = info.visibleItemsInfo.firstOrNull { it.index == target }?.size ?: return@LaunchedEffect
-        state.animateScrollToItem(target, centringOffset(info.viewportSize.width, size))
+        state.animateScrollBy(centringDelta(item.offset, item.size, info.viewportStartOffset, info.viewportEndOffset), tween(180, easing = FastOutSlowInEasing))
     }
     LazyRow(modifier.fillMaxWidth(), state, horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalAlignment = Alignment.CenterVertically, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.s)) {
         items(moves.size / 2 * 3 + moves.size % 2 * 2) { item ->

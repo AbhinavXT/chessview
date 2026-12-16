@@ -75,7 +75,7 @@ internal fun ReviewCard(modifier: Modifier = Modifier, content: @Composable () -
 internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, explanation: Explanation?, analysed: Boolean, spent: Spent? = null, bookText: String? = null,
     onShowBest: (() -> Unit)? = null, onAllowed: (() -> Unit)? = null, onRetry: (() -> Unit)? = null,
 ) {
-    ReviewCard {
+    ReviewCard(Modifier.heightIn(min = 120.dp)) {
         val c = parseClassification(before?.classification)
         if (index < 0) {
             Text("Start position", style = MaterialTheme.typography.titleMedium)
@@ -212,7 +212,7 @@ internal fun LinesPanel(
         is LinesUi.Error -> { lines = emptyList(); depth = null; loading = false; message = state.message }
     }
     val ready = (state as? LinesUi.Ready)?.takeIf { it.note == null && it.lines.isNotEmpty() && it.depth > 0 }
-    ReviewCard {
+    ReviewCard(if (expanded) Modifier.heightIn(min = 224.dp) else Modifier) { // keeps its height while lines load, so the cards below do not jump
         EngineLines(lines, expanded, onToggle, depth = depth.takeIf { ready == null }, loading = loading, message = message, onLineClick = onLine)
         if (expanded && ready != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(depthFooter(ready.depth, ready.searching), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant)
