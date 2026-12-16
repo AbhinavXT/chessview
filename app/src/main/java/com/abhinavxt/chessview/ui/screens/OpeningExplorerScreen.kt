@@ -168,16 +168,18 @@ private fun DrillScreen(d: OpeningExplorerViewModel.Drill, flipped: Boolean, vm:
         ) {
             PanelCard {
                 Text(moveText(d.path).ifEmpty { "Start position" }, style = MaterialTheme.typography.titleMedium)
+                d.feedback?.let {
+                    Text(it.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium, color = if (it.good) MaterialTheme.results.win else MaterialTheme.colorScheme.error)
+                    it.hint?.let { h -> Text(h, style = MaterialTheme.typography.bodyMedium) }
+                }
                 if (d.over) {
                     Text(if (d.answered == 0) "No moves to drill from here" else "${d.correct} of ${d.answered} correct", style = MaterialTheme.typography.titleMedium)
                 } else if (!myTurn) {
                     Text("Opponent is thinking\u2026", style = MaterialTheme.typography.bodyMedium)
-                } else if (d.feedback == null) {
+                } else if (d.triedHere) {
+                    Text("Try another move, or tap Show.", style = MaterialTheme.typography.bodyMedium)
+                } else {
                     Text("Play your usual move.", style = MaterialTheme.typography.bodyMedium)
-                }
-                d.feedback?.let {
-                    Text(it.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium, color = if (it.good) MaterialTheme.results.win else MaterialTheme.colorScheme.error)
-                    it.hint?.let { h -> Text(h, style = MaterialTheme.typography.bodyMedium) }
                 }
             }
             if (d.over) {

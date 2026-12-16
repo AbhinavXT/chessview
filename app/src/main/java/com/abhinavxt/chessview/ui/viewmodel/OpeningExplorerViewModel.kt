@@ -139,7 +139,7 @@ class OpeningExplorerViewModel(
     fun drillShow() {
         val (d, t) = playerTurn() ?: return
         val san = usualMove(t.children(d.path)) ?: return
-        playUsual(d, san, "Your usual move is $san", good = false)
+        playUsual(d, san, "Shown: your usual move was $san", good = false)
     }
 
     private fun playUsual(d: Drill, san: String, text: String, good: Boolean) {
