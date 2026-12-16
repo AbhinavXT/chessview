@@ -16,14 +16,22 @@ import com.abhinavxt.chessview.data.puzzles.startFen
 import com.abhinavxt.chessview.data.puzzles.step
 import com.abhinavxt.chessview.data.puzzles.idle
 import com.abhinavxt.chessview.data.puzzles.themeName
+import com.abhinavxt.chessview.data.puzzles.TacticsStats
+import com.abhinavxt.chessview.data.puzzles.tacticsStats
 import com.abhinavxt.chessview.data.puzzles.themeStats
 import com.abhinavxt.chessview.data.puzzles.trainableThemes
 import com.abhinavxt.chessview.data.puzzles.update
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -77,6 +85,21 @@ class TacticsViewModel(
     val ui: StateFlow<TacticsUi> = _ui
 
     private var rating = loadRating()
+        set(v) { field = v; _rating.value = v }
+    private val _rating = MutableStateFlow(rating)
+
+    /** Current tactics rating, for the Puzzles tab card. */
+    val ratingFlow: StateFlow<PuzzleRating> = _rating
+
+    /** Per-theme and overall stats for the Puzzles card and the themes screen. */
+    @OptIn(FlowPreview::class)
+    val stats: Flow<TacticsStats> = dao.observeAttempted()
+        .debounce(500) // the attempts > 0 query re-fires on every insert batch during an import
+        .map { rows -> tacticsStats(rows.map { Triple(it.themes, it.attempts, it.failures) }) }
+        .flowOn(Dispatchers.Default)
+
+    /** Retry after a failed first-run import. */
+    fun retryImport() = startImport()
     private var theme: String? = null
     private var job: Job? = null
     private val served = HashSet<String>()
