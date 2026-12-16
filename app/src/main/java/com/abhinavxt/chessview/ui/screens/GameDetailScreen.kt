@@ -91,9 +91,30 @@ import com.abhinavxt.chessview.ui.theme.Spacing
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.Review
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.style.TextAlign
+import com.abhinavxt.chessview.data.analysis.BookExit
+import com.abhinavxt.chessview.data.analysis.bookExit
+import com.abhinavxt.chessview.data.analysis.gamesInOpening
+import com.abhinavxt.chessview.data.analysis.ordinal
+import com.abhinavxt.chessview.data.insights.moveSpent
+import com.abhinavxt.chessview.ui.screens.review.KeyFilter
+import com.abhinavxt.chessview.ui.screens.review.className
+import com.abhinavxt.chessview.ui.screens.review.indexInClass
+import com.abhinavxt.chessview.ui.screens.review.keyMoments
+import com.abhinavxt.chessview.ui.screens.review.nextKey
+import com.abhinavxt.chessview.ui.screens.review.nextOfClass
+import com.abhinavxt.chessview.ui.theme.AppSettings
 
 @Composable
-fun GameDetailScreen(vm: GamesViewModel, url: String, initialPly: Int?, onBack: () -> Unit) {
+fun GameDetailScreen(vm: GamesViewModel, settings: AppSettings, url: String, initialPly: Int?, onBack: () -> Unit) {
     val insights by vm.insights.collectAsStateWithLifecycle()
     val g = insights?.byUrl?.get(url)
     val context = LocalContext.current
@@ -119,7 +140,7 @@ fun GameDetailScreen(vm: GamesViewModel, url: String, initialPly: Int?, onBack: 
                 val pgn by produceState<String?>(null, g.url) { value = vm.pgn(g.url) }
                 val moves = remember(pgn) { pgn?.let { PgnParser.parse(it).sanMoves }.orEmpty() }
                 val review by remember(url) { vm.review(url) }.collectAsStateWithLifecycle(null)
-                GameDetail(g, moves, review, initialPly, { deep -> vm.analyse(url, deep) }, vm, Modifier.padding(padding))
+                GameDetail(g, moves, pgn, review, initialPly, { deep -> vm.analyse(url, deep) }, vm, settings, Modifier.padding(padding))
             }
         }
     }
@@ -159,7 +180,7 @@ private class ReviewState(
 }
 
 @Composable
-private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialPly: Int?, onAnalyse: (Boolean) -> Unit, vm: GamesViewModel, modifier: Modifier) {
+private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Review?, initialPly: Int?, onAnalyse: (Boolean) -> Unit, vm: GamesViewModel, settings: AppSettings, modifier: Modifier) {
     val me = if (g.side == Side.White) g.entity.whiteUsername else g.entity.blackUsername
     var sel by rememberSaveable(g.url) { mutableStateOf(initialPly) } // null = final position
     val n = review?.plies?.size ?: 0
@@ -168,6 +189,23 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
     val summary = remember(rs.rows) { summarise(rs.rows) }
     val labels = remember(rs.rows, n) { (0 until n).map { i -> byPly[i]?.classification?.let { parseClassification(it) } } }
     val row = byPly[rs.cur]
+    val sans = moves.ifEmpty { rs.plies.map { it.san } }
+    val spent = remember(pgn) { pgn?.let { moveSpent(it, g.entity.timeControl) }.orEmpty() }
+    val insights by vm.insights.collectAsStateWithLifecycle()
+    val exit by produceState<BookExit?>(null, rs.plies) {
+        val fens = listOfNotNull(rs.plies.firstOrNull()?.fenBefore) + rs.plies.map { it.fenAfter }
+        value = withContext(Dispatchers.Default) { vm.openingBook()?.let { bookExit(fens, it) } }
+    }
+    val bookText = exit?.let { e ->
+        val count = e.name?.let { gamesInOpening(it, insights?.games?.map { m -> m.opening }.orEmpty()) } ?: 0
+        "Book until ${moveLabel(e.ply - 1, sans.getOrNull(e.ply - 1) ?: "")}" + (e.name?.let { " · $it" } ?: "") + if (count > 0) " · your ${ordinal(count)} game in this opening" else ""
+    }
+    val keyFilter by settings.keyFilter.collectAsStateWithLifecycle()
+    val filter = KeyFilter.entries.firstOrNull { it.name == keyFilter } ?: KeyFilter.Me
+    val keys = remember(labels, g.side, filter, exit) { keyMoments(labels, g.side == Side.White, filter, exit?.ply) }
+    var note by remember(g.url) { mutableStateOf<Triple<Classification, Boolean, Int>?>(null) }
+    val noteText = note?.takeIf { it.third == rs.cur }?.let { (c, w, p) -> indexInClass(labels, w, c, p)?.let { "${className(c)} ${it.first} of ${it.second}" } }
+    val onClass: (Classification, Boolean) -> Unit = { c, w -> nextOfClass(labels, w, c, rs.cur)?.let { rs.onSelect(it); note = Triple(c, w, it) } }
     val lastClass = labels.getOrNull(rs.cur - 1)
 
     // Live engine lines for the position on the board; the stored row is shown until the search returns.
@@ -194,7 +232,6 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
     val flipped = g.side == Side.Black
     val myAcc = summary?.let { if (g.side == Side.White) it.white.accuracy else it.black.accuracy } ?: g.myAccuracy
     val oppAcc = summary?.let { if (g.side == Side.White) it.black.accuracy else it.white.accuracy } ?: g.opponentAccuracy
-    val sans = moves.ifEmpty { rs.plies.map { it.san } }
 
     @Composable fun board(side: Dp) {
         Row(Modifier.height(side), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -213,7 +250,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
         }
     }
     val cards: LazyListScope.(Boolean) -> Unit = { landscape ->
-        item { MoveCard(rs.cur - 1, sans.getOrNull(rs.cur - 1), byPly[rs.cur - 1], row, explanation, rs.rows.isNotEmpty()) }
+        item { MoveCard(rs.cur - 1, sans.getOrNull(rs.cur - 1), byPly[rs.cur - 1], row, explanation, rs.rows.isNotEmpty(), spent.getOrNull(rs.cur - 1), bookText.takeIf { exit?.ply == rs.cur }) }
         if (summary == null) analyseItem() // not yet analysed: the call to action comes before the live lines
         if (rs.plies.isNotEmpty()) item { LinesPanel(linesState, showLines) { vm.setShowLines(!showLines) } }
         if (rs.rows.isNotEmpty()) item {
@@ -232,7 +269,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
         summary?.let { s ->
             item {
                 val turning = s.turningPoints.map { i -> (i + 1) to (moveLabel(i, sans.getOrNull(i) ?: "") + (labelGlyph(labels.getOrNull(i))?.let { " $it" } ?: "")) }
-                SummaryCard(s, g.side == Side.White, turning, rs.onSelect)
+                SummaryCard(s, g.side == Side.White, turning, bookText, rs.onSelect, onClass)
             }
         }
         if (summary != null) analyseItem()
@@ -258,7 +295,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = Spacing.s)) {
                     PlayerStrip(g.side.other(), g.opponent, g.opponentRating, oppAcc)
                     PlayerStrip(g.side, me, g.myRating, myAcc)
-                    StepControls(rs)
+                    StepControls(rs, keys, filter, settings::setKeyFilter, noteText)
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) { cards(true) }
                 }
             }
@@ -272,22 +309,32 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
                     PlayerStrip(g.side, me, g.myRating, myAcc)
                 }
                 if (sans.isNotEmpty()) MoveStrip(sans, rs.cur - 1, Modifier.padding(vertical = Spacing.xs), labels) { rs.onSelect(it + 1) }
-                StepControls(rs)
+                StepControls(rs, keys, filter, settings::setKeyFilter, noteText)
                 LazyColumn(Modifier.weight(1f), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(Spacing.m)) { cards(false) }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StepControls(rs: ReviewState) {
+private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, onFilter: (String) -> Unit, note: String?) {
     val n = rs.plies.size
     if (n == 0) return
+    note?.let { Text(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
+    val prevKey = nextKey(keys, rs.cur, -1); val nextKey = nextKey(keys, rs.cur, 1)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         StepButton("\u23EE", "First move", rs.cur > 0) { rs.onSelect(0) }
+        StepButton("\u2605\u25C0", "Previous key moment", prevKey != null) { prevKey?.let(rs.onSelect) }
         StepButton("\u25C0", "Previous move", rs.cur > 0) { rs.onSelect(rs.cur - 1) }
         StepButton("\u25B6", "Next move", rs.cur < n) { rs.onSelect(rs.cur + 1) }
+        StepButton("\u25B6\u2605", "Next key moment", nextKey != null) { nextKey?.let(rs.onSelect) }
         StepButton("\u23ED", "Last move", rs.cur < n) { rs.onSelect(n) }
+    }
+    if (rs.rows.isNotEmpty()) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.l)) {
+        KeyFilter.entries.forEachIndexed { i, f ->
+            SegmentedButton(filter == f, { onFilter(f.name) }, SegmentedButtonDefaults.itemShape(i, KeyFilter.entries.size), label = { Text(if (f == KeyFilter.Me) "Me" else if (f == KeyFilter.Both) "Both" else "Opponent") })
+        }
     }
 }
 

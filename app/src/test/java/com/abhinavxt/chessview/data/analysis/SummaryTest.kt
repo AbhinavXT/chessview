@@ -114,4 +114,12 @@ class SummaryTest {
         assertEquals(0, s.black.badByPhase[Phase.OPENING])
         assertNotNull(s.phases)
     }
+
+    @Test fun accuracyByPhase() {
+        val s = summarise(game(listOf(0, -300, -300), listOf(Classification.MISTAKE, G)))!!
+        assertTrue(s.white.accuracyByPhase[Phase.OPENING]!! < 60)
+        assertEquals(100.0, s.black.accuracyByPhase[Phase.OPENING]!!, 0.01)
+        assertNull(s.white.accuracyByPhase[Phase.MIDDLEGAME])
+        assertNull(s.black.accuracyByPhase[Phase.ENDGAME])
+    }
 }

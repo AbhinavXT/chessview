@@ -22,3 +22,24 @@ class OpeningBook(tsv: String) {
         fun load(open: () -> InputStream) = OpeningBook(open().use { it.readBytes().decodeToString() })
     }
 }
+
+/** Where the game left the book: [ply] is the board ply after the last book move; [name] the deepest named opening on the way. */
+data class BookExit(val ply: Int, val name: String?)
+
+/** [fens] are the positions 0..n of the mainline; null when not even the first move is book. */
+fun bookExit(fens: List<String>, book: OpeningBook): BookExit? {
+    var last = 0
+    while (last + 1 < fens.size && book.isBook(fens[last + 1])) last++
+    if (last == 0) return null
+    return BookExit(last, (last downTo 1).firstNotNullOfOrNull { book.lookup(fens[it])?.name })
+}
+
+private fun normOpening(s: String) = s.lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
+
+/** Games (including this one) whose chess.com opening name starts with the book name; names differ in punctuation, so both are normalised. */
+fun gamesInOpening(bookName: String, openings: List<String>): Int {
+    val n = normOpening(bookName)
+    return openings.count { normOpening(it).startsWith(n) }
+}
+
+fun ordinal(n: Int) = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }

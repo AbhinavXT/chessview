@@ -110,7 +110,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
             val openGame = { url: String -> nav.push(Route.Game(url)) }
             val openGameAt = { url: String, ply: Int -> nav.push(Route.Game(url, ply)) }
             when (val r = nav.current) {
-                is Route.Game -> GameDetailScreen(vm, r.url, r.ply, onBack = { nav.back() })
+                is Route.Game -> GameDetailScreen(vm, settings, r.url, r.ply, onBack = { nav.back() })
                 Route.PuzzleSession -> PuzzleSessionScreen(puzzles, openGameAt, onBack = { nav.back() })
                 is Route.TacticsSession -> {
                     val context = LocalContext.current

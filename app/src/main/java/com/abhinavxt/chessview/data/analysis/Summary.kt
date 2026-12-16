@@ -18,6 +18,7 @@ data class SideSummary(
     val accuracy: Double,
     val counts: Map<Classification, Int>,
     val badByPhase: Map<Phase, Int>, // mistakes + blunders
+    val accuracyByPhase: Map<Phase, Double?> = emptyMap(), // null: no moves in that phase
 )
 
 data class GameSummary(
@@ -82,6 +83,9 @@ fun summarise(rows: List<PlyAnalysisEntity>): GameSummary? {
             accuracy = gameAccuracy(idx.map { moveAccuracy(drops[it]) }, idx.map { weights[it] }),
             counts = Classification.entries.associateWith { c -> idx.count { cls[it] == c } },
             badByPhase = Phase.entries.associateWith { p -> bad.count { phases[it] == p } },
+            accuracyByPhase = Phase.entries.associateWith { p ->
+                idx.filter { phases[it] == p }.takeIf { it.isNotEmpty() }?.let { ix -> gameAccuracy(ix.map { moveAccuracy(drops[it]) }, ix.map { weights[it] }) }
+            },
         )
     }
 
