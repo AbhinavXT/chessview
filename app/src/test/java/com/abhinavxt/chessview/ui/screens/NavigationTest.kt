@@ -14,6 +14,8 @@ class NavigationTest {
             Route.Game("https://www.chess.com/game/live/1", 12),
             Route.Game("a|b", 0),
             Route.PuzzleSession,
+            Route.TacticsSession(null),
+            Route.TacticsSession("fork"),
             Route.OpeningGames("Sicilian Defense", Side.Black),
             Route.OpeningGames("a|b", Side.White),
         )
