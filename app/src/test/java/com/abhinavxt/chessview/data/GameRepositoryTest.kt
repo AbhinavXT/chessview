@@ -44,7 +44,7 @@ private class FakeDao(val failSave: Exception? = null) : GameDao {
     val archives = mutableMapOf<String, ArchiveEntity>()
     override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(games.values.toList())
     override suspend fun pgn(id: Long): String? = null
-    override fun observeCount(): Flow<Int> = flowOf(games.size)
+    override fun observeSignature(username: String): Flow<String> = flowOf(games.size.toString())
     override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
     override suspend fun archives() = archives.values.toList()
     override suspend fun saveMonth(archive: ArchiveEntity, games: List<GameEntity>): Int {

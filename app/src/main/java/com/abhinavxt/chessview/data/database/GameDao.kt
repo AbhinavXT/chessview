@@ -44,7 +44,12 @@ interface GameDao {
             "AND id NOT IN (SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",
     )
     suspend fun unanalysed(username: String, limit: Int): List<GameEntity>
-    @Query("SELECT COUNT(*) FROM games") fun observeCount(): Flow<Int>
+    /** Changes on any insert or delete of the player's games, even when the count stays equal (delete + insert). */
+    @Query(
+        "SELECT COUNT(*) || ':' || COALESCE(SUM(id), 0) FROM games " +
+            "WHERE whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE",
+    )
+    fun observeSignature(username: String): Flow<String>
     @Query("SELECT * FROM archives") suspend fun archives(): List<ArchiveEntity>
     // Must stay IGNORE (or @Upsert): REPLACE deletes the game row and CASCADE would wipe its analysis.
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertGames(games: List<GameEntity>): List<Long> // -1 = already there

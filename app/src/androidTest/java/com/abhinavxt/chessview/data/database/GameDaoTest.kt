@@ -37,7 +37,7 @@ class GameDaoTest {
     @Test fun insertAndObserveNewestFirst() = runBlocking {
         dao.insertGames(listOf(game("u1", 100), game("u2", 300), game("u3", 200)))
         assertEquals(listOf("u2", "u3", "u1"), dao.observeGames("a").first().map { it.url })
-        assertEquals(3, dao.observeCount().first())
+        assertTrue(dao.observeSignature("a").first().startsWith("3:"))
     }
 
     @Test fun listRowsCarryOnlyEcoEcoUrlAndTermination() = runBlocking {
@@ -50,18 +50,24 @@ class GameDaoTest {
         assertEquals(hdr, dao.pgn(dao.observeGames("a").first().first { it.url == "u1" }.id))
     }
 
+    @Test fun listRowKeepsTagValuesWithEscapedQuoteAndBracket() = runBlocking {
+        val tag = "[Termination \"a \\\"won]\\\" b\"]"
+        dao.insertGames(listOf(game("u1", 100).copy(pgn = "[ECO \"B01\"]\r\n$tag\r\n\r\n1. e4")))
+        assertEquals("[ECO \"B01\"]\n$tag\n", dao.observeGames("a").first().single().pgn)
+    }
+
     @Test fun duplicateUrlIsIgnoredAndReported() = runBlocking {
         dao.insertGames(listOf(game("u1", 100)))
         val ids = dao.insertGames(listOf(game("u1", 100), game("u2", 200)))
         assertEquals(-1L, ids[0])
         assertTrue(ids[1] > 0)
-        assertEquals(2, dao.observeCount().first())
+        assertTrue(dao.observeSignature("a").first().startsWith("2:"))
     }
 
     @Test fun saveMonthCountsNewGamesAndStoresEtag() = runBlocking {
         dao.insertGames(listOf(game("u2", 200)))
         assertEquals(1, dao.saveMonth(ArchiveEntity("arch", "e", 1), listOf(game("u2", 200), game("u3", 300))))
-        assertEquals(2, dao.observeCount().first())
+        assertTrue(dao.observeSignature("a").first().startsWith("2:"))
         assertEquals("e", dao.archives().single { it.url == "arch" }.etag)
     }
 
