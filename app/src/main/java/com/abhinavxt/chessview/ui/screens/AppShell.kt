@@ -25,7 +25,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -33,7 +32,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.res.painterResource
@@ -71,14 +69,6 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
         PlayerDialog.Add -> AddPlayerDialog(addState, vm::addPlayer, onDismiss = { dialog = PlayerDialog.None; vm.resetAdd() })
         PlayerDialog.Manage -> ManagePlayersDialog(playerList, vm.owner, vm::requestRemove, onDismiss = { dialog = PlayerDialog.None })
         PlayerDialog.None -> {}
-    }
-
-    val batch by puzzles.batch.collectAsStateWithLifecycle()
-    val running = batch != null && batch?.finished != true
-    val view = LocalView.current
-    DisposableEffect(running) {
-        view.keepScreenOn = running
-        onDispose { view.keepScreenOn = false }
     }
 
     val inTactics = nav.current is Route.TacticsSession

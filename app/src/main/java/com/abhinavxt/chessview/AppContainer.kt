@@ -5,6 +5,7 @@ import android.util.Log
 import com.abhinavxt.chessview.data.GameRepository
 import com.abhinavxt.chessview.data.PlayerRepository
 import com.abhinavxt.chessview.data.analysis.AnalysisRunner
+import com.abhinavxt.chessview.data.analysis.AnalysisService
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
 import com.abhinavxt.chessview.data.puzzles.LichessImporter
 import com.abhinavxt.chessview.data.puzzles.PuzzleGenerator
@@ -23,7 +24,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -102,8 +106,15 @@ class AppContainer(context: Context) {
                     Log.w("PuzzleGenerator", "Generation failed for game ${g.id}", e)
                 }
             }
-        }, appScope, ::defaultLimits)
+        }, appScope, ::defaultLimits).also { h ->
+            appScope.launch { h.notice.map { it != null }.distinctUntilChanged().collect { if (it) AnalysisService.start(context) } }
+        }
     }
+
+    /** Whether the notification permission prompt has been shown (it is asked once, at the first analysis). */
+    var notificationAsked: Boolean
+        get() = prefs.getBoolean("notifications.asked", false)
+        set(v) { prefs.edit().putBoolean("notifications.asked", v).apply() }
 
     val puzzleGenerator by lazy {
         PuzzleGenerator(

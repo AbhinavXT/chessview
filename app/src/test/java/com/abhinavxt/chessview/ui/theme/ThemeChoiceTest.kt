@@ -2,6 +2,7 @@ package com.abhinavxt.chessview.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,6 +44,22 @@ class ThemeChoiceTest {
         for (t in ThemeChoice.entries) for (dark in listOf(false, true)) for ((name, p) in pairs(t.scheme(dark))) {
             val r = contrast(p.first, p.second)
             if (r < 4.5f) bad += "${t.label} dark=$dark $name = $r"
+        }
+        assertTrue(bad.joinToString("; "), bad.isEmpty())
+    }
+
+    private fun over(top: Color, base: Color) = top.compositeOver(base)
+
+    @Test fun boardsAreReadable() {
+        val bad = mutableListOf<String>()
+        for (t in ThemeChoice.entries) {
+            val b = t.board
+            fun chk(name: String, r: Float, min: Float) { if (r < min) bad += "${t.label} $name = $r < $min" }
+            chk("squares", contrast(b.light, b.dark), 2.6f)
+            chk("coordOnLight", contrast(b.coordOnLight, b.light), 3f)
+            chk("coordOnDark", contrast(b.coordOnDark, b.dark), 3f)
+            for ((n, o) in listOf("lastMove" to b.lastMove, "selection" to b.selection)) for ((sn, sq) in listOf("light" to b.light, "dark" to b.dark))
+                chk("$n on $sn", contrast(over(o, sq), sq), 1.3f)
         }
         assertTrue(bad.joinToString("; "), bad.isEmpty())
     }

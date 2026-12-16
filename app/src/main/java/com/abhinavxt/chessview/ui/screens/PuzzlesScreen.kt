@@ -75,7 +75,7 @@ fun PuzzlesScreen(
                 CardBox {
                     Text("No puzzles from $player's games yet", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (pending > 0) "Analyse some of your games and your mistakes become puzzles. Keep the app open while it runs."
+                        if (pending > 0) "Analyse some of your games and your mistakes become puzzles."
                         else "Your analysed games have no puzzle-worthy mistakes yet. Import more games to analyse.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -172,13 +172,13 @@ private fun BatchCard(batch: BatchProgress?, pending: Int, newPuzzles: Int?, onS
         if (batch != null && !batch.finished) {
             LinearProgressIndicator(progress = { if (batch.total == 0) 0f else batch.done / batch.total.toFloat() }, Modifier.fillMaxWidth())
             Text("Game ${(batch.done + 1).coerceAtMost(batch.total)} of ${batch.total}", style = MaterialTheme.typography.bodyMedium.merge(Numeric))
-            Text("Keep the app open.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Carries on in the background.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onCancel) { Text("Cancel") }
         } else {
             if (batch?.finished == true && newPuzzles != null) Text(plural(newPuzzles, "new puzzle"), style = MaterialTheme.typography.bodyMedium)
             if (pending > 0) {
                 Button(onStart) { Text(batchLabel(pending)) }
-                Text("Keep the app open while it runs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Runs in the background; a notification shows progress.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else Text("All your recent games are analysed.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

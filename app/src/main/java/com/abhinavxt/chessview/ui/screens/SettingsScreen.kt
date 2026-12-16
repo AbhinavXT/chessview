@@ -29,6 +29,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.ui.components.BackTopBar
@@ -48,10 +51,12 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit) {
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Section("Theme")
             // Two swatches per row keeps each one wide enough for its name.
-            ThemeChoice.entries.chunked(2).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    row.forEach { t -> Swatch(t, t == theme, appearance, Modifier.weight(1f)) { settings.setTheme(t) } }
-                    if (row.size == 1) Box(Modifier.weight(1f))
+            Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ThemeChoice.entries.chunked(2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        row.forEach { t -> Swatch(t, t == theme, appearance, Modifier.weight(1f)) { settings.setTheme(t) } }
+                        if (row.size == 1) Box(Modifier.weight(1f))
+                    }
                 }
             }
             Section("Appearance")
@@ -94,14 +99,14 @@ private fun Swatch(t: ThemeChoice, selected: Boolean, appearance: Appearance, mo
     val dark = when (appearance) { Appearance.System -> androidx.compose.foundation.isSystemInDarkTheme(); Appearance.Light -> false; Appearance.Dark -> true }
     val s = t.scheme(dark)
     Card(
-        modifier.selectable(selected, onClick = onClick, role = Role.RadioButton),
+        modifier.selectable(selected, onClick = onClick, role = Role.RadioButton).semantics { stateDescription = if (selected) "Selected" else "Not selected" },
         colors = CardDefaults.cardColors(containerColor = s.surface, contentColor = s.onSurface),
         border = BorderStroke(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MiniBoard(t.board)
             Column(Modifier.weight(1f)) {
-                Text(t.label + if (selected) " (selected)" else "", style = MaterialTheme.typography.titleSmall)
+                Text(t.label, style = MaterialTheme.typography.titleSmall)
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(s.primary, s.secondary, s.tertiary).forEach { Box(Modifier.size(16.dp).clip(CircleShape).background(it)) }
                 }
@@ -112,7 +117,7 @@ private fun Swatch(t: ThemeChoice, selected: Boolean, appearance: Appearance, mo
 
 @Composable
 private fun MiniBoard(b: BoardColors) {
-    Column(Modifier.clip(MaterialTheme.shapes.extraSmall)) {
+    Column(Modifier.clip(MaterialTheme.shapes.extraSmall).clearAndSetSemantics { }) { // decorative
         Row { Box(Modifier.size(20.dp).background(b.light)); Box(Modifier.size(20.dp).background(b.dark)) }
         Row { Box(Modifier.size(20.dp).background(b.dark)); Box(Modifier.size(20.dp).background(b.light)) }
     }
