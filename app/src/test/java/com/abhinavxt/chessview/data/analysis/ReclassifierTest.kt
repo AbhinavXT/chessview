@@ -79,6 +79,25 @@ class ReclassifierTest {
         assertEquals(snapshot.second, puzzles.rows)
     }
 
+    @Test fun currentLabelsAreNotRewrittenOnlyCausesAre() = runTest {
+        val current = old.mapIndexed { i, r -> r.copy(classification = classifyGame(old) { false }[i]?.name) }
+        val noPuzzles = Analysis(current, GameAnalysisEntity(1, "Stockfish", 12, 5, 2))
+        Reclassifier(noPuzzles, Puzzles(emptyList()), { false }).run()
+        assertEquals(0, noPuzzles.writes)
+        assertEquals(CLASSIFIER_VERSION, noPuzzles.game.classifierVersion)
+
+        val withPuzzle = Analysis(current, GameAnalysisEntity(1, "Stockfish", 12, 5, 2))
+        val puzzles = Puzzles(listOf(PuzzleEntity(1, 2, current[2].fen, "g1f3", "BLUNDER", 20.0, "d2d4", "d2d4", "d2d4", 5)))
+        Reclassifier(withPuzzle, puzzles, { false }).run()
+        assertEquals(0, withPuzzle.writes)
+        assertNotNull(puzzles.rows.single().cause)
+    }
+
+    @Test fun badRowDoesNotFailTheTags() {
+        val bad = old.mapIndexed { i, r -> if (i == 2) r.copy(fen = "garbage") else r }
+        puzzleTags(bad, 2, null) // must not throw
+    }
+
     @Test fun skipsAGameThatIsBeingReanalysed() = runTest {
         val analysis = Analysis(old, GameAnalysisEntity(1, "Stockfish", 12, null, 1)) // completedAt cleared by a new run
         val ids = object : AnalysisDao by analysis { override suspend fun completedGameIdsBelow(version: Int) = listOf(1L) }

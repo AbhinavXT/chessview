@@ -63,7 +63,7 @@ interface PuzzleDao {
     @Query("UPDATE puzzles SET myReason = :reason WHERE gameId = :gameId AND ply = :ply")
     suspend fun setReason(gameId: Long, ply: Int, reason: String?)
 
-    @Query("DELETE FROM puzzles WHERE gameId = :gameId AND attempts = 0 AND ply NOT IN (:keep)")
+    @Query("DELETE FROM puzzles WHERE gameId = :gameId AND attempts = 0 AND myReason IS NULL AND ply NOT IN (:keep)")
     suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>)
 
     @Transaction

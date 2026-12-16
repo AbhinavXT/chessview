@@ -41,10 +41,11 @@ fun puzzleCandidates(game: GameEntity, plies: List<PlyAnalysisEntity>, me: Strin
 fun puzzleTags(plies: List<PlyAnalysisEntity>, ply: Int, phases: List<Phase>?): Triple<String?, String?, String?> {
     val before = plies.getOrNull(ply)
     val after = plies.getOrNull(ply + 1)
-    val kind = if (before == null || after == null) null else explain(before, after, parseClassification(before.classification))?.kind?.name
+    // One unreadable row must not fail the whole game (the Reclassifier would roll back and retry every launch).
+    val kind = if (before == null || after == null) null else try { explain(before, after, parseClassification(before.classification))?.kind?.name } catch (_: RuntimeException) { null }
     // No clock or time spent: the cause never depends on them (they only add a fact line).
     val cause = if (before == null || after == null) null
-    else insight(plies.getOrNull(ply - 1), before, after, parseClassification(before.classification), null, null).cause?.name
+    else try { insight(plies.getOrNull(ply - 1), before, after, parseClassification(before.classification), null, null).cause?.name } catch (_: RuntimeException) { null }
     return Triple(kind, phases?.getOrNull(ply)?.name, cause)
 }
 
