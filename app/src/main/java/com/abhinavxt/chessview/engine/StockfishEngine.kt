@@ -10,6 +10,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -57,6 +59,7 @@ class StockfishEngine(
      * Top [n] moves (1..256), best first, White POV. Same serialisation, timeout and crash rules as [analyse].
      * Lines can differ by one depth when movetime stops the search early: callers must check [EngineEval.depth] per line.
      * [onUpdate], if given, is called on the engine dispatcher once per completed depth with the lines so far (White POV).
+     * It must not block: its run time counts toward the search cap.
      */
     suspend fun analyseLines(
         fen: String,
@@ -99,6 +102,10 @@ class StockfishEngine(
         } catch (e: IOException) {
             kill()
             throw e as? EngineCrashedException ?: EngineCrashedException("engine IO failed: ${e.message}")
+        } catch (e: Throwable) {
+            // e.g. a throwing onUpdate: the search is still running, so stop it before the next caller reads its lines
+            if (!bestSeen) withContext(NonCancellable) { stopAndDrain() }
+            throw e
         }
     }
 
@@ -144,6 +151,7 @@ class StockfishEngine(
         val last = HashMap<Int, UciInfo>() // latest info per multipv index
         var best: UciBestMove? = null
         var emittedDepth = 0
+        val ctx = currentCoroutineContext()
         val lineCount = if (onUpdate == null) n else minOf(n, runCatching { Position.fromFen(fen).legalMoves().size }.getOrDefault(n))
         bestSeen = false
         val finished = withTimeoutOrNull(limits.maxMillis + SEARCH_GRACE_MS) {
@@ -154,6 +162,7 @@ class StockfishEngine(
                     // The last line completing a depth means lines 1..lineCount are all at that depth.
                     if (onUpdate != null && idx == lineCount && info.depth > emittedDepth) {
                         emittedDepth = info.depth
+                        ctx.ensureActive()
                         onUpdate((1..lineCount).mapNotNull { i -> last[i]?.let { toWhitePov(fen, it, it.pv.firstOrNull()) } })
                     }
                 }

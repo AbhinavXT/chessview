@@ -415,6 +415,24 @@ class StockfishEngineTest {
         assertEquals(listOf(1, 1), updates.map { it.size })
         assertEquals(-1, updates[0][0].mateWhite)
     }
+
+    @Test
+    fun throwingOnUpdateStopsSearchAndNextSearchIsClean() = runTest {
+        var goes = 0
+        val p = FakeProcess(script({
+            if (++goes == 1) it.reply("info depth 1 score cp 10 pv e2e4")
+            else it.reply("info depth 1 score cp 99 pv d2d4", "bestmove d2d4")
+        }, stop = { it.reply("info depth 2 score cp 11 pv e2e4", "bestmove e2e4") }))
+        val e = engine(p).first
+        try {
+            e.analyseLines(START, 1, SearchLimits.EXPLORE) { throw IllegalStateException("boom") }
+            fail("expected exception")
+        } catch (_: IllegalStateException) {
+        }
+        val r = e.analyse(START)
+        assertEquals(99, r.cpWhite)
+        assertEquals("d2d4", r.bestMove)
+    }
 }
 
 // Black Ka8 is stalemated by Qb6, so h7h6 is the only legal move (h5 is blocked by the knight)
