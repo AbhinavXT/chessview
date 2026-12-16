@@ -11,9 +11,10 @@ class OpeningTree(val maxPlies: Int = 20, val idCap: Int = 50) {
     class Node {
         internal val kids = HashMap<String, Node>()
         var wdl = Wdl(); internal set
-        internal val games = ArrayList<Pair<Long, Long>>() // (endTime, id), at most idCap
+        // Parallel primitive arrays (endTime, id), at most idCap used: no boxing per game.
+        internal var times = LongArray(2); internal var ids = LongArray(2); internal var size = 0
         /** Newest first. */
-        val gameIds: List<Long> get() = games.sortedByDescending { it.first }.map { it.second }
+        val gameIds: List<Long> get() = (0 until size).sortedByDescending { times[it] }.map { ids[it] }
     }
 
     private val root = Node()
@@ -29,12 +30,25 @@ class OpeningTree(val maxPlies: Int = 20, val idCap: Int = 50) {
 
     private fun record(n: Node, id: Long, t: Long, o: Outcome) {
         n.wdl += o
-        n.games.add(t to id)
-        if (n.games.size > idCap) n.games.remove(n.games.minBy { it.first })
+        if (n.size < idCap) {
+            if (n.size == n.ids.size) { n.ids = n.ids.copyOf(n.size * 2); n.times = n.times.copyOf(n.size * 2) }
+            n.ids[n.size] = id; n.times[n.size] = t; n.size++
+        } else {
+            var m = 0
+            for (i in 1 until n.size) if (n.times[i] < n.times[m]) m = i
+            if (t >= n.times[m]) { n.ids[m] = id; n.times[m] = t } // else the new game is the oldest: drop it
+        }
     }
 
     /** Null when no game reached [path]. */
     fun node(path: List<String>): Node? = path.fold<String, Node?>(root) { n, san -> n?.kids?.get(san) }
+
+    /** The longest leading part of [path] that exists in the tree. */
+    fun existingPrefix(path: List<String>): List<String> {
+        var n = root
+        for ((i, san) in path.withIndex()) n = n.kids[san] ?: return path.take(i)
+        return path
+    }
 
     /** Next moves after [path], most played first. */
     fun children(path: List<String>): List<Pair<String, Node>> =

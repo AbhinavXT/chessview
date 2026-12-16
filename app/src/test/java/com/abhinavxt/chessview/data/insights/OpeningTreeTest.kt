@@ -51,6 +51,14 @@ class OpeningTreeTest {
         assertEquals(1, t.node(listOf("e4", "e5", "Nf3", "Nc6"))!!.wdl.total)
     }
 
+    @Test fun existingPrefixTrims() {
+        val t = OpeningTree()
+        t.add(1, 1, Outcome.Win, listOf("e4", "e5", "Nf3"))
+        assertEquals(listOf("e4", "e5"), t.existingPrefix(listOf("e4", "e5", "Bc4", "Bc5")))
+        assertEquals(listOf("e4", "e5", "Nf3"), t.existingPrefix(listOf("e4", "e5", "Nf3")))
+        assertEquals(emptyList<String>(), t.existingPrefix(listOf("d4")))
+    }
+
     @Test fun moveTextFormat() {
         assertEquals("1. e4 c5 2. Nf3", moveText(listOf("e4", "c5", "Nf3")))
         assertEquals("", moveText(emptyList()))

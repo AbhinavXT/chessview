@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.chess.START_FEN
@@ -67,7 +68,20 @@ fun OpeningExplorerScreen(vm: OpeningExplorerViewModel, games: List<MyGame>?, on
                 contentPadding = PaddingValues(Spacing.l, p.calculateTopPadding() + Spacing.s, Spacing.l, p.calculateBottomPadding() + Spacing.l),
                 verticalArrangement = Arrangement.spacedBy(Spacing.s),
             ) {
-                items(ids.mapNotNull { byId[it] }, key = { it.url }) { g -> GameCard(g, onClick = { onOpenGame(g.url) }) }
+                val shownGames = ids.mapNotNull { byId[it] }
+                item(key = "label") {
+                    val total = node?.wdl?.total ?: 0
+                    Text(
+                        when {
+                            games == null -> "Loading games..."
+                            shownGames.isEmpty() -> "No games to show"
+                            total > ids.size -> "Newest ${ids.size} of $total"
+                            else -> "$total games"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                items(shownGames, key = { it.url }) { g -> GameCard(g, onClick = { onOpenGame(g.url) }) }
             }
             return@Scaffold
         }
@@ -111,7 +125,7 @@ fun OpeningExplorerScreen(vm: OpeningExplorerViewModel, games: List<MyGame>?, on
                         }
                         items(kids, key = { it.first }) { (san, n) ->
                             Row(
-                                Modifier.fillMaxWidth().clickable { vm.play(san) }.padding(horizontal = Spacing.l, vertical = Spacing.m),
+                                Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.play(san) }.padding(horizontal = Spacing.l, vertical = Spacing.m),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.m),
                             ) {
