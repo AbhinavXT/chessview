@@ -131,6 +131,9 @@ import com.abhinavxt.chessview.data.analysis.bookExit
 import com.abhinavxt.chessview.data.analysis.gamesInOpening
 import com.abhinavxt.chessview.ui.screens.review.bookLine
 import com.abhinavxt.chessview.data.insights.moveSpent
+import com.abhinavxt.chessview.data.insights.clockBefore
+import com.abhinavxt.chessview.data.analysis.Insight
+import com.abhinavxt.chessview.data.analysis.insight
 import com.abhinavxt.chessview.ui.screens.review.KeyFilter
 import com.abhinavxt.chessview.ui.screens.review.className
 import com.abhinavxt.chessview.ui.screens.review.indexInClass
@@ -304,6 +307,19 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
         val b = byPly[rs.cur - 1]; val a = byPly[rs.cur]
         if (b == null || a == null) null else runCatching { explain(b, a, lastClass) }.getOrNull()
     }
+    // Mine only (the lines say "your move"); off the main thread because threats() plays out every reply.
+    val myFlaw = lastClass?.isFlaw == true && (rs.cur - 1) % 2 == 0 == (g.side == Side.White)
+    val insight by produceState<Insight?>(null, byPly, rs.cur, lastClass, pgn, myFlaw) {
+        val b = byPly[rs.cur - 1]; val a = byPly[rs.cur]
+        value = if (!myFlaw || b == null || a == null) null else withContext(Dispatchers.Default) {
+            val clock = pgn?.let { clockBefore(it, g.entity.timeControl).getOrNull(rs.cur - 1) }
+            val base = g.entity.timeControl.takeIf { !it.startsWith("1/") }?.substringBefore('+')?.toIntOrNull()
+            insight(byPly[rs.cur - 2], b, a, lastClass, spent.getOrNull(rs.cur - 1), clock, base)
+        }
+    }
+    val marks = remember(insight, v != null || retryWaiting) {
+        if (v != null || retryWaiting) emptySet() else insight?.marks.orEmpty().map(::sqIndex).toSet()
+    }
     val green = classificationColour(Classification.BEST)
     val red = classificationColour(Classification.BLUNDER)
     val arrowPly = rs.plies.getOrNull(rs.cur - 1)?.uci
@@ -322,7 +338,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
             val live = v != null && !retryAtBase
             val bar = if (live) ready?.let { it.cp to it.mate } ?: evalHold ?: (row?.cp to row?.mate) else row?.cp to row?.mate
             EvalBar(bar.first, bar.second, whiteToMove, flipped, Modifier.width(EvalBarWidth).fillMaxHeight())
-            ChessBoard(showFen, flipped, Modifier.size(side), boardHighlight, selected = input.selected, targets = input.targets, onSquareTap = input.onTap, arrows = arrows)
+            ChessBoard(showFen, flipped, Modifier.size(side), boardHighlight, selected = input.selected, targets = input.targets, marks = marks, onSquareTap = input.onTap, arrows = arrows)
         }
     }
     val analyseItem: LazyListScope.() -> Unit = {
@@ -406,7 +422,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
             }
         } else item {
             MoveCard(
-                rs.cur - 1, sans.getOrNull(rs.cur - 1), byPly[rs.cur - 1], row, explanation, rs.rows.isNotEmpty(), spent.getOrNull(rs.cur - 1), bookText.takeIf { exit?.ply == rs.cur },
+                rs.cur - 1, sans.getOrNull(rs.cur - 1), byPly[rs.cur - 1], row, explanation, rs.rows.isNotEmpty(), spent.getOrNull(rs.cur - 1), bookText.takeIf { exit?.ply == rs.cur }, insight,
                 onShowBest = { open(rs.cur - 1, engineVariation(rs.cur - 1, rs.fenAt(rs.cur - 1), pvOf(prevRow), LineSource.ENGINE_BEST)) }.takeIf { flaw && pvOf(prevRow).isNotEmpty() },
                 onAllowed = { open(rs.cur, engineVariation(rs.cur, rs.fen, pvOf(row), LineSource.ENGINE_REFUTATION)) }.takeIf { flaw && pvOf(row).isNotEmpty() },
                 onRetry = { rs.onSelect(rs.cur - 1); retryBase = rs.cur - 1 }.takeIf { flaw && mine && lastClass in RETRYABLE },
