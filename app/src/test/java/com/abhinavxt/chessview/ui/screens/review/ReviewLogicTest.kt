@@ -51,4 +51,22 @@ class ReviewLogicTest {
         assertEquals("1… e5", moveLabel(1, "e5"))
         assertEquals("12… Qxb7", moveLabel(23, "Qxb7"))
     }
+
+    @Test fun scoreChangeIsAlwaysWhitePointOfView() {
+        // White blunders: +1.0 -> -1.5
+        assertEquals("+1.0 → −1.5", scoreChangeText(100, null, -150, null, whiteMoved = true))
+        // Black blunders (8...b6): White's score goes -1.0 -> +1.5, shown the same way
+        assertEquals("−1.0 → +1.5", scoreChangeText(-100, null, 150, null, whiteMoved = false))
+        // mate scores stay White POV too
+        assertEquals("+M3 → −M2", scoreChangeText(null, 3, null, -2, whiteMoved = true))
+        assertEquals("−M3 → +M2", scoreChangeText(null, -3, null, 2, whiteMoved = false))
+        // mate 0 is the side to move being mated: Black moved and mated White
+        assertEquals("−1.0 → −#", scoreChangeText(-100, null, null, 0, whiteMoved = false))
+    }
+
+    @Test fun analysisEstimateFromPositionCount() {
+        assertEquals("under a minute", analysisEstimate(46, false))
+        assertEquals("about 3 min", analysisEstimate(46, true))
+        assertEquals("about 10 min", analysisEstimate(150, true))
+    }
 }

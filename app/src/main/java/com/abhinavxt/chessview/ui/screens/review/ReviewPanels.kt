@@ -1,5 +1,14 @@
 package com.abhinavxt.chessview.ui.screens.review
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,7 +42,6 @@ import com.abhinavxt.chessview.ui.components.EngineLine
 import com.abhinavxt.chessview.ui.components.EngineLines
 import com.abhinavxt.chessview.ui.components.bestLine
 import com.abhinavxt.chessview.ui.components.classificationColour
-import com.abhinavxt.chessview.ui.components.evalText
 import com.abhinavxt.chessview.ui.components.formatAccuracy
 import com.abhinavxt.chessview.ui.components.labelName
 import com.abhinavxt.chessview.ui.theme.Numeric
@@ -66,7 +74,7 @@ internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, afte
         val name = moveLabel(index, san ?: before?.san ?: "")
         if (c == null || before == null) {
             Text(name, style = MaterialTheme.typography.titleMedium)
-            if (!analysed) Text("Not analysed yet. Analyse the game to see how this move was rated.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!analysed) Text("Move not classified yet — analyse the game to rate every move", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@ReviewCard
         }
         val colour = classificationColour(c)
@@ -78,16 +86,26 @@ internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, afte
             }
             if (after != null && c != Classification.BEST && c != Classification.GOOD) {
                 val whiteMoved = before.fen.split(' ').getOrNull(1) != "b"
-                val a = evalText(before.cp, before.mate, whiteMoved, whiteMoved)
-                val b = evalText(after.cp, after.mate, whiteMoved, !whiteMoved)
-                Text("$a → $b", style = MaterialTheme.typography.titleSmall.merge(Numeric), color = colour)
+                Text(scoreChangeText(before.cp, before.mate, after.cp, after.mate, whiteMoved), style = MaterialTheme.typography.titleSmall.merge(Numeric), color = colour)
             }
         }
         val better = remember(before) { before.bestMove?.let { bestLine(before.fen, it, 1).ifEmpty { null } } }
         if (better != null && c != Classification.BEST && c != Classification.GOOD) {
             Text("Better was $better", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            if (c != null) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l), verticalAlignment = Alignment.CenterVertically) {
+                LegendDot(classificationColour(Classification.BLUNDER), "Played")
+                LegendDot(classificationColour(Classification.BEST), "Better")
+            }
         }
         explanation?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+@Composable
+private fun LegendDot(colour: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Box(Modifier.size(10.dp).background(colour, CircleShape))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -173,6 +191,9 @@ internal fun AnalyseCard(
     standardRules: Boolean, running: Boolean, done: Int, total: Int, complete: Boolean, started: Boolean,
     mode: Pair<String, Int>?, error: String?, onAnalyse: (deep: Boolean) -> Unit,
 ) {
+    var wasRunning by remember { mutableStateOf(false) }
+    var justFinished by remember { mutableStateOf(false) }
+    LaunchedEffect(running) { if (running) wasRunning = true else if (wasRunning) justFinished = true }
     ReviewCard {
         Text("Analysis", style = MaterialTheme.typography.titleMedium)
         when {
@@ -183,12 +204,12 @@ internal fun AnalyseCard(
             }
             complete -> {
                 Text(
-                    mode?.let { "${it.first} analysis, depth ${it.second}" } ?: "Analysed",
+                    (mode?.let { "${it.first} analysis, depth ${it.second}" } ?: "Analysed") + if (justFinished) ". Analysis finished, results updated." else "",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (mode?.first != "Deep") {
                     OutlinedButton({ onAnalyse(true) }) { Text("Analyse deeper") }
-                    Text("A deeper search takes about 10 minutes and can change some ratings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("A deeper search takes ${analysisEstimate(total, true)} and can change some ratings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             else -> {
@@ -201,7 +222,7 @@ internal fun AnalyseCard(
                     Button({ onAnalyse(false) }) { Text(if (error != null) "Retry" else "Analyse (Quick)") }
                     OutlinedButton({ onAnalyse(true) }) { Text("Analyse (Deep)") }
                 }
-                Text("Quick takes about 3 minutes, Deep about 10.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Quick takes ${analysisEstimate(total, false)}, Deep ${analysisEstimate(total, true)}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

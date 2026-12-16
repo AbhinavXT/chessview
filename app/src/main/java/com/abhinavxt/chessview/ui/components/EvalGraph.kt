@@ -81,7 +81,7 @@ fun EvalGraph(
     Canvas(
         modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = desc }
             .pointerInput(n) { detectTapGestures { onSelect(plyAt(it.x, size.width.toFloat(), n)) } }
-            .pointerInput(n) { detectHorizontalDragGestures { change, _ -> onSelect(plyAt(change.position.x, size.width.toFloat(), n)) } },
+            .pointerInput(n) { detectHorizontalDragGestures { change, _ -> change.consume(); onSelect(plyAt(change.position.x, size.width.toFloat(), n)) } },
     ) {
         fun x(i: Int) = if (n <= 1) size.width / 2 else size.width * i / (n - 1)
         fun y(v: Float) = size.height * (1 - v / 100f)
