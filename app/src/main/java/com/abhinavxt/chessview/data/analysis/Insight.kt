@@ -10,9 +10,9 @@ import com.abhinavxt.chessview.chess.threats
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.insights.Spent
 
-enum class Cause { HUNG_PIECE, IGNORED_THREAT, LAST_MOVE_BLINDNESS, ALLOWED_TACTIC, MISSED_TACTIC, BAD_TRADE, POSITIONAL }
+enum class Cause { HUNG_PIECE, IGNORED_THREAT, LAST_MOVE_BLINDNESS, ALLOWED_TACTIC, MISSED_TACTIC, BAD_TRADE, POSITIONAL, UNKNOWN }
 
-/** [cause] is null for a non-flaw, or when the reply line is missing and nothing else explains it. [lines] are ordered plain-English facts (at most 4), [marks] squares to ring, [refutation] the opponent's reply line in UCI. */
+/** [cause] is null only for a non-flaw; UNKNOWN (no tip) when the reply line is missing and nothing else explains it. [lines] are ordered plain-English facts (at most 4), [marks] squares to ring, [refutation] the opponent's reply line in UCI. */
 data class Insight(val cause: Cause?, val lines: List<String>, val tip: String?, val marks: Set<String>, val refutation: List<String>)
 
 private const val MAX_LINES = 4
@@ -109,7 +109,7 @@ private fun build(
     val lastTo = prev?.move?.takeIf(::uciOk)?.substring(2, 4)
     val blind = lastTo != null && reply != null && (reply.substring(0, 2) == lastTo || replyTo == lastTo || threat?.uci?.substring(0, 2) == lastTo)
 
-    // No reply line and nothing else matched: the cause is unknown, not "positional".
+    // No reply line and nothing else matched: UNKNOWN, not "positional".
     val cause = when {
         replyTo != null && replyTo in newlyHanging || (expl?.kind == ExplanationKind.HANGS_PIECE && threat == null) -> Cause.HUNG_PIECE
         threat != null -> Cause.IGNORED_THREAT
@@ -118,7 +118,7 @@ private fun build(
         expl?.kind in ALLOWED -> Cause.ALLOWED_TACTIC
         expl?.kind == ExplanationKind.BAD_CAPTURE -> Cause.BAD_TRADE
         matedIn -> Cause.ALLOWED_TACTIC
-        swing == null -> null
+        swing == null -> Cause.UNKNOWN
         swing > -MIN_SWING -> Cause.POSITIONAL
         else -> Cause.ALLOWED_TACTIC
     }
@@ -157,5 +157,5 @@ private fun build(
     )
     // Budget: the win-chance line and time lines are kept; the other facts fill what is left, in order.
     val lines = facts.distinct().take(MAX_LINES - time.size - (if (change != null) 1 else 0)) + listOfNotNull(change) + time
-    return Insight(cause, lines, cause?.let { TIPS.getValue(it) }, marks, refutation)
+    return Insight(cause, lines, TIPS[cause], marks, refutation)
 }

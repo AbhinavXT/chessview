@@ -88,7 +88,7 @@ class InsightTest {
 
     @Test fun missingReplyLineIsNotCalledPositional() {
         val i = run("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", "a1a2", best = "a1a8", afterCp = -200, cls = MISTAKE)
-        assertNull(i.cause); assertNull(i.tip)
+        assertEquals(Cause.UNKNOWN, i.cause); assertNull(i.tip)
         assertTrue(i.lines.toString(), i.lines.none { it.contains("No material") })
         assertEquals("The engine preferred Ra8+.", i.lines[0])
         assertTrue(i.lines.last().startsWith("Your move Ra2 dropped"))
