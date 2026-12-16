@@ -61,6 +61,8 @@ import com.abhinavxt.chessview.ui.screens.review.LinesPanel
 import com.abhinavxt.chessview.ui.screens.review.MoveCard
 import com.abhinavxt.chessview.ui.screens.review.ReviewCard
 import com.abhinavxt.chessview.ui.screens.review.SummaryCard
+import com.abhinavxt.chessview.ui.screens.review.FocusCard
+import com.abhinavxt.chessview.ui.screens.review.focusCardUi
 import com.abhinavxt.chessview.ui.screens.review.analysisMode
 import com.abhinavxt.chessview.ui.screens.review.arrowsFor
 import com.abhinavxt.chessview.ui.screens.review.runProgress
@@ -221,6 +223,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val n = review?.plies?.size ?: 0
     var variation by rememberSaveable(g.url, stateSaver = VariationSaver) { mutableStateOf<Variation?>(null) }
     var retryBase by rememberSaveable(g.url) { mutableStateOf<Int?>(null) } // set while a Retry is open
+    val focusData by remember(me) { vm.focusData(me) }.collectAsStateWithLifecycle(null)
     // Any main-line choice (strip, list, graph, steps, key moments) leaves the side line.
     val rs = ReviewState(g, review, (sel ?: n).coerceIn(0, n), { variation = null; retryBase = null; sel = it.coerceIn(0, n) }, onAnalyse)
     val v = variation
@@ -357,6 +360,14 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
         if (cv != null) { if (d < 0 && cv.idx < 0) { variation = null; retryBase = null } else variation = cv.step(d) }
     }
     val cards: LazyListScope.(Boolean) -> Unit = { landscape ->
+        val fd = focusData
+        if (fd != null && rs.plies.isNotEmpty()) item {
+            val mineSide = { i: Int -> i % 2 == 0 == (g.side == Side.White) }
+            val ui = remember(fd, g.entity.id, summary != null, sans, labels) {
+                focusCardUi(g.entity.id, fd.focus, fd.results, summary != null, { moveLabel(it, sans.getOrNull(it) ?: "") }, { mineSide(it) && labels.getOrNull(it) in RETRYABLE })
+            }
+            if (ui != null) FocusCard(ui, rs.onSelect) { ply -> rs.onSelect(ply); retryBase = ply }
+        }
         val prevRow = byPly[rs.cur - 1]
         val flaw = lastClass?.isFlaw == true && prevRow != null
         val mine = (rs.cur - 1) % 2 == 0 == (g.side == Side.White)
