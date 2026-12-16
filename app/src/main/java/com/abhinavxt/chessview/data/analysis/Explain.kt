@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.data.analysis
 
+import com.abhinavxt.chessview.chess.Pin
 import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.chess.VALUE
 import com.abhinavxt.chessview.chess.forkTargets
@@ -48,7 +49,7 @@ private fun forkText(pos: Position, uci: String, targets: List<String>): String 
 
 /**
  * The hangs and fork rules treat absolutely pinned pieces as unable to capture or defend (see isHanging); relative
- * pins are ignored. Missed mate, fork and pin fire only for a MISTAKE or BLUNDER (the stricter reading: an inaccuracy that still
+ * pins (to the queen) are not, since such a piece can legally move. Missed mate, fork and pin fire only for a MISTAKE or BLUNDER (the stricter reading: an inaccuracy that still
  * keeps the mate or the win is not worth a "missed" claim).
  *
  * One plain-language reason for a move, or null. [before] is the row of the position the move was played from and
@@ -144,7 +145,7 @@ private fun missedPin(before: PlyAnalysisEntity, after: PlyAnalysisEntity, playe
     // Absolute pins come first; a pin to the queen needs the same evidence, and the line may take the pinned piece or the queen.
     val third = bestLine.getOrNull(2)?.substring(2, 4)
     val pin = newPins(pos, best).firstOrNull { third == it.pinned }?.let { it to "king" }
-        ?: newQueenPins(pos, best).firstOrNull { third == it.pinned || third == it.king }?.let { it to "queen" }
+        ?: newQueenPins(pos, best).firstOrNull { takesPinTarget(before.fen, bestLine, it) }?.let { it to "queen" }
         ?: return null
     val gain = materialSwing(before.fen, bestLine, 3) ?: return null
     if (gain < MIN_MATERIAL_SWING) return null
@@ -155,6 +156,17 @@ private fun missedPin(before: PlyAnalysisEntity, after: PlyAnalysisEntity, playe
     return Explanation(ExplanationKind.MISSED_PIN, "Missed a pin: ${sanLine(before.fen, listOf(best))} pins the $name on ${p.pinned} to the $target", best)
 }
 
+/** The third ply of [line] (played from [fen]) captures the piece [pin] pins or the queen it pins to, as they stood after the first ply. */
+private fun takesPinTarget(fen: String, line: List<String>, pin: Pin): Boolean {
+    val third = line.getOrNull(2) ?: return false
+    val sq = third.substring(2, 4)
+    val start = Position.fromFen(fen).play(line[0])
+    val now = start.play(line[1])
+    val piece = now.pieceAt(sq) ?: return false
+    return (sq == pin.pinned && piece == start.pieceAt(pin.pinned)) ||
+        (sq == pin.target && piece.uppercaseChar() == 'Q' && piece == start.pieceAt(pin.target))
+}
+
 /** The opponent's best reply pins a piece to our queen and its line wins material by taking the pinned piece or the queen. */
 private fun allowsQueenPin(after: PlyAnalysisEntity): Explanation? {
     val best = after.bestMove ?: return null
@@ -162,7 +174,7 @@ private fun allowsQueenPin(after: PlyAnalysisEntity): Explanation? {
     val line = pv(after)
     if (line.firstOrNull() != best) return null
     val third = line.getOrNull(2)?.substring(2, 4)
-    val pin = newQueenPins(pos, best).firstOrNull { third == it.pinned || third == it.king } ?: return null
+    val pin = newQueenPins(pos, best).firstOrNull { takesPinTarget(after.fen, line, it) } ?: return null
     val gain = materialSwing(after.fen, line, 3) ?: return null
     if (gain < MIN_MATERIAL_SWING) return null
     val name = NAMES.getValue(pos.pieceAt(pin.pinned)!!.uppercaseChar())

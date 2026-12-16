@@ -12,10 +12,10 @@ fun material(pos: Position, white: Boolean): Int =
 private fun attackerValue(pos: Position, sq: String) = pos.pieceAt(sq)!!.let { if (it.uppercaseChar() == 'K') 100 else value(it) }
 
 /**
- * [pinned] cannot leave the line between [king] and [pinner] (inclusive of the pinner) without exposing the king.
- * For a relative pin [king] is the square of the queen instead: the piece may legally move, but it costs the queen.
+ * [pinned] cannot leave the line between [target] and [pinner] (inclusive of the pinner) without exposing the king.
+ * For a relative pin [target] is the square of the queen instead: the piece may legally move, but it costs the queen.
  */
-data class Pin(val pinned: String, val pinner: String, val king: String)
+data class Pin(val pinned: String, val pinner: String, val target: String)
 
 private val RAYS = listOf(-1 to -1, -1 to 1, 1 to -1, 1 to 1, -1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
@@ -29,20 +29,20 @@ fun absolutePins(pos: Position, white: Boolean): List<Pin> = squares()
  */
 fun relativePins(pos: Position, white: Boolean): List<Pin> = squares()
     .filter { pos.pieceAt(it) == if (white) 'Q' else 'q' }.flatMap { pinsTo(pos, white, it, "B", "R") }
-    .filter { value(pos.pieceAt(it.pinned)!!) < 9 }
+    .filter { pos.pieceAt(it.pinned)!!.uppercaseChar() != 'K' && value(pos.pieceAt(it.pinned)!!) < 9 }
 
-private fun pinsTo(pos: Position, white: Boolean, king: String, diagonal: String, straight: String): List<Pin> {
+private fun pinsTo(pos: Position, white: Boolean, target: String, diagonal: String, straight: String): List<Pin> {
     val out = ArrayList<Pin>()
     for ((dr, dc) in RAYS) {
         val kinds = if (dr != 0 && dc != 0) diagonal else straight
         var mine: String? = null
-        var c = king[0] + dc; var r = king[1] + dr * -1 // rank grows upwards, dr is in board rows
+        var c = target[0] + dc; var r = target[1] + dr * -1 // rank grows upwards, dr is in board rows
         while (c in 'a'..'h' && r in '1'..'8') {
             val sq = "$c$r"
             val p = pos.pieceAt(sq)
             if (p != null) {
                 if (p.isUpperCase() == white) { if (mine != null) break; mine = sq }
-                else { if (mine != null && p.uppercaseChar() in kinds) out.add(Pin(mine, sq, king)); break }
+                else { if (mine != null && p.uppercaseChar() in kinds) out.add(Pin(mine, sq, target)); break }
             }
             c += dc; r += dr * -1
         }
@@ -51,7 +51,7 @@ private fun pinsTo(pos: Position, white: Boolean, king: String, diagonal: String
 }
 
 private fun onPinLine(pin: Pin, sq: String): Boolean {
-    val (kf, kr) = pin.king[0] to pin.king[1]
+    val (kf, kr) = pin.target[0] to pin.target[1]
     val (pf, pr) = pin.pinner[0] to pin.pinner[1]
     val df = (pf - kf).coerceIn(-1, 1); val dr = (pr - kr).coerceIn(-1, 1)
     var c = kf + df; var r = kr + dr
