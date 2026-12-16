@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.data.learn
 
+import com.abhinavxt.chessview.data.database.ExplorerRow
 import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.database.LessonDao
 import com.abhinavxt.chessview.data.database.LessonFocusEntity
@@ -155,5 +156,66 @@ class LessonEvaluatorTest {
         dao.focus += LessonFocusEntity("me", "DEVELOP_CASTLE", 50, true, null)
         LessonBackfill(dao, evaluator(dao, setOf("me"), mapOf(LessonId.DEVELOP_CASTLE to ok))).run()
         assertNotNull(dao.focus.single()) ; assertNull(dao.focus.single().learnedAt)
+    }
+
+    @Test fun repertoireHoldsOnlyEarlierGamesAndGrowsIncrementally() = runTest {
+        val dao = FakeDao(MutableList(3) { game(it + 1L, 10L * (it + 1)) })
+        val all = dao.games.map { ExplorerRow(it.id, it.endTime, "1. e4 e5", "win") }
+        val pages = mutableListOf<Pair<Long, Long>>() // cursors the evaluator asked from
+        val seen = mutableListOf<Int>()
+        val check = LessonCheck { seen += it.repertoire!!.node(emptyList())!!.wdl.total; ok.check(it) }
+        val e = LessonEvaluator(dao, { rows }, { setOf("me") }, checks = mapOf(LessonId.REPERTOIRE to check),
+            earlierGames = { _, _, at, ai, bt, bi, _ ->
+                pages += at to ai
+                all.filter { (it.endTime > at || it.endTime == at && it.id > ai) && (it.endTime < bt || it.endTime == bt && it.id < bi) }
+            })
+        dao.games.forEach { e.evaluate(it) }
+        assertEquals(listOf(0, 1, 2), seen)
+        assertEquals(listOf(Long.MIN_VALUE to Long.MIN_VALUE), pages.filter { it.first == Long.MIN_VALUE }.distinct()) // only the first run starts from scratch
+        e.evaluate(dao.games[0]) // an older game than the cursor: rebuilt from nothing
+        assertEquals(0, seen.last())
+    }
+
+    private fun rep(id: Long, pgn: String = "1. e4 e5") = ExplorerRow(id, id * 10, pgn, "win")
+    private fun filtered(all: List<ExplorerRow>, at: Long, ai: Long, bt: Long, bi: Long) =
+        all.filter { (it.endTime > at || it.endTime == at && it.id > ai) && (it.endTime < bt || it.endTime == bt && it.id < bi) }
+
+    @Test fun aRepertoireFailureStoresNoRepertoireResultButTheOthers() = runTest {
+        val dao = FakeDao(mutableListOf(game(1, 10)))
+        val checks = mapOf(LessonId.REPERTOIRE to ok, LessonId.NO_HANGING to ok)
+        LessonEvaluator(dao, { rows }, { setOf("me") }, checks = checks, earlierGames = { _, _, _, _, _, _, _ -> error("db") }).evaluate(dao.games[0])
+        assertEquals(listOf("NO_HANGING"), dao.results.map { it.lessonId })
+    }
+
+    @Test fun aPoisonPgnIsSkippedAndNothingIsCountedTwice() = runTest {
+        val dao = FakeDao(MutableList(4) { game(it + 1L, 10L * (it + 1)) })
+        val all = listOf(rep(1), rep(2, "1. e4 e5"), rep(3))
+        var poison = true
+        val seen = mutableListOf<Int>()
+        val check = LessonCheck { seen += it.repertoire!!.node(emptyList())!!.wdl.total; ok.check(it) }
+        val e = LessonEvaluator(dao, { rows }, { setOf("me") }, checks = mapOf(LessonId.REPERTOIRE to check),
+            earlierGames = { _, _, at, ai, bt, bi, _ ->
+                filtered(all, at, ai, bt, bi).map { if (it.id == 2L && poison) it.copy(pgn = "[Event") else it }
+            })
+        e.evaluate(dao.games[3])
+        poison = false
+        e.evaluate(dao.games[3])
+        assertEquals(listOf(2, 2), seen) // game 2 unreadable: skipped, and the second call adds nothing again
+    }
+
+    @Test fun anOlderGameUsesAThrowawayTreeAndLeavesTheCacheAlone() = runTest {
+        val dao = FakeDao(MutableList(3) { game(it + 1L, 10L * (it + 1)) })
+        val all = dao.games.map { rep(it.id) }
+        val seen = mutableListOf<Int>()
+        val check = LessonCheck { seen += it.repertoire!!.node(emptyList())!!.wdl.total; ok.check(it) }
+        var asked = 0
+        val e = LessonEvaluator(dao, { rows }, { setOf("me") }, checks = mapOf(LessonId.REPERTOIRE to check),
+            earlierGames = { _, _, at, ai, bt, bi, _ -> asked++; filtered(all, at, ai, bt, bi) })
+        e.evaluate(dao.games[2]); e.evaluate(dao.games[0]); e.evaluate(dao.games[2])
+        assertEquals(listOf(2, 0, 2), seen)
+        assertEquals(1, filtered(all, Long.MIN_VALUE, Long.MIN_VALUE, 30, 3).size - 1) // sanity of the fake
+        val before = asked
+        e.evaluate(dao.games[2])
+        assertEquals(before + 1, asked) // cache intact: one empty page, no rebuild
     }
 }

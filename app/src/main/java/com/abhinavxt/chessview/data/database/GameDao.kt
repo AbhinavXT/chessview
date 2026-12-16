@@ -50,6 +50,16 @@ interface GameDao {
             "OR (:white = 0 AND blackUsername = :username COLLATE NOCASE)) ORDER BY id LIMIT :limit",
     )
     suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int): List<ExplorerRow>
+
+    /** Games of [username] on one colour strictly between the cursors (endTime, id), oldest first: the lesson repertoire's source. */
+    @Query(
+        "SELECT id, endTime, pgn, CASE WHEN :white = 1 THEN whiteResult ELSE blackResult END AS result FROM games " +
+            "WHERE rules = 'chess' AND (endTime > :afterTime OR (endTime = :afterTime AND id > :afterId)) " +
+            "AND (endTime < :beforeTime OR (endTime = :beforeTime AND id < :beforeId)) " +
+            "AND ((:white = 1 AND whiteUsername = :username COLLATE NOCASE) OR (:white = 0 AND blackUsername = :username COLLATE NOCASE)) " +
+            "ORDER BY endTime, id LIMIT :limit",
+    )
+    suspend fun gamesBetween(username: String, white: Boolean, afterTime: Long, afterId: Long, beforeTime: Long, beforeId: Long, limit: Int): List<ExplorerRow>
     @Query(
         "SELECT * FROM games WHERE rules = 'chess' AND (whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE) " +
             "AND id NOT IN (SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",
