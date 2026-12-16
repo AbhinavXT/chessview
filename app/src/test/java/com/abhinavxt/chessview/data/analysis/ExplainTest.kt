@@ -218,4 +218,29 @@ class ExplainTest {
         val p = case("7k/6n1/8/4r3/8/8/1B6/4K3 w - - 0 1", "e1d1", best = "b2e5", pv = "b2e5 h8g8 e5g7", afterBest = "g7e6").explain(BLUNDER)!!
         assertEquals(MISSED_PIN, p.kind)
     }
+
+    // ---- pins to the queen
+    private val qPinW = "3qk3/8/5n2/8/8/8/8/2B3K1 w - - 0 1" // Bg5 pins Nf6 to Qd8, then Bxf6
+    private val qPinB = "2b1k3/8/8/8/8/5N2/8/3QK3 w - - 0 1" // ...Bg4 would pin Nf3 to Qd1
+
+    @Test fun missedQueenPin() {
+        val e = case(qPinW, "g1f1", best = "c1g5", pv = "c1g5 e8f8 g5f6", afterBest = "f6e4").explain(BLUNDER)!!
+        assertEquals(MISSED_PIN, e.kind); assertEquals("Missed a pin: Bg5 pins the knight on f6 to the queen", e.text); assertEquals("c1g5", e.arrow)
+        assertNull(case(qPinW, "g1f1", best = "c1g5", pv = "c1g5 e8f8 g5f6", afterBest = "f6e4").explain(INACCURACY))
+        // The line does not capture: no pin text.
+        assertNull(case(qPinW, "g1f1", best = "c1g5", pv = "c1g5 e8f8", afterBest = "f6e4").explain(BLUNDER)?.takeIf { it.kind == MISSED_PIN })
+        // Swing below the threshold (a pawn pinned to the queen is worth too little).
+        val pawn = "3qk3/8/5p2/8/8/8/8/2B3K1 w - - 0 1"
+        assertNull(case(pawn, "g1f1", best = "c1g5", pv = "c1g5 e8f8 g5f6", afterBest = "f6f5").explain(BLUNDER)?.takeIf { it.kind == MISSED_PIN })
+    }
+
+    @Test fun allowsQueenPin() {
+        val e = case(qPinB, "e1f1", best = "c8g4", afterBest = "c8g4", afterPv = "c8g4 f1e1 g4f3").explain(BLUNDER)!!
+        assertEquals(ALLOWS_PIN, e.kind); assertEquals("This allows …Bg4, pinning the knight on f3 to the queen", e.text); assertEquals("c8g4", e.arrow)
+        // The line does not capture the pinned piece or the queen.
+        val quiet = case(qPinB, "e1f1", best = "c8g4", afterBest = "c8g4", afterPv = "c8g4 f1e1").explain(BLUNDER)
+        assertEquals(ALLOWS, quiet!!.kind)
+        // Not for a mere inaccuracy.
+        assertNull(case(qPinB, "e1f1", best = "c8g4", afterBest = "c8g4", afterPv = "c8g4 f1e1 g4f3").explain(INACCURACY))
+    }
 }

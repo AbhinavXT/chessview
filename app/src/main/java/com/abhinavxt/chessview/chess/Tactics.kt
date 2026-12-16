@@ -11,17 +11,30 @@ fun material(pos: Position, white: Boolean): Int =
 /** A king can only capture an undefended piece, so as an attacker it counts as the most expensive one. */
 private fun attackerValue(pos: Position, sq: String) = pos.pieceAt(sq)!!.let { if (it.uppercaseChar() == 'K') 100 else value(it) }
 
-/** [pinned] cannot leave the line between [king] and [pinner] (inclusive of the pinner) without exposing the king. */
+/**
+ * [pinned] cannot leave the line between [king] and [pinner] (inclusive of the pinner) without exposing the king.
+ * For a relative pin [king] is the square of the queen instead: the piece may legally move, but it costs the queen.
+ */
 data class Pin(val pinned: String, val pinner: String, val king: String)
 
 private val RAYS = listOf(-1 to -1, -1 to 1, 1 to -1, 1 to 1, -1 to 0, 1 to 0, 0 to -1, 0 to 1)
 
 /** Absolute pins against [white]'s king: one own piece between the king and an enemy bishop, rook or queen that x-rays it. */
-fun absolutePins(pos: Position, white: Boolean): List<Pin> {
-    val king = squares().firstOrNull { pos.pieceAt(it) == if (white) 'K' else 'k' } ?: return emptyList()
+fun absolutePins(pos: Position, white: Boolean): List<Pin> = squares()
+    .filter { pos.pieceAt(it) == if (white) 'K' else 'k' }.flatMap { pinsTo(pos, white, it, "BQ", "RQ") }
+
+/**
+ * Relative pins against [white]'s queen: a non-queen piece between the queen and an enemy bishop or rook that x-rays it.
+ * A queen pinner is excluded (it would be worth as much as the target), as is a pinned queen. Pawns are included.
+ */
+fun relativePins(pos: Position, white: Boolean): List<Pin> = squares()
+    .filter { pos.pieceAt(it) == if (white) 'Q' else 'q' }.flatMap { pinsTo(pos, white, it, "B", "R") }
+    .filter { value(pos.pieceAt(it.pinned)!!) < 9 }
+
+private fun pinsTo(pos: Position, white: Boolean, king: String, diagonal: String, straight: String): List<Pin> {
     val out = ArrayList<Pin>()
     for ((dr, dc) in RAYS) {
-        val kinds = if (dr != 0 && dc != 0) "BQ" else "RQ"
+        val kinds = if (dr != 0 && dc != 0) diagonal else straight
         var mine: String? = null
         var c = king[0] + dc; var r = king[1] + dr * -1 // rank grows upwards, dr is in board rows
         while (c in 'a'..'h' && r in '1'..'8') {
@@ -62,13 +75,18 @@ fun isHanging(pos: Position, sq: String): Boolean {
 }
 
 /** Enemy pieces (worth at least a knight) that [uci] newly pins to their king with the moved piece, or empty. */
-fun newPins(pos: Position, uci: String): List<Pin> {
+fun newPins(pos: Position, uci: String): List<Pin> = newPinsBy(pos, uci, ::absolutePins)
+
+/** Like [newPins] but pins to the enemy queen (see [relativePins]). */
+fun newQueenPins(pos: Position, uci: String): List<Pin> = newPinsBy(pos, uci, ::relativePins)
+
+private fun newPinsBy(pos: Position, uci: String, pinsOf: (Position, Boolean) -> List<Pin>): List<Pin> {
     if (uci !in pos.legalMoves()) return emptyList()
     val next = pos.play(uci)
     val to = uci.substring(2, 4)
     if (isHanging(next, to) || next.isCheck()) return emptyList() // a check must be answered, so nothing is pinned in practice
-    val old = absolutePins(pos, !pos.whiteToMove).map { it.pinned }
-    return absolutePins(next, !pos.whiteToMove).filter { it.pinner == to && it.pinned !in old && value(next.pieceAt(it.pinned)!!) >= 3 }
+    val old = pinsOf(pos, !pos.whiteToMove).map { it.pinned }
+    return pinsOf(next, !pos.whiteToMove).filter { it.pinner == to && it.pinned !in old && value(next.pieceAt(it.pinned)!!) >= 3 }
 }
 
 /**
