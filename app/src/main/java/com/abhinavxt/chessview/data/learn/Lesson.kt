@@ -23,3 +23,20 @@ object LessonRules {
     const val MAX_EVIDENCE = 5
     const val MAX_BAD_AFTER_LOW_CLOCK = 3
 }
+
+sealed interface Practice {
+    data class LichessTheme(val theme: String, val label: String) : Practice
+    data class Drill(val drillId: String) : Practice
+    data object RepertoireDrill : Practice
+    data object YourExamples : Practice
+}
+
+/** A position written for a lesson. [move] is the move to find, in UCI, when there is one. */
+data class Example(val fen: String, val caption: String, val move: String? = null)
+
+/** Static lesson text, in our own words. [how] is the checklist to run at the board; [checkedHow] repeats the checker's wording. */
+data class Lesson(
+    val id: LessonId, val area: Area, val title: String, val rule: String, val why: String,
+    val how: List<String>, val mistakes: List<String>, val checkedHow: String,
+    val practice: List<Practice>, val examples: List<Example>, val learnAfter: Int,
+)
