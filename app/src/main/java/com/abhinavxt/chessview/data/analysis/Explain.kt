@@ -18,16 +18,16 @@ data class Explanation(val kind: ExplanationKind, val text: String, val arrow: S
 
 private const val MIN_HANGING_VALUE = 3 // a minor piece or better
 private const val MIN_MATERIAL_SWING = 2 // two pawns' worth
-private val NAMES = mapOf('P' to "pawn", 'N' to "knight", 'B' to "bishop", 'R' to "rook", 'Q' to "queen", 'K' to "king")
+internal val NAMES = mapOf('P' to "pawn", 'N' to "knight", 'B' to "bishop", 'R' to "rook", 'Q' to "queen", 'K' to "king")
 
 /** True when a White-POV [mate] score (0 = side to move is mated) is a win for the given colour. */
 private fun mateFavours(mate: Int?, whiteToMove: Boolean, forWhite: Boolean): Boolean =
     mate != null && (if (mate == 0) !whiteToMove else mate > 0) == forWhite
 
-private fun pv(row: PlyAnalysisEntity) = row.pv.split(' ').filter { it.isNotEmpty() }
+internal fun pv(row: PlyAnalysisEntity) = row.pv.split(' ').filter { it.isNotEmpty() }
 
 /** SAN of [ucis] played from [fen], as a player writes it: only a line that starts with Black gets a leading ellipsis. */
-private fun sanLine(fen: String, ucis: List<String>): String {
+internal fun sanLine(fen: String, ucis: List<String>): String {
     var pos = Position.fromFen(fen)
     val lead = if (pos.whiteToMove) "" else "…"
     return lead + ucis.joinToString(" ") { u -> pos.uciToSan(u).also { pos = pos.play(u) } }

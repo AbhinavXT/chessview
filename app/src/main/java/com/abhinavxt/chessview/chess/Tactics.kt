@@ -126,3 +126,44 @@ fun materialSwing(fen: String, moves: List<String>, plies: Int): Int? = try {
         diff(pos) - before
     }
 } catch (_: IllegalArgumentException) { null }
+
+enum class ThreatKind { MATE, WIN_PIECE, FORK }
+
+/** A move the opponent would play if it were their turn: [targets] are our squares it wins or hits (empty for mate). */
+data class Threat(val uci: String, val kind: ThreatKind, val targets: List<String>)
+
+/** [fen] with the other side to move and no en passant square. */
+fun passTurn(fen: String): String =
+    fen.split(' ').toMutableList().also { it[1] = if (it[1] == "w") "b" else "w"; if (it.size > 3) it[3] = "-" }.joinToString(" ")
+
+/**
+ * What the side NOT to move in [fen] threatens: mate in one, taking a hanging piece worth a minor or more, or a fork
+ * that hits the king or a minor piece or better. Empty when the side to move is in check.
+ * shortcut: no SEE, only [isHanging]; upgrade if the tags look wrong on real games.
+ */
+fun threats(fen: String): List<Threat> {
+    if (Position.fromFen(fen).isCheck()) return emptyList()
+    val pos = Position.fromFen(passTurn(fen))
+    return pos.legalMoves().mapNotNull { m ->
+        val to = m.substring(2, 4)
+        val next = pos.play(m)
+        val taken = pos.pieceAt(to)
+        val forks = forkTargets(pos, m)
+        when {
+            next.isCheck() && next.legalMoves().isEmpty() -> Threat(m, ThreatKind.MATE, emptyList())
+            taken != null && value(taken) >= 3 && isHanging(pos, to) -> Threat(m, ThreatKind.WIN_PIECE, listOf(to))
+            forks.size >= 2 && forks.any { pos.pieceAt(it)!!.uppercaseChar() == 'K' || value(pos.pieceAt(it)!!) >= 3 } ->
+                Threat(m, ThreatKind.FORK, forks)
+            else -> null
+        }
+    }
+}
+
+/** [white]'s pieces worth a minor or more: [hanging] ones see [isHanging]; [loose] ones are not hanging but have no defender. */
+data class Loose(val hanging: List<String>, val loose: List<String>)
+
+fun looseSquares(pos: Position, white: Boolean): Loose {
+    val mine = squares().filter { sq -> pos.pieceAt(sq)?.let { it.isUpperCase() == white && value(it) >= 3 } == true }
+    val hanging = mine.filter { isHanging(pos, it) }
+    return Loose(hanging, (mine - hanging.toSet()).filter { legalAttackers(pos, it, white).isEmpty() })
+}

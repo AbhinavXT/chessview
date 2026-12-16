@@ -46,4 +46,11 @@ class ClocksTest {
         val p = pgn("1. e4 {[%clk 0:09:57]} ; see e5 Nf3 here\n1... e5 {[%clk 0:09:50]}")
         assertEquals(listOf(8, 15), moveTimes(p, "600+5"))
     }
+
+    @Test fun clockBeforeIsTheOwnPreviousClock() {
+        val p = pgn("1. e4 {[%clk 0:09:57]} 1... e5 {[%clk 0:09:50]} 2. Nf3 {[%clk 0:09:50.5]} 2... Nc6 {[%clk 0:09:40]} 1-0")
+        assertEquals(listOf(600, 600, 597, 590), clockBefore(p, "600+5"))
+        assertEquals(listOf(null, null, null, null), clockBefore(p, "1/86400"))
+        assertEquals(listOf(600, 600, null, 590), clockBefore(pgn("1. e4 e5 {[%clk 0:09:50]} 2. Nf3 Nc6"), "600+5"))
+    }
 }
