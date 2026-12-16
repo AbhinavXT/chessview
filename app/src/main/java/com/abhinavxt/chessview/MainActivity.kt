@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
     private val viewModel: GamesViewModel by viewModels {
         viewModelFactory { initializer { GamesViewModel(container.gameRepository, container.playerRepository, container.analysisHost,
-            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }, openingBook = { container.openingBook }, onImported = container::autoAnalyse) } }
+            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }, openingBook = { container.openingBook }, lessonDao = container.lessonDao, onImported = container::autoAnalyse) } }
     }
 
     private val puzzlesViewModel: PuzzlesViewModel by viewModels {
@@ -70,7 +70,8 @@ class MainActivity : ComponentActivity() {
     private val openRequest = mutableStateOf<Route.Game?>(null)
 
     private fun readIntent(i: Intent?) {
-        val url = i?.getStringExtra(FocusNotifier.EXTRA_URL) ?: return
+        if (i == null || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return // a recents relaunch replays old extras
+        val url = i.getStringExtra(FocusNotifier.EXTRA_URL) ?: return
         openRequest.value = Route.Game(url, i.getIntExtra(FocusNotifier.EXTRA_PLY, -1).takeIf { it >= 0 })
         i.removeExtra(FocusNotifier.EXTRA_URL)
     }

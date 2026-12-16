@@ -81,6 +81,9 @@ data class Review(
     val standardRules: Boolean,
 )
 
+/** [results] are every result of the player's own side, newest first. */
+data class FocusData(val focus: List<com.abhinavxt.chessview.data.database.LessonFocusEntity>, val results: List<com.abhinavxt.chessview.data.database.LessonResultEntity>)
+
 const val BATCH_SIZE = 20
 
 /** What the engine-lines panel shows for the position last requested. */
@@ -267,8 +270,9 @@ class GamesViewModel(
     private val saveShowLines: (Boolean) -> Unit = {},
     /** The opening book; the first call loads it, so call off the main thread. */
     val openingBook: () -> com.abhinavxt.chessview.data.analysis.OpeningBook? = { null },
-    /** Called with the player's name after an import that added games. */
-    private val onImported: (String) -> Unit = {},
+    private val lessonDao: com.abhinavxt.chessview.data.database.LessonDao? = null,
+    /** Called with the player's name and the import's start time (ms) after an import that added games. */
+    private val onImported: (String, Long) -> Unit = { _, _ -> },
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
     private val active = players.active
@@ -480,6 +484,12 @@ class GamesViewModel(
         }
     }
 
+    /** The focus lessons and the results of [username]'s own side, for the review's focus card. */
+    fun focusData(username: String): Flow<FocusData?> {
+        val dao = lessonDao ?: return flowOf(null)
+        return combine(dao.observeFocus(username), dao.observeResultsOf(username), ::FocusData)
+    }
+
     private suspend fun replayed(pgn: String): List<Ply> = withContext(Dispatchers.Default) {
         synchronized(pliesCache) { pliesCache[pgn] } ?: (replayOrNull(pgn) ?: emptyList()).also { synchronized(pliesCache) { pliesCache[pgn] = it } }
     }
@@ -544,10 +554,11 @@ class GamesViewModel(
         _importState.value = ImportUiState.Running(username, null)
         importUser = username
         importJob = viewModelScope.launch {
+            val started = System.currentTimeMillis()
             _importState.value = try {
                 val n = repo.importGames(username) { _importState.value = ImportUiState.Running(username, it) }
                 onComplete()
-                if (n > 0) onImported(username)
+                if (n > 0) onImported(username, started)
                 if (quietImport && n == 0) ImportUiState.Idle else ImportUiState.Done(n)
             } catch (e: IOException) {
                 onError(e)

@@ -69,7 +69,7 @@ class PuzzlesViewModelTest {
         override suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = emptyList<com.abhinavxt.chessview.data.database.ExplorerRow>()
         override fun observeSignature(username: String): Flow<String> = flowOf("")
         override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> { askedUnanalysed += username; return emptyList() }
-        override suspend fun unanalysedSince(username: String, since: Long, limit: Int): List<GameEntity> = emptyList()
+        override suspend fun unanalysedSince(username: String, since: Long, importedFrom: Long, limit: Int): List<GameEntity> = emptyList()
         override suspend fun archives() = emptyList<com.abhinavxt.chessview.data.database.ArchiveEntity>()
         override suspend fun insertGames(games: List<GameEntity>) = TODO()
         override suspend fun upsertArchive(archive: com.abhinavxt.chessview.data.database.ArchiveEntity) = TODO()

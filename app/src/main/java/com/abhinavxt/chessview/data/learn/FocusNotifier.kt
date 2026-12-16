@@ -10,13 +10,15 @@ import androidx.core.app.NotificationManagerCompat
 import com.abhinavxt.chessview.MainActivity
 import com.abhinavxt.chessview.R
 import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.insights.outcomeOf
 
 /** Posts the "Focus results" notification; silently does nothing when notifications are not allowed. */
 class FocusNotifier(private val context: Context) {
     @android.annotation.SuppressLint("MissingPermission") // areNotificationsEnabled() is checked below
-    fun notify(game: GameEntity, owner: String, verdicts: List<ActiveVerdict>) {
-        val opponent = if (game.whiteUsername.equals(owner, true)) game.blackUsername else game.whiteUsername
-        val note = focusNote(opponent, verdicts) ?: return
+    fun notify(game: GameEntity, owner: String, verdicts: List<ActiveVerdict>, learned: List<LessonId>) {
+        val white = game.whiteUsername.equals(owner, true)
+        val opponent = if (white) game.blackUsername else game.whiteUsername
+        val note = focusNote(opponent, verdicts, outcomeOf(if (white) game.whiteResult else game.blackResult), learned) ?: return
         val nm = NotificationManagerCompat.from(context)
         if (!nm.areNotificationsEnabled()) return
         context.getSystemService(NotificationManager::class.java)
@@ -26,7 +28,7 @@ class FocusNotifier(private val context: Context) {
             .putExtra(EXTRA_URL, game.url).apply { note.ply?.let { putExtra(EXTRA_PLY, it) } }
         val pi = PendingIntent.getActivity(context, game.id.toInt(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(NOTE_BASE + game.id.toInt(), NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_sync).setContentTitle(note.title).setContentText(note.text)
+            .setSmallIcon(R.drawable.ic_sync).setContentTitle(note.title).setContentText(note.text.lines().first()).setStyle(NotificationCompat.BigTextStyle().bigText(note.text))
             .setContentIntent(pi).setAutoCancel(true).build())
     }
 
