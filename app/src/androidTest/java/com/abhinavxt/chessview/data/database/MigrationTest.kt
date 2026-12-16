@@ -101,4 +101,21 @@ class MigrationTest {
             assertEquals(2, it.getInt(3)); assertEquals(1700000900L, it.getLong(4)); assertEquals(true, it.isNull(5)); assertEquals(true, it.isNull(6))
         }
     }
+
+    @Test fun migrate6To7KeepsPuzzlesAndAddsNullCauseAndReason() {
+        helper.createDatabase("migration-test-7", 6).apply {
+            execSQL(
+                "INSERT INTO games VALUES (1,'https://www.chess.com/game/live/1','1. e4 e5',1700000000,'rapid','600','chess',1," +
+                    "'start','end','2im2im',1200,'win','opp',1180,'checkmated',NULL,NULL,'arch',1700000100)",
+            )
+            execSQL("INSERT INTO puzzles VALUES (1,1,'fen','e2e4','blunder',0.3,'d2d4','d2d4','d2d4 d7d5',1700000200,3,2,'FAILED',1700000250,2,1700000900,'FORK','MIDDLEGAME')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("migration-test-7", 7, true)
+        db.query("SELECT attempts, failures, lastResult, box, dueAt, kind, phase, cause, myReason FROM puzzles").use {
+            it.moveToFirst(); assertEquals(3, it.getInt(0)); assertEquals(2, it.getInt(1)); assertEquals("FAILED", it.getString(2))
+            assertEquals(2, it.getInt(3)); assertEquals(1700000900L, it.getLong(4)); assertEquals("FORK", it.getString(5)); assertEquals("MIDDLEGAME", it.getString(6))
+            assertEquals(true, it.isNull(7)); assertEquals(true, it.isNull(8))
+        }
+    }
 }

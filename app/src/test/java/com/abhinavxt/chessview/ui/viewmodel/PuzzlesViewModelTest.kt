@@ -51,8 +51,9 @@ class PuzzlesViewModelTest {
         override suspend fun insertNew(puzzles: List<PuzzleEntity>) = TODO()
         override suspend fun updateContent(
             gameId: Long, ply: Int, fen: String, played: String, classification: String,
-            winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?,
+            winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?, cause: String?,
         ) = TODO()
+        override suspend fun setReason(gameId: Long, ply: Int, reason: String?) = TODO()
         override suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>) = TODO()
     }
 

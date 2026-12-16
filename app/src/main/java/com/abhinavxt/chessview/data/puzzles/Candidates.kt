@@ -4,6 +4,7 @@ import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.analysis.Phase
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
 import com.abhinavxt.chessview.data.analysis.explain
+import com.abhinavxt.chessview.data.analysis.insight
 import com.abhinavxt.chessview.data.analysis.parseClassification
 import com.abhinavxt.chessview.data.analysis.winDrop
 import com.abhinavxt.chessview.data.analysis.winPercent
@@ -36,12 +37,15 @@ fun puzzleCandidates(game: GameEntity, plies: List<PlyAnalysisEntity>, me: Strin
     }
 }
 
-/** (kind, phase) tags of the puzzle at [ply]; [plies] is the full sorted game and [phases] its per-row phases. Null parts when unknown. */
-fun puzzleTags(plies: List<PlyAnalysisEntity>, ply: Int, phases: List<Phase>?): Pair<String?, String?> {
+/** (kind, phase, cause) tags of the puzzle at [ply]; [plies] is the full sorted game and [phases] its per-row phases. Null parts when unknown. */
+fun puzzleTags(plies: List<PlyAnalysisEntity>, ply: Int, phases: List<Phase>?): Triple<String?, String?, String?> {
     val before = plies.getOrNull(ply)
     val after = plies.getOrNull(ply + 1)
     val kind = if (before == null || after == null) null else explain(before, after, parseClassification(before.classification))?.kind?.name
-    return kind to phases?.getOrNull(ply)?.name
+    // No clock or time spent: the cause never depends on them (they only add a fact line).
+    val cause = if (before == null || after == null) null
+    else insight(plies.getOrNull(ply - 1), before, after, parseClassification(before.classification), null, null).cause?.name
+    return Triple(kind, phases?.getOrNull(ply)?.name, cause)
 }
 
 /** UCI moves of [lines] (best first) within ACCEPT win% of the best line, for the side to move in [fen]. */

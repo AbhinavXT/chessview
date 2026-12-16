@@ -43,9 +43,9 @@ class Reclassifier(
             analysis.upsertPlies(updated)
             val phases = summarise(updated)?.phases
             for (p in puzzles.forGame(id)) {
-                val (kind, phase) = puzzleTags(updated, p.ply, phases)
+                val (kind, phase, cause) = puzzleTags(updated, p.ply, phases)
                 val cls = updated.getOrNull(p.ply)?.classification ?: p.classification
-                puzzles.updateContent(id, p.ply, p.fen, p.played, cls, p.winDrop, p.solution, p.accepted, p.pv, kind, phase)
+                puzzles.updateContent(id, p.ply, p.fen, p.played, cls, p.winDrop, p.solution, p.accepted, p.pv, kind, phase, cause)
             }
         }
         analysis.setClassifierVersion(id, CLASSIFIER_VERSION)
