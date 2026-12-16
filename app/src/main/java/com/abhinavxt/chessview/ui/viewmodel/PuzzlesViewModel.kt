@@ -225,7 +225,11 @@ class PuzzlesViewModel(
     }
 
     /** A session of [SESSION_SIZE] from one group: due first, then practice. */
-    fun startGroupSession(group: PuzzleGroup, onReady: () -> Unit = {}) = start(onReady) { sessionFrom(group.puzzles, now(), SESSION_SIZE) }
+    fun startGroupSession(group: PuzzleGroup, onReady: () -> Unit = {}) = start(onReady) {
+        // Re-read so box and dueAt are current, not the snapshot the list was built from.
+        val keys = group.puzzles.map { it.gameId to it.ply }.toSet()
+        sessionFrom(puzzleDao.mine(active.value).filter { (it.gameId to it.ply) in keys }, now(), SESSION_SIZE)
+    }
 
     private fun start(onReady: () -> Unit, load: suspend () -> List<PuzzleEntity>) {
         if (starting) return // a double tap must not start (and navigate) twice

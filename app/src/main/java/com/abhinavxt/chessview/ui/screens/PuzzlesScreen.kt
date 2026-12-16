@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.FilterChip
 import com.abhinavxt.chessview.data.puzzles.GroupBy
 import com.abhinavxt.chessview.data.puzzles.PuzzleGroup
@@ -226,12 +227,13 @@ private fun GroupsCard(by: GroupBy, onBy: (GroupBy) -> Unit, groups: List<Puzzle
                 FilterChip(by == g, { onBy(g) }, { Text(label) })
             }
         }
+        if (groups.isEmpty()) Text("Your puzzles appear here after analysing games", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         groups.forEach { g ->
-            Row(Modifier.fillMaxWidth().clickable { onStart(g) }.padding(vertical = Spacing.s), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Practise ${g.name}", role = Role.Button) { onStart(g) }.padding(vertical = Spacing.s), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text(g.name, style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "${g.total} puzzles · ${g.due} due" + (g.solvedPct?.let { " · $it% solved" } ?: ""),
+                        "${g.total} puzzles · ${g.due} due" + (g.solvedPct?.let { " · first try $it%" } ?: ""),
                         style = MaterialTheme.typography.bodySmall.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

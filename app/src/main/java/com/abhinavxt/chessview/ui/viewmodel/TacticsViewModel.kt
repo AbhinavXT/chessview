@@ -114,6 +114,7 @@ class TacticsViewModel(
     /** Retry after a failed first-run import. */
     fun retryImport() = startImport()
     private var theme: String? = null
+    private var sessionBoost: Map<String, Int>? = null // computed once per session, not per puzzle
     private var job: Job? = null
     private val served = HashSet<String>()
     private var reviews = 0
@@ -133,7 +134,7 @@ class TacticsViewModel(
     fun ensureStarted(theme: String?) {
         if (_ui.value.phase != TPhase.IDLE) return
         this.theme = theme
-        served.clear(); reviews = 0
+        served.clear(); reviews = 0; sessionBoost = null
         resetSession()
         next()
     }
@@ -182,7 +183,7 @@ class TacticsViewModel(
         val fixed = theme
         if (fixed != null) return pickIn(fixed, r, exclude)
         val stats = themeStats(dao.observeAttempted().first().map { Triple(it.themes, it.attempts, it.failures) })
-        val boosts = boost()
+        val boosts = sessionBoost ?: boost().also { sessionBoost = it }
         val candidates = NAMES.keys.toMutableList()
         while (candidates.isNotEmpty()) {
             val th = pickTheme(stats, candidates, random, boosts) ?: return null

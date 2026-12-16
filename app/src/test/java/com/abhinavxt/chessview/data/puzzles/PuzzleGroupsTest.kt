@@ -54,10 +54,10 @@ class PuzzleGroupsTest {
     @Test fun recommendRanksAndWords() {
         val r = recommend(mapOf("MISSED_FORK" to 7, "ALLOWS_MATE" to 4, "HANGS_PIECE" to 4, "ALLOWS_FORK" to 2, "MISSED_PIN" to 1), mapOf("ENDGAME" to 9))
         assertEquals(listOf("endgame", "fork", "defensiveMove"), r.map { it.theme }) // ties: table order (ALLOWS_MATE first)
-        assertEquals("You struggled in 9 endgames", r[0].reason)
-        assertEquals("You missed 7 forks in your last 50 games", r[1].reason)
-        assertEquals("You allowed 4 mates in your last 50 games", r[2].reason)
-        assertEquals("You missed 1 pin in your last 50 games", recommend(mapOf("MISSED_PIN" to 1)).single().reason)
+        assertEquals("9 of your recent mistakes were in the endgame", r[0].reason)
+        assertEquals("You missed 7 forks in your recent games", r[1].reason)
+        assertEquals("You allowed 4 mates in your recent games", r[2].reason)
+        assertEquals("You missed 1 pin in your recent games", recommend(mapOf("MISSED_PIN" to 1)).single().reason)
     }
 
     @Test fun recommendEmpty() {

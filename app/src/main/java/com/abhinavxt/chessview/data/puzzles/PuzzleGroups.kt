@@ -81,7 +81,7 @@ val KIND_THEMES = mapOf(
 private val PHASE_THEMES = mapOf(Phase.ENDGAME to "endgame", Phase.OPENING to "opening")
 
 private fun reason(kind: ExplanationKind, n: Int): String {
-    fun c(one: String, many: String) = "${if (n == 1) one else many} in your last $RECENT_GAMES games"
+    fun c(one: String, many: String) = "${if (n == 1) one else many} in your recent games"
     return when (kind) {
         ExplanationKind.MISSED_MATE -> "You missed " + c("1 mate", "$n mates")
         ExplanationKind.ALLOWS_MATE -> "You allowed " + c("1 mate", "$n mates")
@@ -108,7 +108,7 @@ fun recommend(kindCounts: Map<String, Int>, phaseCounts: Map<String, Int> = empt
         if (n > 0) Recommendation(themes.first(), n, reason(k, n), themes) else null
     } + PHASE_THEMES.mapNotNull { (p, tag) ->
         val n = phaseCounts[p.name] ?: 0
-        if (n > 0) Recommendation(tag, n, "You struggled in $n ${if (p == Phase.ENDGAME) (if (n == 1) "endgame" else "endgames") else (if (n == 1) "opening" else "openings")}") else null
+        if (n > 0) Recommendation(tag, n, "$n of your recent mistakes ${if (n == 1) "was" else "were"} in the ${if (p == Phase.ENDGAME) "endgame" else "opening"}") else null
     }
     return all.sortedByDescending { it.count }.distinctBy { it.theme }.take(3)
 }
