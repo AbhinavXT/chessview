@@ -74,6 +74,7 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit) {
             Section("About")
             Text("ChessView ${version}".trim(), style = MaterialTheme.typography.bodyMedium)
             Text("Licensed GPL-3. Analysis by Stockfish (sf_19).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Chess pieces: cburnett set by Colin M.L. Burnett (GPLv2+ / BSD / GFDL).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box(Modifier.size(16.dp))
         }
     }

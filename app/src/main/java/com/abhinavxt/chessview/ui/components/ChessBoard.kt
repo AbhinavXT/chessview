@@ -1,6 +1,22 @@
 package com.abhinavxt.chessview.ui.components
 
-import androidx.compose.foundation.Canvas
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.abhinavxt.chessview.R
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,8 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -28,10 +42,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.abhinavxt.chessview.ui.theme.ChessviewTheme
 import com.abhinavxt.chessview.ui.theme.LocalBoardColors
-import com.abhinavxt.chessview.ui.theme.PieceBlackFill
-import com.abhinavxt.chessview.ui.theme.PieceBlackStroke
-import com.abhinavxt.chessview.ui.theme.PieceWhiteFill
-import com.abhinavxt.chessview.ui.theme.PieceWhiteStroke
 
 /** 64 entries, index 0 = a8, row-major; FEN letters (uppercase = White), null = empty. Junk input yields empty squares. */
 internal fun parsePlacement(fen: String): List<Char?> {
@@ -71,13 +81,34 @@ internal fun arrowGeometry(uci: String, flipped: Boolean, size: Float): Pair<Off
     return if (from == to) null else from to to
 }
 
-private fun glyph(c: Char): String = when (c.lowercaseChar()) {
-    'k' -> "♚"
-    'q' -> "♛"
-    'r' -> "♜"
-    'b' -> "♝"
-    'n' -> "♞"
-    else -> "♟︎" // VS15 keeps the pawn from rendering as emoji
+private val PIECE_RES = mapOf(
+    'K' to R.drawable.piece_wk, 'Q' to R.drawable.piece_wq, 'R' to R.drawable.piece_wr, 'B' to R.drawable.piece_wb, 'N' to R.drawable.piece_wn, 'P' to R.drawable.piece_wp,
+    'k' to R.drawable.piece_bk, 'q' to R.drawable.piece_bq, 'r' to R.drawable.piece_br, 'b' to R.drawable.piece_bb, 'n' to R.drawable.piece_bn, 'p' to R.drawable.piece_bp,
+)
+
+private const val SLIDE_MS = 180
+private val BoardShape = RoundedCornerShape(10.dp)
+
+/** Arrow as one closed outline (round tail, shaft, head) so translucency does not double up where parts overlap. */
+private fun arrowPath(from: Offset, to: Offset, sq: Float): Path {
+    val d = (to - from).let { it / it.getDistance() }
+    val n = Offset(-d.y, d.x)
+    val w = sq * 0.075f
+    val headLen = sq * 0.38f
+    val neck = to - d * headLen
+    val tail = from + d * (sq * 0.2f)
+    val a = Math.toDegrees(kotlin.math.atan2(d.y.toDouble(), d.x.toDouble())).toFloat()
+    return Path().apply {
+        moveTo(tail.x - n.x * w, tail.y - n.y * w)
+        lineTo(neck.x - n.x * w, neck.y - n.y * w)
+        lineTo(neck.x - n.x * headLen * 0.6f, neck.y - n.y * headLen * 0.6f)
+        lineTo(to.x, to.y)
+        lineTo(neck.x + n.x * headLen * 0.6f, neck.y + n.y * headLen * 0.6f)
+        lineTo(neck.x + n.x * w, neck.y + n.y * w)
+        lineTo(tail.x + n.x * w, tail.y + n.y * w)
+        arcTo(Rect(tail, w), a + 90f, 180f, false)
+        close()
+    }
 }
 
 /** [highlight] = from/to square indices (0 = a8, row-major) of the last move. */
@@ -104,61 +135,90 @@ fun ChessBoard(
         detectTapGestures { o -> squareAtOffset(o.x, o.y, size.width.toFloat(), flipped)?.let { latestTap?.invoke(it) } }
     }
     val boardColors = LocalBoardColors.current
-    Canvas(
-        modifier.fillMaxWidth().widthIn(max = 480.dp).aspectRatio(1f).then(tapModifier).semantics { contentDescription = desc },
-    ) {
-        val sq = size.width / 8f
-        val bc = boardColors
-        val coordStyle = TextStyle(fontSize = (sq * 0.2f).toSp(), fontWeight = FontWeight.Bold)
-        for (row in 0..7) for (col in 0..7) {
-            // Screen (row from top, col from left) -> index into the a8-first array.
-            val idx = squareAt(row, col, flipped)
-            val light = (row + col) % 2 == 0
-            val topLeft = Offset(col * sq, row * sq)
-            drawRect(if (light) bc.light else bc.dark, topLeft, Size(sq, sq))
-            if (highlight != null && (idx == highlight.first || idx == highlight.second)) {
-                drawRect(bc.lastMove, topLeft, Size(sq, sq))
-            }
-            if (idx == selected) drawRect(bc.selection, topLeft, Size(sq, sq))
-            val coord = coordStyle.copy(color = if (light) bc.coordOnLight else bc.coordOnDark)
-            if (col == 0) drawText(measurer, ('1' + (7 - idx / 8)).toString(), topLeft + Offset(sq * 0.05f, sq * 0.03f), coord)
-            if (row == 7) {
-                val file = ('a' + idx % 8).toString()
-                val l = measurer.measure(file, coord)
-                drawText(measurer, file, topLeft + Offset(sq - l.size.width - sq * 0.05f, sq - l.size.height - sq * 0.03f), coord)
-            }
-            if (idx in targets) {
-                val piece = cells[idx]
-                val c = topLeft + Offset(sq / 2f, sq / 2f)
-                val dot = if (light) bc.dotOnLight else bc.dotOnDark // dark on light squares, light on dark
-                if (piece != null) drawCircle(dot, sq * 0.46f, c, style = Stroke(width = sq * 0.07f))
-                else drawCircle(dot, sq * 0.15f, c)
-            }
-        }
-        for ((uci, colour) in arrows) {
-            val (from, to) = arrowGeometry(uci, flipped, size.width) ?: continue
-            val dir = (to - from).let { it / it.getDistance() }
-            val head = sq * 0.38f
-            val neck = to - dir * head
-            val tail = from + dir * (sq * 0.2f)
-            val c = colour.copy(alpha = 0.75f)
-            drawLine(c, tail, neck, sq * 0.15f, StrokeCap.Butt)
-            val side = Offset(-dir.y, dir.x) * (head * 0.6f)
-            drawPath(Path().apply { moveTo(to.x, to.y); lineTo(neck.x + side.x, neck.y + side.y); lineTo(neck.x - side.x, neck.y - side.y); close() }, c)
-        }
-        for (row in 0..7) for (col in 0..7) {
-            val idx = squareAt(row, col, flipped)
-            val topLeft = Offset(col * sq, row * sq)
-            val piece = cells[idx] ?: continue
-            val white = piece.isUpperCase()
-            val base = TextStyle(fontSize = (sq * 0.82f).toSp())
-            val g = glyph(piece)
-            val size = measurer.measure(g, base).size
-            val at = topLeft + Offset((sq - size.width) / 2f, (sq - size.height) / 2f)
-            drawText(measurer, g, at, base.copy(color = if (white) PieceWhiteFill else PieceBlackFill, drawStyle = Fill))
-            drawText(measurer, g, at, base.copy(color = if (white) PieceWhiteStroke else PieceBlackStroke, drawStyle = Stroke(width = sq * 0.04f)))
-        }
+    val painters = PIECE_RES.mapValues { painterResource(it.value) } // painterResource caches the vector, so this is cheap on recomposition
+    val animationsOn = LocalContext.current.let { ctx ->
+        remember(ctx) { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
     }
+    // Compared during composition so the first frame of a new position already starts the slide from the old one.
+    val previousFen = remember { arrayOf(fen) }
+    val motion = remember(fen) {
+        val m = if (animationsOn) detectMotion(previousFen[0], fen) else null
+        previousFen[0] = fen
+        m?.let { it to Animatable(0f) }
+    }
+    LaunchedEffect(motion) { motion?.second?.animateTo(1f, tween(SLIDE_MS, easing = FastOutSlowInEasing)) }
+    val checkSq = remember(fen) { checkedKingSquare(fen) }
+
+    Spacer(
+        modifier.fillMaxWidth().widthIn(max = 480.dp).aspectRatio(1f)
+            .shadow(3.dp, BoardShape, clip = true)
+            .then(tapModifier).semantics { contentDescription = desc }
+            .drawWithCache {
+                val sq = size.width / 8f
+                val bc = boardColors
+                val coordStyle = TextStyle(fontSize = (sq * 0.19f).toSp(), fontWeight = FontWeight.Medium)
+                val ranks = Array(8) { row ->
+                    val light = row % 2 == 0
+                    measurer.measure(('1' + (7 - squareAt(row, 0, flipped) / 8)).toString(), coordStyle.copy(color = if (light) bc.coordOnLight else bc.coordOnDark))
+                }
+                val files = Array(8) { col ->
+                    val light = (7 + col) % 2 == 0
+                    measurer.measure(('a' + squareAt(7, col, flipped) % 8).toString(), coordStyle.copy(color = if (light) bc.coordOnLight else bc.coordOnDark))
+                }
+                val arrowPaths = arrows.mapNotNull { (uci, colour) -> arrowGeometry(uci, flipped, size.width)?.let { (f, t) -> arrowPath(f, t, sq) to colour } }
+                fun topLeftOf(idx: Int): Offset {
+                    val i = if (flipped) 63 - idx else idx
+                    return Offset((i % 8) * sq, (i / 8) * sq)
+                }
+                val glow = checkSq?.let { k ->
+                    val c = topLeftOf(k) + Offset(sq / 2f, sq / 2f)
+                    Brush.radialGradient(listOf(Color(0xE6FF2D2D), Color(0x99E03030), Color(0x00E03030)), c, sq * 0.7f) to c
+                }
+                val frame = lerp(bc.dark, Color.Black, 0.3f)
+                val pieceSize = Size(sq * 0.96f, sq * 0.96f)
+                val inset = Offset(sq * 0.02f, sq * 0.02f)
+
+                onDrawBehind {
+                    for (row in 0..7) for (col in 0..7) {
+                        val idx = squareAt(row, col, flipped)
+                        val light = (row + col) % 2 == 0
+                        val topLeft = Offset(col * sq, row * sq)
+                        drawRect(if (light) bc.light else bc.dark, topLeft, Size(sq, sq))
+                        if (highlight != null && (idx == highlight.first || idx == highlight.second)) drawRect(bc.lastMove, topLeft, Size(sq, sq))
+                        if (idx == selected) drawRect(bc.selection, topLeft, Size(sq, sq))
+                        if (col == 0) drawText(ranks[row], topLeft = topLeft + Offset(sq * 0.06f, sq * 0.03f))
+                        if (row == 7) drawText(files[col], topLeft = topLeft + Offset(sq - files[col].size.width - sq * 0.06f, sq - files[col].size.height - sq * 0.03f))
+                    }
+                    glow?.let { (brush, c) -> drawCircle(brush, sq * 0.7f, c) }
+                    for ((path, colour) in arrowPaths) drawPath(path, colour, alpha = 0.8f)
+
+                    val p = motion?.second?.value ?: 1f
+                    val moving = if (motion != null && p < 1f) motion.first else null
+                    fun piece(c: Char, at: Offset, alpha: Float = 1f) {
+                        translate(at.x + inset.x, at.y + inset.y) { with(painters.getValue(c)) { draw(pieceSize, alpha) } }
+                    }
+                    for (idx in 0..63) {
+                        val c = cells[idx] ?: continue
+                        if (moving != null && moving.slides.any { it.to == idx }) continue
+                        piece(c, topLeftOf(idx))
+                    }
+                    if (moving != null) {
+                        moving.captured?.let { (sqIdx, c) -> piece(c, topLeftOf(sqIdx), 1f - p) }
+                        for (s in moving.slides) piece(s.piece, topLeftOf(s.from) + (topLeftOf(s.to) - topLeftOf(s.from)) * p)
+                    }
+                    // Markers go above the pieces so a capture ring stays visible.
+                    for (idx in targets) {
+                        val tl = topLeftOf(idx)
+                        val light = (idx / 8 + idx % 8) % 2 == 0
+                        val dot = if (light) bc.dotOnLight else bc.dotOnDark
+                        val c = tl + Offset(sq / 2f, sq / 2f)
+                        if (cells[idx] != null) drawCircle(dot, sq * 0.45f, c, style = Stroke(width = sq * 0.08f))
+                        else drawCircle(dot, sq * 0.14f, c)
+                    }
+                    drawRoundRect(frame.copy(alpha = 0.55f), style = Stroke(width = sq * 0.03f), cornerRadius = CornerRadius(10.dp.toPx()))
+                }
+            },
+    )
 }
 
 @Preview(showBackground = true)
