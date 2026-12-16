@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.data.learn.checks
 
+import com.abhinavxt.chessview.data.insights.Outcome
 import com.abhinavxt.chessview.data.learn.Evidence
 import com.abhinavxt.chessview.data.learn.LessonCheck
 import com.abhinavxt.chessview.data.learn.LessonId
@@ -14,6 +15,8 @@ private val alertWhenWinning = LessonCheck { i ->
     val first = winning.first()
     val bad = winning.filter { i.isBad(it) }
     val start = Evidence(first, true, "Clearly better here")
+    if (bad.isEmpty() && i.outcome == Outcome.Loss) return@LessonCheck notApplicable(
+        "You lost from a clearly better position, but without a clear mistake from it, so there is no habit to point at.")
     if (bad.isEmpty()) return@LessonCheck verdict(true, listOf(start),
         "✓ You were clearly better from move ${i.moveNumber(first)} and kept it together.")
     val b = bad.first()

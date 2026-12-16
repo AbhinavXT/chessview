@@ -1,6 +1,7 @@
 package com.abhinavxt.chessview.data.learn.checks
 
 import com.abhinavxt.chessview.data.analysis.Phase
+import com.abhinavxt.chessview.data.analysis.isFlaw
 import com.abhinavxt.chessview.data.insights.EndReason
 import com.abhinavxt.chessview.data.insights.Outcome
 import com.abhinavxt.chessview.data.learn.Evidence
@@ -22,7 +23,7 @@ private val convertEndgame = LessonCheck { i ->
     if (i.outcome == Outcome.Win) return@LessonCheck verdict(true, listOf(good), "✓ $from, and you won it.")
     val result = if (i.outcome == Outcome.Draw) "drawn" else "lost"
     val worst = mine.filter { it >= start && it + 1 < i.rows.size }.maxByOrNull { i.myWin(it) - i.myWin(it + 1) }
-        ?.takeIf { i.myWin(it) - i.myWin(it + 1) > 0 }
+        ?.takeIf { i.cls.getOrNull(it)?.isFlaw == true }
     val flagged = i.outcome == Outcome.Loss && i.endReason == EndReason.Timeout
     val clock = mine.last().let { i.clocks.getOrNull(it) }
     val ev = listOfNotNull(
@@ -31,7 +32,7 @@ private val convertEndgame = LessonCheck { i ->
         good,
     )
     val tail = listOfNotNull(worst?.let { "${i.label(it)} let it go" }, if (flagged) "you lost on time" else null).joinToString("; ")
-    verdict(false, ev, "✗ $from, $result." + if (tail.isEmpty()) "" else " ${tail.replaceFirstChar { it.uppercase() }}.")
+    verdict(false, ev, "✗ $from, $result." + if (tail.isNotEmpty()) " ${tail.replaceFirstChar { it.uppercase() }}." else " The winning position slipped away.")
 }
 
 internal val ENDGAME_CHECKS: Map<LessonId, LessonCheck> = mapOf(LessonId.CONVERT_ENDGAME to convertEndgame)

@@ -2,6 +2,7 @@ package com.abhinavxt.chessview.data.learn
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import com.abhinavxt.chessview.data.insights.Outcome
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,5 +48,12 @@ class MiddlegameChecksTest {
 
     @Test fun missingScoresGiveNoInput() {
         assertNull(inputOf(DEVELOPED, cp = { if (it == 5) null else 0 }))
+    }
+
+    @Test fun lostWithoutAFlawIsNotPraised() {
+        for (white in listOf(true, false)) {
+            val v = check.check(inputOf(DEVELOPED, white = white, outcome = Outcome.Loss, cp = ahead(white))!!)
+            assertFalse(v.toString(), v.applicable)
+        }
     }
 }

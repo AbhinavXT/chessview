@@ -55,4 +55,11 @@ class EndgameChecksTest {
     @Test fun missingScoresGiveNoInput() {
         assertNull(input(true, { if (it == 3) null else 600 }))
     }
+
+    @Test fun drawnWithoutAFlawBlamesNoMove() {
+        val v = check.check(input(true, { 600 }, Outcome.Draw, EndReason.Agreement)!!)
+        assertTrue(v.applicable && !v.success)
+        assertEquals("✗ Winning endgame from move 1 (90%), drawn. The winning position slipped away.", v.message)
+        assertEquals(listOf(true), v.evidence.map { it.good })
+    }
 }

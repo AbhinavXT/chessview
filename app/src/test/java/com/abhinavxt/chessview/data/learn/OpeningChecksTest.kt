@@ -2,7 +2,6 @@ package com.abhinavxt.chessview.data.learn
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,7 +12,7 @@ class OpeningChecksTest {
         for (white in listOf(true, false)) {
             val v = check.check(inputOf(DEVELOPED, white = white)!!)
             assertTrue(v.toString(), v.applicable && v.success)
-            assertEquals("✓ Castled on move ${if (white) 4 else 6} and your pieces were out.", v.message)
+            assertEquals("✓ Castled on move ${if (white) 4 else 6} with your minor pieces developed.", v.message)
             assertTrue(v.evidence.single().good)
         }
     }
@@ -70,6 +69,21 @@ class OpeningChecksTest {
         val rows = rowsOf(DEVELOPED).map { it.copy(classification = null) }
         assertEquals(null, LessonInput.from(inputOf(DEVELOPED)!!.game, rows, true,
             com.abhinavxt.chessview.data.insights.Outcome.Win, com.abhinavxt.chessview.data.insights.EndReason.Resignation))
-        assertNotNull(inputOf(DEVELOPED))
+        assertEquals(10, inputOf(DEVELOPED)!!.myPlies.size)
+    }
+
+    @Test fun castledAndDevelopedStillCountsWithAQueenOff() {
+        val sans = "e4 e5 Qh5 Nc6 Qxe5+ Nxe5 Nc3 Nf6 Nf3 d6 Bb5+ c6 Be2 Be7 O-O O-O d3 Bg4 Bg5 h6".split(' ')
+        for (white in listOf(true, false)) {
+            val v = check.check(inputOf(sans, white = white)!!)
+            assertTrue(v.toString(), v.applicable && v.success)
+        }
+    }
+
+    @Test fun aKingMoveOutOfCheckAfterCastlingDoesNotExcuse() {
+        val sans = "e4 e5 Nc3 Nc6 Bc4 Bc5 Nge2 Nf6 O-O Ng4 h3 Nxf2 Rxf2 Bxf2+ Kh1 O-O d3 d6 Bg5 Qd7".split(' ')
+        val v = check.check(inputOf(sans, white = true)!!)
+        assertTrue(v.toString(), v.applicable && v.success)
+        assertEquals("✓ Castled on move 5 with your minor pieces developed.", v.message)
     }
 }

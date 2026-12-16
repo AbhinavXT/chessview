@@ -4,9 +4,7 @@ import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.data.learn.Evidence
 import com.abhinavxt.chessview.data.learn.LessonCheck
 import com.abhinavxt.chessview.data.learn.LessonId
-import com.abhinavxt.chessview.data.learn.LessonInput
 import com.abhinavxt.chessview.data.learn.LessonRules
-import com.abhinavxt.chessview.data.learn.Verdict
 import com.abhinavxt.chessview.data.learn.notApplicable
 import com.abhinavxt.chessview.data.learn.verdict
 
@@ -33,23 +31,21 @@ private val developCastle = LessonCheck { i ->
     val last = mine.last()
     val after = Position.fromFen(i.rows[last + 1].fen)
     val board = i.rows[last + 1].fen.substringBefore(' ')
-    if ('Q' !in board || 'q' !in board) return@LessonCheck notApplicable("A queen was off the board by move $n, so this did not come up.")
     val castle = mine.firstOrNull { i.san(it).startsWith("O-O") }
-    val forced = mine.any { p ->
-        val pos = Position.fromFen(i.rows[p].fen)
-        pos.pieceAt(i.rows[p].move!!.substring(0, 2))?.uppercaseChar() == 'K' && p != castle && pos.isCheck()
-    }
-    if (forced) return@LessonCheck notApplicable("Your king had to move out of check, so this did not come up.")
     val home = minorsAtHome(after, i.white)
     val homeText = list(home)
-    when {
-        castle != null && home.size <= LessonRules.MAX_MINORS_HOME -> verdict(true, listOf(Evidence(castle, true, "Castled")),
-            "✓ Castled on move ${i.moveNumber(castle)} and your pieces were out.")
-        castle != null -> verdict(false, listOf(Evidence(last, false, "$homeText still at home")),
-            "✗ You castled on move ${i.moveNumber(castle)}, but after move $n $homeText were still at home.")
-        else -> verdict(false, listOf(Evidence(last, false, "King still on ${kingSquare(after, i.white)}")),
-            "✗ After move $n your king was still on ${kingSquare(after, i.white)}" + if (home.isEmpty()) "." else ", with $homeText at home.")
-    }
+    val were = if (home.size == 1) "was" else "were"
+    if (castle != null && home.size <= LessonRules.MAX_MINORS_HOME) return@LessonCheck verdict(true, listOf(Evidence(castle, true, "Castled")),
+        "✓ Castled on move ${i.moveNumber(castle)} with your minor pieces developed.")
+    if ('Q' !in board || 'q' !in board) return@LessonCheck notApplicable("A queen was off the board by move $n, so this did not come up.")
+    if (castle == null && mine.any { p ->
+            val pos = Position.fromFen(i.rows[p].fen)
+            pos.pieceAt(i.rows[p].move!!.substring(0, 2))?.uppercaseChar() == 'K' && pos.isCheck()
+        }) return@LessonCheck notApplicable("Your king had to move out of check, so this did not come up.")
+    if (castle != null) verdict(false, listOf(Evidence(last, false, "$homeText still at home")),
+        "✗ You castled on move ${i.moveNumber(castle)}, but after move $n $homeText $were still at home.")
+    else verdict(false, listOf(Evidence(last, false, "King still on ${kingSquare(after, i.white)}")),
+        "✗ After move $n your king was still on ${kingSquare(after, i.white)}" + if (home.isEmpty()) "." else ", with $homeText at home.")
 }
 
 internal val OPENING_CHECKS: Map<LessonId, LessonCheck> = mapOf(LessonId.DEVELOP_CASTLE to developCastle)
