@@ -38,8 +38,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** The permanent first player; other players are tracked in the `players` table. */
 const val OWNER = "2im2im"
 
-private val LINES_LIMITS = SearchLimits(depth = 18, maxMillis = 1_500)
-
 class AppContainer(context: Context) {
     // The binary ships as libstockfish.so so it is executable; the process starts on the first analyse.
     val engine by lazy {
@@ -98,8 +96,8 @@ class AppContainer(context: Context) {
         set(v) { prefs.edit().putBoolean("showLines", v).apply() }
 
     /** Top 3 lines for the position being viewed; waits its turn on the shared engine. */
-    val engineLines: suspend (String) -> List<com.abhinavxt.chessview.engine.EngineEval> =
-        { engine.analyseLines(it, 3, LINES_LIMITS) }
+    val engineLines: suspend (String, SearchLimits, ((List<com.abhinavxt.chessview.engine.EngineEval>) -> Unit)?) -> List<com.abhinavxt.chessview.engine.EngineEval> =
+        { fen, limits, onUpdate -> engine.analyseLines(fen, 3, limits, onUpdate) }
 
     private fun defaultLimits() = if (deepAnalysis) SearchLimits.DEEP else SearchLimits.REVIEW
 

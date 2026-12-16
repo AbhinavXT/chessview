@@ -28,8 +28,8 @@ import com.abhinavxt.chessview.ui.theme.ChessviewTheme
 import com.abhinavxt.chessview.ui.theme.Numeric
 import com.abhinavxt.chessview.ui.theme.Spacing
 
-/** One engine line: [eval] is display text such as "+1.3" or "−M2"; [san] is the continuation in SAN. */
-data class EngineLine(val eval: String, val san: String)
+/** One engine line: [eval] is display text such as "+1.3" or "−M2"; [san] is the continuation in SAN; [pv] the same in UCI. */
+data class EngineLine(val eval: String, val san: String, val pv: List<String> = emptyList())
 
 /**
  * Collapsible panel of the engine's best lines. [loading] shows a progress bar under the header; [message] replaces
