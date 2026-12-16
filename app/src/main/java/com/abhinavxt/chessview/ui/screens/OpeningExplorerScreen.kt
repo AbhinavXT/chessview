@@ -32,7 +32,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.chess.START_FEN
@@ -155,22 +158,25 @@ fun OpeningExplorerScreen(vm: OpeningExplorerViewModel, games: List<MyGame>?, on
 @Composable
 private fun DrillScreen(d: OpeningExplorerViewModel.Drill, flipped: Boolean, vm: OpeningExplorerViewModel) {
     val fen = remember(d.path) { d.fen }
+    val myTurn = !d.over && (d.path.size % 2 == 0) == !flipped
     Scaffold(topBar = { BackTopBar("Drill your repertoire", { vm.exitDrill() }) }) { p ->
         SessionBoard(
             fen = fen, flipped = flipped, highlight = null,
-            inputEnabled = !d.over && (d.path.size % 2 == 0) == !flipped,
+            inputEnabled = myTurn,
             onMove = vm::drillMove,
             modifier = Modifier.padding(top = p.calculateTopPadding()),
         ) {
             PanelCard {
                 Text(moveText(d.path).ifEmpty { "Start position" }, style = MaterialTheme.typography.titleMedium)
                 if (d.over) {
-                    Text("${d.correct} of ${d.answered} correct", style = MaterialTheme.typography.titleMedium)
+                    Text(if (d.answered == 0) "No moves to drill from here" else "${d.correct} of ${d.answered} correct", style = MaterialTheme.typography.titleMedium)
+                } else if (!myTurn) {
+                    Text("Opponent is thinking\u2026", style = MaterialTheme.typography.bodyMedium)
                 } else if (d.feedback == null) {
                     Text("Play your usual move.", style = MaterialTheme.typography.bodyMedium)
                 }
                 d.feedback?.let {
-                    Text(it.text, style = MaterialTheme.typography.titleMedium, color = if (it.good) MaterialTheme.results.win else MaterialTheme.colorScheme.error)
+                    Text(it.text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleMedium, color = if (it.good) MaterialTheme.results.win else MaterialTheme.colorScheme.error)
                     it.hint?.let { h -> Text(h, style = MaterialTheme.typography.bodyMedium) }
                 }
             }
@@ -179,7 +185,7 @@ private fun DrillScreen(d: OpeningExplorerViewModel.Drill, flipped: Boolean, vm:
                     Button(vm::restartDrill) { Text("Again") }
                     OutlinedButton({ vm.exitDrill(toStart = true) }) { Text("Done") }
                 }
-            } else if (d.triedHere && d.feedback?.good == false) {
+            } else if (myTurn && d.triedHere) {
                 OutlinedButton(vm::drillShow) { Text("Show") }
             }
         }

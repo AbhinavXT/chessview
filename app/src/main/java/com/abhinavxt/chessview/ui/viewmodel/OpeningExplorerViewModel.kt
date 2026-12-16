@@ -64,12 +64,15 @@ class OpeningExplorerViewModel(
         val feedback: Feedback? = null,
         val over: Boolean = false,
     ) {
-        val fen: String get() = if (path.isEmpty()) START_FEN else replay(START_FEN, path).last().fenAfter
+        val fen: String by lazy(LazyThreadSafetyMode.NONE) { if (path.isEmpty()) START_FEN else replay(START_FEN, path).last().fenAfter }
     }
 
     private val _drill = MutableStateFlow<Drill?>(null)
     val drill: StateFlow<Drill?> = _drill
     private var drillJob: Job? = null
+    private var watchJob: Job? = null
+
+    private fun isPlayerTurn(d: Drill) = (d.path.size % 2 == 0) == (side.value == Side.White)
 
     fun startDrill() = beginDrill(_path.value)
 
@@ -77,13 +80,18 @@ class OpeningExplorerViewModel(
 
     private fun beginDrill(from: List<String>) {
         _drill.value = Drill(from, from)
+        // A rebuilt tree (new games) may no longer contain the position: end the drill rather than strand the player.
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch {
+            tree.collect { t -> _drill.value?.let { if (!it.over && t != null && drillOver(t, it.path)) _drill.value = it.copy(over = true) } }
+        }
         advance()
     }
 
     /** Leaves the drill; [toStart] puts the explorer back at the drill's starting position. */
     fun exitDrill(toStart: Boolean = false) {
-        drillJob?.cancel()
-        if (toStart) _drill.value?.let { _path.value = it.start }
+        drillJob?.cancel(); watchJob?.cancel()
+        if (toStart) _drill.value?.let { d -> _path.value = tree.value?.existingPrefix(d.start) ?: d.start }
         _drill.value = null
     }
 
@@ -95,7 +103,7 @@ class OpeningExplorerViewModel(
                 val d = _drill.value ?: return@launch
                 val t = tree.value
                 if (t == null || drillOver(t, d.path)) { _drill.value = d.copy(over = true); return@launch }
-                if ((d.path.size % 2 == 0) == (side.value == Side.White)) { _drill.value = d.copy(triedHere = false); return@launch }
+                if (isPlayerTurn(d)) { _drill.value = d.copy(triedHere = false); return@launch }
                 delay(replyDelayMs)
                 val san = pickReply(t.children(d.path), random) ?: run { _drill.value = d.copy(over = true); return@launch }
                 _drill.value = d.copy(path = d.path + san)
@@ -103,13 +111,21 @@ class OpeningExplorerViewModel(
         }
     }
 
+    /** The drill and tree when the player may move now; ends the drill if the position left the tree. */
+    private fun playerTurn(): Pair<Drill, OpeningTree>? {
+        val d = _drill.value ?: return null
+        val t = tree.value ?: return null
+        if (d.over || !isPlayerTurn(d)) return null
+        if (drillOver(t, d.path)) { _drill.value = d.copy(over = true); return null }
+        return d to t
+    }
+
     /** The player moved [uci] on the drill board. */
     fun drillMove(uci: String) {
-        val d = _drill.value ?: return
-        val t = tree.value ?: return
+        val (d, t) = playerTurn() ?: return
         val kids = t.children(d.path)
         when (val j = judgeMove(d.fen, kids, uci)) {
-            DrillJudgement.Usual -> playUsual(d, kids.first().first, "Your usual move", good = true, counted = !d.triedHere)
+            DrillJudgement.Usual -> playUsual(d, kids.first().first, "Your usual move", good = true)
             is DrillJudgement.Other -> retry(d, Feedback("You usually play ${j.usualSan} (${j.usualGames} of ${j.totalGames} games)", false))
             DrillJudgement.Unseen -> retry(d, Feedback("You have not played this here", false))
         }
@@ -121,19 +137,19 @@ class OpeningExplorerViewModel(
 
     /** Plays the usual move for the player. */
     fun drillShow() {
-        val d = _drill.value ?: return
-        val kids = tree.value?.children(d.path) ?: return
-        val san = usualMove(kids) ?: return
-        playUsual(d, san, "Your usual move is $san", good = false, counted = !d.triedHere)
+        val (d, t) = playerTurn() ?: return
+        val san = usualMove(t.children(d.path)) ?: return
+        playUsual(d, san, "Your usual move is $san", good = false)
     }
 
-    private fun playUsual(d: Drill, san: String, text: String, good: Boolean, counted: Boolean) {
-        val node = tree.value?.node(d.path + san)
-        val weak = node?.let { weakScorePercent(it.wdl) }
+    private fun playUsual(d: Drill, san: String, text: String, good: Boolean) {
+        val first = !d.triedHere // the first answer at a position decides whether it counts
+        val weak = tree.value?.node(d.path + san)?.let { weakScorePercent(it.wdl) }
         _drill.value = d.copy(
             path = d.path + san,
-            answered = d.answered + if (counted) 1 else 0,
-            correct = d.correct + if (good && counted) 1 else 0,
+            answered = d.answered + if (first) 1 else 0,
+            correct = d.correct + if (good && first) 1 else 0,
+            triedHere = false,
             feedback = Feedback(text, good, weak?.let { "This line scores $it% for you" }),
         )
         advance()
