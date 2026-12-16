@@ -66,10 +66,12 @@ internal fun verdictText(san: String, c: Classification, better: String?): Strin
     val head = listOfNotNull(san, labelGlyph(c)).joinToString(" ")
     val name = c.name.lowercase().replaceFirstChar { it.uppercase() }
     return when (c) {
-        Classification.INACCURACY, Classification.MISTAKE, Classification.BLUNDER ->
+        Classification.INACCURACY, Classification.MISTAKE, Classification.MISS, Classification.BLUNDER ->
             "$head $name" + (better?.let { " · Better was $it" } ?: "")
         Classification.BEST -> "$head Best move"
         Classification.GOOD -> "$head Good move"
+        Classification.GREAT -> "$head Great move"
+        Classification.BRILLIANT, Classification.EXCELLENT, Classification.BOOK -> "$head $name"
     }
 }
 

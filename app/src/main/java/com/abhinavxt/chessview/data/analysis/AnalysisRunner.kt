@@ -19,6 +19,7 @@ class AnalysisRunner(
     private val newGame: suspend () -> Unit,
     private val evaluate: suspend (fen: String, limits: SearchLimits) -> EngineEval,
     private val now: () -> Long = System::currentTimeMillis,
+    private val isBook: (fen: String) -> Boolean = { false }, // first call may load the book: runs on Dispatchers.Default
 ) {
     private val mutex = Mutex()
 
@@ -44,7 +45,7 @@ class AnalysisRunner(
             val reuse = previous >= limits.depth
             val depth = maxOf(previous, limits.depth).takeIf { reuse } ?: limits.depth // reused deep rows keep their label
             // Keep the previous depth until completion, so a killed upgrade run is not mistaken for a finished one.
-            dao.upsertGameAnalysis(GameAnalysisEntity(game.id, ENGINE, existing?.depth ?: limits.depth, null))
+            dao.upsertGameAnalysis(GameAnalysisEntity(game.id, ENGINE, existing?.depth ?: limits.depth, null, CLASSIFIER_VERSION))
             // A saved row is reusable only if it is for this position and holds a usable score.
             val rows = (if (reuse) dao.plies(game.id) else emptyList())
                 .filter { it.ply in 0 until total && it.fen == fens[it.ply] && (it.cp != null || it.mate != null) }
@@ -63,14 +64,10 @@ class AnalysisRunner(
                 onProgress(i + 1, total)
             }
             val classified = withContext(Dispatchers.Default) {
-                val win = (0 until total).map { i -> rows.getValue(i).let { winPercent(it.cp, it.mate, whiteToMove[i]!!) } }
-                (0 until total).map { i ->
-                    val r = rows.getValue(i)
-                    val move = r.move ?: return@map r
-                    r.copy(classification = classify(move, r.bestMove, winDrop(win[i], win[i + 1], whiteToMove[i]!!), rows.getValue(i + 1).mate == 0).name)
-                }
+                val sorted = (0 until total).map { rows.getValue(it) }
+                classifyGame(sorted) { isBook(sorted[it].fen) }.mapIndexed { i, c -> sorted[i].copy(classification = c?.name) }
             }
-            dao.completeGame(game.id, classified, GameAnalysisEntity(game.id, ENGINE, depth, now()))
+            dao.completeGame(game.id, classified, GameAnalysisEntity(game.id, ENGINE, depth, now(), CLASSIFIER_VERSION))
             Result.success(Unit)
         } catch (e: EngineCrashedException) {
             Result.failure(e)

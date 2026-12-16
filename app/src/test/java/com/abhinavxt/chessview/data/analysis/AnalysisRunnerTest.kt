@@ -76,7 +76,7 @@ class AnalysisRunnerTest {
         assertEquals(Triple(-50, null, "d2d4"), dao.plies[0]!!.let { Triple(it.cp2, it.mate2, it.secondMove) })
         assertEquals(Triple(null, 3, "g1f3"), dao.plies[1]!!.let { Triple(it.cp2, it.mate2, it.secondMove) })
         assertNull(dao.plies[2]!!.secondMove) // no second line reported
-        assertEquals(1, dao.game!!.classifierVersion)
+        assertEquals(CLASSIFIER_VERSION, dao.game!!.classifierVersion)
     }
 
     @Test fun cancelledRunResumesWithoutReanalysingSavedPlies() = runTest {

@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.R
 import com.abhinavxt.chessview.chess.sqIndex
 import com.abhinavxt.chessview.data.analysis.Classification
+import com.abhinavxt.chessview.data.analysis.parseClassification
 import com.abhinavxt.chessview.data.insights.MyGame
 import com.abhinavxt.chessview.data.insights.Outcome
 import com.abhinavxt.chessview.data.insights.PgnParser
@@ -165,7 +166,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
     val rs = ReviewState(g, review, (sel ?: n).coerceIn(0, n), { sel = it.coerceIn(0, n) }, onAnalyse)
     val byPly = remember(rs.rows) { rs.rows.associateBy { it.ply } }
     val summary = remember(rs.rows) { summarise(rs.rows) }
-    val labels = remember(rs.rows, n) { (0 until n).map { i -> byPly[i]?.classification?.let { Classification.valueOf(it) } } }
+    val labels = remember(rs.rows, n) { (0 until n).map { i -> byPly[i]?.classification?.let { parseClassification(it) } } }
     val row = byPly[rs.cur]
     val lastClass = labels.getOrNull(rs.cur - 1)
 

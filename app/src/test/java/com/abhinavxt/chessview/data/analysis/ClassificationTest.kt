@@ -8,22 +8,24 @@ class ClassificationTest {
 
     @Test fun boundaries() {
         assertEquals(Classification.GOOD, c(4.99))
+        assertEquals(Classification.GOOD, c(2.0))
+        assertEquals(Classification.EXCELLENT, c(1.99))
         assertEquals(Classification.INACCURACY, c(5.0))
         assertEquals(Classification.INACCURACY, c(9.99))
         assertEquals(Classification.MISTAKE, c(10.0))
         assertEquals(Classification.MISTAKE, c(14.99))
         assertEquals(Classification.BLUNDER, c(15.0))
-        assertEquals(Classification.GOOD, c(-3.0))
+        assertEquals(Classification.EXCELLENT, c(-3.0))
     }
 
     @Test fun bestMoveWinsOverDrop() {
         assertEquals(Classification.BEST, classify("e2e4", "e2e4", 30.0))
-        assertEquals(Classification.GOOD, classify("e2e4", null, 0.0))
+        assertEquals(Classification.EXCELLENT, classify("e2e4", null, 0.0))
     }
 
     @Test fun matingMoveIsBest() {
         assertEquals(Classification.BEST, classify("d4c2", "a1a8", 0.0, givesMate = true))
-        assertEquals(Classification.GOOD, classify("d4c2", "a1a8", 0.0))
+        assertEquals(Classification.EXCELLENT, classify("d4c2", "a1a8", 0.0))
     }
 
     @Test fun winPercentValues() {
@@ -47,7 +49,7 @@ class ClassificationTest {
         // Black moves and the eval goes 0 -> +300 for White: a blunder for Black.
         assertEquals(Classification.BLUNDER, c(winDrop(winPercent(0, null, true), winPercent(300, null, true), false)))
         // Black improving 0 -> -300 is a negative drop.
-        assertEquals(Classification.GOOD, c(winDrop(winPercent(0, null, true), winPercent(-300, null, true), false)))
+        assertEquals(Classification.EXCELLENT, c(winDrop(winPercent(0, null, true), winPercent(-300, null, true), false)))
     }
 
     @Test fun winningPositionBarelyMoves() {
@@ -62,7 +64,7 @@ class ClassificationTest {
         // After White mates, Black is to move with mate = 0: White win% must be 100.
         val after = winPercent(null, 0, whiteToMove = false)
         val drop = winDrop(winPercent(null, 1, true), after, true)
-        assertEquals(Classification.GOOD, c(drop))
+        assertEquals(Classification.EXCELLENT, c(drop))
     }
 
     @Test fun missedMateIsBlunder() {

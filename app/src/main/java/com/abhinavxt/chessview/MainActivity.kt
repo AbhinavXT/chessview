@@ -41,7 +41,7 @@ class MainActivity : ComponentActivity() {
         viewModelFactory {
             initializer {
                 PuzzlesViewModel(
-                    container.puzzleDao, container.gameDao, container.playerRepository.active, container.analysisHost, container.puzzleGenerator::backfill,
+                    container.puzzleDao, container.gameDao, container.playerRepository.active, container.analysisHost, container::backfillPuzzles,
                     container::claimBackfill, container.appScope,
                 )
             }
