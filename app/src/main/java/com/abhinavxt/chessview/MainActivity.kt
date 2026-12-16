@@ -66,9 +66,10 @@ class MainActivity : ComponentActivity() {
 
     /** Asked once, when the first analysis starts; denial only hides the notification, the analysis still runs. */
     private fun askNotificationsOnFirstAnalysis() {
-        if (Build.VERSION.SDK_INT < 33 || container.notificationAsked) return
+        if (Build.VERSION.SDK_INT < 33) return
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (container.notificationAsked) return@repeatOnLifecycle
                 container.analysisHost.notice.first { it != null }
                 container.notificationAsked = true
                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

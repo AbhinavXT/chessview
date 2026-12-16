@@ -23,4 +23,6 @@ class AnalysisNoticeTest {
     }
 
     @Test fun batchBetweenGamesStaysActive() = assertNotNull(analysisNotice(emptySet(), BatchProgress(0, 3, null)))
+
+    @Test fun severalGamesText() = assertEquals("2 games", analysisNotice(setOf(1L, 2L), null)!!.text)
 }

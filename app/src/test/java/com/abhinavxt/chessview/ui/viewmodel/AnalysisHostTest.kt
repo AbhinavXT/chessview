@@ -9,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -45,6 +46,17 @@ class AnalysisHostTest {
         assertTrue(1L in h.running.value)
         gate.complete(Unit)
         assertTrue(h.running.value.isEmpty())
+    }
+
+    @Test fun cancelAllStopsSingleGameAndBatch() = runTest {
+        val h = host { _, _ -> CompletableDeferred<Unit>().await(); Result.success(Unit) }
+        h.start(game(1))
+        h.startBatch(listOf(game(2), game(3)))
+        assertTrue(h.running.value.containsAll(setOf(1L, 2L)))
+        h.cancelAll()
+        assertTrue(h.running.value.isEmpty())
+        assertNull(h.batch.value)
+        assertNull(h.notice.first())
     }
 
     @Test fun failureResultBecomesError() = runTest {

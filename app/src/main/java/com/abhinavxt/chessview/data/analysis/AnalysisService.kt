@@ -28,10 +28,21 @@ import kotlinx.coroutines.launch
 class AnalysisService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watching: Job? = null
+    private var lastStartId = 0
+    private val nm by lazy { getSystemService(NotificationManager::class.java) }
+    private val open by lazy { PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE) }
+    private val cancel by lazy {
+        PendingIntent.getService(this, 1, Intent(this, AnalysisService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    override fun onCreate() {
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Analysis", NotificationManager.IMPORTANCE_LOW))
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val host = (application as ChessViewApp).container.analysisHost
         if (intent?.action == ACTION_CANCEL) host.cancelAll()
         // Must call startForeground promptly after startForegroundService, before we know the real state.
@@ -40,8 +51,9 @@ class AnalysisService : Service() {
             host.notice.collect { n ->
                 if (n == null) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
-                } else getSystemService(NotificationManager::class.java).notify(ID, build(n))
+                    // Only the latest start request: a newer startForegroundService keeps the service alive.
+                    stopSelf(lastStartId)
+                } else nm.notify(ID, build(n))
             }
         }
         return START_NOT_STICKY // the work lives in the process; a killed process has nothing to resume
@@ -52,12 +64,6 @@ class AnalysisService : Service() {
     private fun type() = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
 
     private fun build(n: AnalysisNotice): Notification {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Analysis", NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val cancel = PendingIntent.getService(
-            this, 1, Intent(this, AnalysisService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE,
-        )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_sync).setContentTitle(n.title).setContentText(n.text)
             .setProgress(n.total, n.done, n.total == 0).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
