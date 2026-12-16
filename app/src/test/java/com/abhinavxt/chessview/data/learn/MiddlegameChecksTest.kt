@@ -29,7 +29,7 @@ class MiddlegameChecksTest {
     @Test fun wrongWhenAWinningPositionIsThrownAway() {
         val w = check.check(inputOf(DEVELOPED, white = true, cp = ahead(true, collapseAt = 14))!!)
         assertTrue(w.applicable && !w.success)
-        assertEquals("✗ You were clearly better from move 5; 8. Bh4?? gave some of it back (81% → 40%).", w.message)
+        assertEquals("✗ You were clearly better from move 5; 8. Bh4?? threw it away (81% → 40%).", w.message)
         assertEquals(listOf(false, true), w.evidence.map { it.good })
         assertEquals(14, w.evidence.first().ply)
         val b = check.check(inputOf(DEVELOPED, white = false, cp = ahead(false, collapseAt = 15))!!)

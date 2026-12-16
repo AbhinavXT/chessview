@@ -22,7 +22,7 @@ private val alertWhenWinning = LessonCheck { i ->
     val b = bad.first()
     val more = if (bad.size > 1) " (${bad.size - 1} more after it)" else ""
     verdict(false, bad.map { Evidence(it, false, "${i.label(it)} from ${i.myWin(it).toInt()}% to ${i.myWin(it + 1).toInt()}%") } + start,
-        "✗ You were clearly better from move ${i.moveNumber(first)}; ${i.label(b)} gave some of it back " +
+        "✗ You were clearly better from move ${i.moveNumber(first)}; ${i.label(b)} ${if (i.myWin(b + 1) < 50) "threw it away" else "gave some of it back"} " +
             "(${i.myWin(b).toInt()}% → ${i.myWin(b + 1).toInt()}%)$more.")
 }
 

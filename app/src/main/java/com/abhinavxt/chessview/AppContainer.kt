@@ -10,6 +10,8 @@ import com.abhinavxt.chessview.data.analysis.OpeningBook
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
 import com.abhinavxt.chessview.data.analysis.Reclassifier
 import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.learn.LessonBackfill
+import com.abhinavxt.chessview.data.learn.LessonEvaluator
 import androidx.room.withTransaction
 import com.abhinavxt.chessview.data.puzzles.LichessImporter
 import com.abhinavxt.chessview.data.puzzles.PuzzleGenerator
@@ -107,17 +109,32 @@ class AppContainer(context: Context) {
     }, isBook = { openingBook.isBook(it) }) }
 
     val reclassifier by lazy {
-        Reclassifier(database.analysisDao(), database.puzzleDao(), { openingBook.isBook(it) }, { block -> database.withTransaction { block() } }, { Log.i("Reclassifier", it) })
+        Reclassifier(database.analysisDao(), database.puzzleDao(), { openingBook.isBook(it) }, { block -> database.withTransaction { block() } }, { Log.i("Reclassifier", it) },
+            onRelabel = { database.lessonDao().deleteResultsOfGame(it) },
+        )
     }
+
+    val lessonEvaluator by lazy {
+        LessonEvaluator(
+            database.lessonDao(), database.analysisDao()::plies, { playerRepository.players().first().map { it.lowercase() }.toSet() },
+            { block -> database.withTransaction { block() } }, log = { Log.i("LessonEvaluator", it) },
+        )
+    }
+
+    val lessonBackfill by lazy { LessonBackfill(database.lessonDao(), lessonEvaluator, { Log.i("LessonBackfill", it) }) }
 
     /** Relabel old games first, then fill in missing puzzles (the generator reads the new labels). */
     suspend fun backfillPuzzles(games: List<GameEntity>) {
         reclassifier.run()
         puzzleGenerator.backfill(games)
+        try { lessonBackfill.run() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("LessonBackfill", "Run failed", e) }
     }
 
     init {
-        appScope.launch { try { reclassifier.run() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Reclassifier", "Startup run failed", e) } }
+        appScope.launch {
+            try { reclassifier.run() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Reclassifier", "Startup run failed", e) }
+            try { lessonBackfill.run() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("LessonBackfill", "Startup run failed", e) }
+        }
     }
 
     val analysisHost by lazy {
@@ -127,6 +144,7 @@ class AppContainer(context: Context) {
                 try { puzzleGenerator.generate(g) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     Log.w("PuzzleGenerator", "Generation failed for game ${g.id}", e)
                 }
+                lessonEvaluator.afterAnalysis(g)
             }
         }, appScope, ::defaultLimits).also { h ->
             appScope.launch { h.notice.map { it != null }.distinctUntilChanged().collect { if (it) AnalysisService.start(context) } }
