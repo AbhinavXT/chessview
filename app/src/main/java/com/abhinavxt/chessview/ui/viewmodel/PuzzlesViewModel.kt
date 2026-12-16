@@ -10,7 +10,18 @@ import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.database.PuzzleDao
 import com.abhinavxt.chessview.data.database.PuzzleEntity
 import com.abhinavxt.chessview.data.database.PuzzleStats
+import com.abhinavxt.chessview.data.insights.toMyGames
+import com.abhinavxt.chessview.data.puzzles.GroupBy
+import com.abhinavxt.chessview.data.puzzles.PuzzleGroup
+import com.abhinavxt.chessview.data.puzzles.RECENT_GAMES
+import com.abhinavxt.chessview.data.puzzles.Recommendation
+import com.abhinavxt.chessview.data.puzzles.boostsOf
+import com.abhinavxt.chessview.data.puzzles.groupPuzzles
+import com.abhinavxt.chessview.data.puzzles.recommend
+import com.abhinavxt.chessview.data.puzzles.sessionFrom
 import com.abhinavxt.chessview.data.puzzles.Verdict
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.abhinavxt.chessview.data.puzzles.judge
 import com.abhinavxt.chessview.ui.components.bestLine
 import com.abhinavxt.chessview.data.puzzles.nextReview
@@ -122,6 +133,30 @@ class PuzzlesViewModel(
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** My puzzles grouped three ways plus recommendations, rebuilt on [refresh]; null while loading. */
+    data class Organised(val groups: Map<GroupBy, List<PuzzleGroup>>, val recommendations: List<Recommendation>)
+
+    val organised: StateFlow<Organised?> = combine(statsAt, active, ::Pair).flatMapLatest { (at, u) ->
+        flow { emit(organise(u, at)) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    // Recommendations come from the kind and phase stored on my puzzles (no re-explaining of stored rows), over the
+    // puzzles of the 50 most recent games that have any, so a game analysed with no mistakes does not count.
+    private suspend fun organise(u: String, at: Long): Organised = withContext(Dispatchers.Default) {
+        val mine = puzzleDao.mine(u)
+        val games = gameDao.observeGames(u).first().toMyGames(u).associateBy { it.entity.id }
+        val recent = mine.map { it.gameId }.distinct().sortedByDescending { games[it]?.endTime ?: 0L }.take(RECENT_GAMES).toSet()
+        val inRecent = mine.filter { it.gameId in recent }
+        val recs = recommend(
+            inRecent.mapNotNull { it.kind }.groupingBy { it }.eachCount(),
+            inRecent.mapNotNull { it.phase }.groupingBy { it }.eachCount(),
+        )
+        Organised(GroupBy.entries.associateWith { groupPuzzles(mine, it, at) { id -> games[id]?.openingFamily } }, recs)
+    }
+
+    /** Mistake counts for the recommended themes, used to weight the Lichess theme picker. */
+    suspend fun boosts(): Map<String, Int> = boostsOf(organise(active.value, now()).recommendations)
+
     val batch: StateFlow<BatchProgress?> = host.batch
 
     /** Games a batch would analyse right now (at most [BATCH_SIZE]). */
@@ -185,12 +220,23 @@ class PuzzlesViewModel(
     private var starting = false
 
     /** Loads the queue (lowest box first), then calls [onReady]; [practise] ignores due dates. */
-    fun startSession(practise: Boolean, onReady: () -> Unit = {}) {
+    fun startSession(practise: Boolean, onReady: () -> Unit = {}) = start(onReady) {
+        puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE, active.value)
+    }
+
+    /** A session of [SESSION_SIZE] from one group: due first, then practice. */
+    fun startGroupSession(group: PuzzleGroup, onReady: () -> Unit = {}) = start(onReady) {
+        // Re-read so box and dueAt are current, not the snapshot the list was built from.
+        val keys = group.puzzles.map { it.gameId to it.ply }.toSet()
+        sessionFrom(puzzleDao.mine(active.value).filter { (it.gameId to it.ply) in keys }, now(), SESSION_SIZE)
+    }
+
+    private fun start(onReady: () -> Unit, load: suspend () -> List<PuzzleEntity>) {
         if (starting) return // a double tap must not start (and navigate) twice
         starting = true
         viewModelScope.launch {
           try {
-            val queue = puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE, active.value)
+            val queue = load()
             val games = gameDao.observeGames(active.value).first().filter { g -> queue.any { it.gameId == g.id } }.associateBy { it.id }
             _results.value = emptyMap()
             _cursor.value = Cursor()

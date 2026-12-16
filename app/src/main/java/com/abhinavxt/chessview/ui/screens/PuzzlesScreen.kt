@@ -20,6 +20,16 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.FilterChip
+import com.abhinavxt.chessview.data.puzzles.GroupBy
+import com.abhinavxt.chessview.data.puzzles.PuzzleGroup
+import com.abhinavxt.chessview.data.puzzles.Recommendation
+import com.abhinavxt.chessview.data.puzzles.themeName
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
@@ -47,7 +57,7 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 @Composable
 fun PuzzlesScreen(
     vm: PuzzlesViewModel, tactics: TacticsViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit,
-    onStartSession: () -> Unit, onTactics: () -> Unit, onThemes: () -> Unit,
+    onStartSession: () -> Unit, onTactics: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
 ) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val batch by vm.batch.collectAsStateWithLifecycle()
@@ -55,6 +65,8 @@ fun PuzzlesScreen(
     val newPuzzles by vm.newPuzzles.collectAsStateWithLifecycle()
     val importState by tactics.importProgress.collectAsStateWithLifecycle()
     val tStats by tactics.stats.collectAsStateWithLifecycle(null)
+    val organised by vm.organised.collectAsStateWithLifecycle()
+    var groupBy by rememberSaveable { mutableStateOf(GroupBy.THEME) }
     val tRating by tactics.ratingFlow.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.onTabShown() }
 
@@ -71,6 +83,7 @@ fun PuzzlesScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
             item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, tactics::retryImport) }
+            item { RecommendedCard(organised?.recommendations.orEmpty(), onTrainTheme) }
             if (noMistakes) item {
                 CardBox {
                     Text("No puzzles from $player's games yet", style = MaterialTheme.typography.titleMedium)
@@ -85,6 +98,9 @@ fun PuzzlesScreen(
             if (s.total > 0) {
                 item { StatsCard(s) }
                 item { StartCard(s, onStart = { vm.startSession(false, onStartSession) }, onPractise = { vm.startSession(true, onStartSession) }) }
+            }
+            organised?.let { o ->
+                item { GroupsCard(groupBy, { groupBy = it }, o.groups[groupBy].orEmpty()) { g -> vm.startGroupSession(g, onStartSession) } }
             }
             item { BatchCard(batch, pending, newPuzzles, vm::startBatch, vm::cancelBatch) }
             }
@@ -180,6 +196,48 @@ private fun BatchCard(batch: BatchProgress?, pending: Int, newPuzzles: Int?, onS
                 Button(onStart) { Text(batchLabel(pending)) }
                 Text("Runs in the background; a notification shows progress.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else Text("All your recent games are analysed.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun RecommendedCard(recs: List<Recommendation>, onTrain: (String) -> Unit) {
+    CardBox {
+        Text("Recommended for you", style = MaterialTheme.typography.titleMedium)
+        if (recs.isEmpty()) Text("Analyse some games to get recommendations", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        recs.forEach { r ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(themeName(r.theme), style = MaterialTheme.typography.bodyLarge)
+                    Text(r.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OutlinedButton({ onTrain(r.theme) }) { Text("Train") }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GroupsCard(by: GroupBy, onBy: (GroupBy) -> Unit, groups: List<PuzzleGroup>, onStart: (PuzzleGroup) -> Unit) {
+    CardBox {
+        Text("Practise by group", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            listOf(GroupBy.THEME to "By theme", GroupBy.PHASE to "By phase", GroupBy.OPENING to "By opening").forEach { (g, label) ->
+                FilterChip(by == g, { onBy(g) }, { Text(label) })
+            }
+        }
+        if (groups.isEmpty()) Text("Your puzzles appear here after analysing games", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        groups.forEach { g ->
+            Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Practise ${g.name}", role = Role.Button) { onStart(g) }.padding(vertical = Spacing.s), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(g.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "${g.total} puzzle${if (g.total == 1) "" else "s"} · ${g.due} due" + (g.solvedPct?.let { " · first try $it%" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

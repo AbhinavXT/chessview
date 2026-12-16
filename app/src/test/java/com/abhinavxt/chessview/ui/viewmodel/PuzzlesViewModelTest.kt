@@ -42,6 +42,7 @@ class PuzzlesViewModelTest {
     private class FakePuzzles(var rows: List<PuzzleEntity>) : PuzzleDao {
         val recorded = mutableListOf<Recorded>()
         override suspend fun due(now: Long, limit: Int, username: String) = rows.take(limit)
+        override suspend fun mine(username: String) = rows
         override suspend fun forGame(gameId: Long) = TODO()
         override fun observeStats(now: Long, username: String) = emptyFlow<com.abhinavxt.chessview.data.database.PuzzleStats>()
         override suspend fun recordResult(gameId: Long, ply: Int, failed: Int, result: String, now: Long, box: Int, dueAt: Long) {

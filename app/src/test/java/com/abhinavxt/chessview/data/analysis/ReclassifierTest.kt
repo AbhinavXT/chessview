@@ -29,6 +29,7 @@ class ReclassifierTest {
 
     private class Puzzles(var rows: List<PuzzleEntity>) : PuzzleDao {
         override suspend fun due(now: Long, limit: Int, username: String) = TODO()
+        override suspend fun mine(username: String): List<PuzzleEntity> = TODO()
         override suspend fun forGame(gameId: Long) = rows
         override fun observeStats(now: Long, username: String) = TODO()
         override suspend fun recordResult(gameId: Long, ply: Int, failed: Int, result: String, now: Long, box: Int, dueAt: Long) = TODO()
