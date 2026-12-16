@@ -9,14 +9,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 @Composable
 fun ChessviewTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    choice: ThemeChoice = ThemeChoice.ClubRoom,
     content: @Composable () -> Unit
 ) {
     CompositionLocalProvider(
         LocalResultColors provides if (darkTheme) DarkResultColors else LightResultColors,
         LocalClassificationColors provides if (darkTheme) DarkClassificationColors else LightClassificationColors,
+        LocalBoardColors provides choice.board,
     ) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+            colorScheme = choice.scheme(darkTheme),
             typography = Typography,
             shapes = Shapes,
             content = content
