@@ -5,7 +5,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.abhinavxt.chessview.chess.Position
@@ -21,25 +20,33 @@ class BoardInputState(val selected: Int?, val targets: Set<Int>, val onTap: ((In
 @Composable
 fun rememberBoardInput(fen: String, enabled: Boolean, onMove: (String) -> Unit): BoardInputState {
     val context = LocalContext.current
-    val move by rememberUpdatedState(onMove)
-    val input = remember(fen) { MoveInput(fen) }
-    var selected by remember(fen) { mutableStateOf<Int?>(null) }
-    var targets by remember(fen) { mutableStateOf<Set<Int>>(emptySet()) }
-    var promo by remember(fen) { mutableStateOf<Pair<Int, Int>?>(null) }
+    // One handler per position: a bound reference to it changes with fen, so the board never taps a stale position.
+    val h = remember(fen) { TapHandler(fen) }
+    h.onMove = onMove
+    h.noMoves = { Toast.makeText(context, "No legal moves for that piece", Toast.LENGTH_SHORT).show() }
+    h.promo?.let { (f, t) -> PromotionPicker(f, t, { h.promo = null; onMove(it) }, { h.promo = null }) }
+    return BoardInputState(h.selected, h.targets, if (enabled && h.promo == null) h::tap else null)
+}
 
-    fun clear() { selected = null; targets = emptySet() }
+private class TapHandler(val fen: String) {
+    private val input = MoveInput(fen)
+    var selected by mutableStateOf<Int?>(null)
+    var targets by mutableStateOf<Set<Int>>(emptySet())
+    var promo by mutableStateOf<Pair<Int, Int>?>(null)
+    var onMove: (String) -> Unit = {}
+    var noMoves: () -> Unit = {}
+
+    private fun clear() { selected = null; targets = emptySet() }
     fun tap(i: Int) {
         when (val r = input.tap(i)) {
             is TapResult.Selected -> { selected = r.from; targets = r.targets }
-            is TapResult.Move -> { clear(); move(r.uci) }
+            is TapResult.Move -> { clear(); onMove(r.uci) }
             is TapResult.NeedsPromotion -> { clear(); promo = r.from to r.to }
             TapResult.Cleared -> {
-                val own = Position.fromFen(fen).let { p -> p.pieceAt(sqName(i))?.isUpperCase() == fen.split(' ')[1].equals("w") }
-                if (selected == null && own) Toast.makeText(context, "No legal moves for that piece", Toast.LENGTH_SHORT).show()
+                val own = Position.fromFen(fen).pieceAt(sqName(i))?.isUpperCase() == (fen.split(' ')[1] == "w")
+                if (selected == null && own) noMoves()
                 clear()
             }
         }
     }
-    promo?.let { (f, t) -> PromotionPicker(f, t, { promo = null; move(it) }, { promo = null }) }
-    return BoardInputState(selected, targets, if (enabled && promo == null) ::tap else null)
 }
