@@ -36,6 +36,15 @@ class ThemesTest {
         assertNull(s["short"])
     }
 
+    @Test fun metaTagsIgnoredAndReviewedPuzzleCountsAllAttempts() {
+        val s = tacticsStats(listOf(Triple("fork pin short endgame master", 3, 1), Triple("fork", 1, 0)))
+        assertEquals(4, s.attempts); assertEquals(1, s.failures)
+        val fork = s.themes.first { it.tag == "fork" }
+        assertEquals(4, fork.attempts); assertEquals(75, fork.successPct)
+        assertEquals(3, s.themes.first { it.tag == "pin" }.attempts)
+        assertTrue(s.themes.none { it.tag in META })
+    }
+
     @Test fun pickFavoursWeakThemeAndNeverMeta() {
         val stats = mapOf("fork" to ThemeStat(10, 9), "pin" to ThemeStat(10, 1))
         val rnd = Random(42)

@@ -21,7 +21,11 @@ import com.abhinavxt.chessview.data.puzzles.tacticsStats
 import com.abhinavxt.chessview.data.puzzles.themeStats
 import com.abhinavxt.chessview.data.puzzles.trainableThemes
 import com.abhinavxt.chessview.data.puzzles.update
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
@@ -88,7 +92,11 @@ class TacticsViewModel(
     val ratingFlow: StateFlow<PuzzleRating> = _rating
 
     /** Per-theme and overall stats for the Puzzles card and the themes screen. */
-    val stats: Flow<TacticsStats> = dao.observeAttempted().map { rows -> tacticsStats(rows.map { Triple(it.themes, it.attempts, it.failures) }) }
+    @OptIn(FlowPreview::class)
+    val stats: Flow<TacticsStats> = dao.observeAttempted()
+        .debounce(500) // the attempts > 0 query re-fires on every insert batch during an import
+        .map { rows -> tacticsStats(rows.map { Triple(it.themes, it.attempts, it.failures) }) }
+        .flowOn(Dispatchers.Default)
 
     /** Retry after a failed first-run import. */
     fun retryImport() = startImport()

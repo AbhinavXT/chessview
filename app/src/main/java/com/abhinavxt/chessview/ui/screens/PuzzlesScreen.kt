@@ -103,7 +103,11 @@ private fun TacticsCard(
         Text("Tactics", style = MaterialTheme.typography.titleMedium)
         Text(
             "Rating ${rating.display}${if (rating.provisional) " ±" else ""}" +
-                (stats?.let { " · ${it.attempts - it.failures} of ${it.attempts} solved" } ?: ""),
+                when {
+                    stats == null -> " · …"
+                    stats.attempts == 0 -> " · No puzzles tried yet"
+                    else -> " · ${stats.attempts - stats.failures} of ${stats.attempts} attempts solved"
+                },
             style = MaterialTheme.typography.bodyMedium.merge(Numeric),
         )
         when (state) {

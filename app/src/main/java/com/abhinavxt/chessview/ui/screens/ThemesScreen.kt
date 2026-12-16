@@ -14,6 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.data.puzzles.ThemeLine
 import com.abhinavxt.chessview.ui.components.BackTopBar
@@ -24,8 +27,9 @@ import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 fun ThemesScreen(vm: TacticsViewModel, onPick: (String) -> Unit, onBack: () -> Unit) {
     val stats by vm.stats.collectAsStateWithLifecycle(null)
     Scaffold(topBar = { BackTopBar("Train a theme", onBack) }) { padding ->
-        LazyColumn(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            items(stats?.themes.orEmpty(), key = { it.tag }) { ThemeRow(it) { onPick(it.tag) } }
+        if (stats == null) LinearProgressIndicator(Modifier.padding(padding).fillMaxWidth())
+        else LazyColumn(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+            items(stats!!.themes, key = { it.tag }) { ThemeRow(it) { onPick(it.tag) } }
         }
     }
 }
@@ -33,10 +37,11 @@ fun ThemesScreen(vm: TacticsViewModel, onPick: (String) -> Unit, onBack: () -> U
 @Composable
 private fun ThemeRow(t: ThemeLine, onClick: () -> Unit) {
     val pct = t.successPct
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Spacing.l, vertical = Spacing.s)) {
+    val summary = if (pct == null) "New" else "${t.attempts} tried · $pct%"
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${t.name}, $summary" }.clickable(role = Role.Button, onClick = onClick).padding(horizontal = Spacing.l, vertical = Spacing.s)) {
         Text(t.name, style = MaterialTheme.typography.bodyLarge)
         Text(
-            if (pct == null) "New" else "${t.attempts} tried · $pct%",
+            summary,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (pct != null) LinearProgressIndicator(progress = { pct / 100f }, Modifier.fillMaxWidth())
