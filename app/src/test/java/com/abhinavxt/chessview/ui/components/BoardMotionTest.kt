@@ -38,9 +38,9 @@ class BoardMotionTest {
     @Test fun queenSideAndBlackCastling() {
         val w = detectMotion("4k3/8/8/8/8/8/8/R3K3 w Q - 0 1", "4k3/8/8/8/8/8/8/2KR4 b - - 1 1")!!
         assertEquals(listOf(Slide(60, 58, 'K'), Slide(56, 59, 'R')), w.slides)
-        val b = detectMotion("r3k2r/8/8/8/8/8/8/4K3 b kq - 0 1", "2kr3r/8/8/8/8/8/8/4K3 w - - 1 1")!!
+        val b = detectMotion("r3k2r/8/8/8/8/8/8/4K3 b kq - 0 1", "2kr3r/8/8/8/8/8/8/4K3 w - - 1 2")!!
         assertEquals(listOf(Slide(4, 2, 'k'), Slide(0, 3, 'r')), b.slides)
-        val bk = detectMotion("r3k2r/8/8/8/8/8/8/4K3 b kq - 0 1", "r4rk1/8/8/8/8/8/8/4K3 w - - 1 1")!!
+        val bk = detectMotion("r3k2r/8/8/8/8/8/8/4K3 b kq - 0 1", "r4rk1/8/8/8/8/8/8/4K3 w - - 1 2")!!
         assertEquals(listOf(Slide(4, 6, 'k'), Slide(7, 5, 'r')), bk.slides)
     }
 
@@ -92,5 +92,12 @@ class BoardMotionTest {
         assertEquals(4, checkedKingSquare("4k3/8/8/8/8/8/4R3/4K3 b - - 0 1"))
         assertNull(checkedKingSquare(start))
         assertNull(checkedKingSquare("nonsense"))
+    }
+
+    @Test fun threePlyJumpToTheSamePlacementSnaps() {
+        val start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        val afterNg1 = "r1bqkbnr/pppppppp/2n5/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 3 2" // 1.Nf3 Nc6 2.Ng1
+        org.junit.Assert.assertNull(detectMotion(afterNg1, start))
+        org.junit.Assert.assertNull(detectMotion(start, afterNg1))
     }
 }

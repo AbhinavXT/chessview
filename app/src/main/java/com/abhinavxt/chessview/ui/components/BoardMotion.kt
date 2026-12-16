@@ -17,9 +17,10 @@ internal fun detectMotion(oldFen: String, newFen: String): MoveMotion? = forward
 private fun forwardMotion(oldFen: String, newFen: String): MoveMotion? = try {
     val old = Position.fromFen(oldFen)
     val target = newFen.substringBefore(' ')
+    val targetKey = moveKey(newFen)
     if (oldFen.substringBefore(' ') == target) null else {
         val cells = parsePlacement(oldFen)
-        old.legalMoveObjs().firstOrNull { old.apply(it).fen.substringBefore(' ') == target }?.let { m ->
+        old.legalMoveObjs().firstOrNull { moveKey(old.apply(it).fen) == targetKey }?.let { m ->
             val piece = cells[m.from]!!
             val ep = piece.lowercaseChar() == 'p' && cells[m.to] == null && m.from % 8 != m.to % 8
             val capSq = if (ep) m.from / 8 * 8 + m.to % 8 else m.to
@@ -43,3 +44,6 @@ internal fun checkedKingSquare(fen: String): Int? = try {
 } catch (_: Exception) {
     null
 }
+
+/** Placement, side to move and move number: matching all three rules out multi-ply jumps that happen to reach the same placement. */
+private fun moveKey(fen: String): List<String?> = fen.split(' ').let { listOf(it.getOrNull(0), it.getOrNull(1), it.getOrNull(5)) }

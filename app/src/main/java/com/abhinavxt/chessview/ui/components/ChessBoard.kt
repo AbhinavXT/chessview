@@ -196,7 +196,9 @@ fun ChessBoard(
                     val p = motion?.second?.value ?: 1f
                     val moving = if (motion != null && p < 1f) motion.first else null
                     fun piece(c: Char, at: Offset, alpha: Float = 1f) {
-                        translate(at.x + inset.x, at.y + inset.y) { with(painters[PIECE_ORDER.indexOf(c)]) { draw(pieceSize, alpha) } }
+                        val i = PIECE_ORDER.indexOf(c)
+                        if (i < 0) return // unknown letter in a malformed FEN: leave the square empty
+                        translate(at.x + inset.x, at.y + inset.y) { with(painters[i]) { draw(pieceSize, alpha) } }
                     }
                     for (idx in 0..63) {
                         val c = cells[idx] ?: continue
