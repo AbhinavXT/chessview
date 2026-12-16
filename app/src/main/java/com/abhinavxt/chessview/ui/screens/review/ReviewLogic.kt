@@ -3,6 +3,8 @@ package com.abhinavxt.chessview.ui.screens.review
 import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.analysis.GameSummary
 import com.abhinavxt.chessview.engine.SearchLimits
+import com.abhinavxt.chessview.ui.components.evalText
+import kotlin.math.roundToInt
 
 enum class ArrowKind { Best, Played }
 
@@ -34,3 +36,13 @@ internal fun analysisMode(depths: List<Int>): Pair<String, Int>? {
 
 /** "12. Qxb7" for White's move, "12… Qxb7" for Black's; [index] is the 0-based move index. */
 internal fun moveLabel(index: Int, san: String) = "${index / 2 + 1}${if (index % 2 == 0) "." else "…"} $san"
+
+/** "−1.0 → +1.5": the score before and after a move, both from White's point of view like the eval bar and lines. */
+internal fun scoreChangeText(beforeCp: Int?, beforeMate: Int?, afterCp: Int?, afterMate: Int?, whiteMoved: Boolean): String =
+    "${evalText(beforeCp, beforeMate, true, whiteMoved)} → ${evalText(afterCp, afterMate, true, !whiteMoved)}"
+
+/** Time estimate for analysing [positions] ("under a minute", "about 3 min") from the per-position budget of each mode. */
+internal fun analysisEstimate(positions: Int, deep: Boolean): String {
+    val seconds = positions * (if (deep) 4.0 else 0.7)
+    return if (seconds < 60) "under a minute" else "about ${(seconds / 60).roundToInt()} min"
+}

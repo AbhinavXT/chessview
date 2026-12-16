@@ -30,6 +30,9 @@ import kotlin.math.roundToInt
 internal fun evalBarFraction(cp: Int?, mate: Int?, whiteToMove: Boolean): Float =
     if (cp == null && mate == null) 0.5f else (winPercent(cp, mate, whiteToMove) / 100.0).toFloat()
 
+/** Wide enough for the longest label ("−12.3", "M12"). */
+val EvalBarWidth = 22.dp
+
 private val BarWhite = Color(0xFFF5F1E8)
 private val BarBlack = Color(0xFF2B2926)
 
@@ -57,7 +60,7 @@ fun EvalBar(cp: Int?, mate: Int?, whiteToMove: Boolean, flipped: Boolean, modifi
         ) {
             if (showLabel) Text(
                 label, Modifier.padding(vertical = 2.dp), color = if (isWhite) BarBlack else BarWhite,
-                fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
+                fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
             )
         }
     }
@@ -74,7 +77,7 @@ fun EvalBar(cp: Int?, mate: Int?, whiteToMove: Boolean, flipped: Boolean, modifi
 @Composable
 private fun EvalBarPreview() = ChessviewTheme {
     androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-        EvalBar(120, null, true, false, Modifier.width(14.dp).height(160.dp))
+        EvalBar(120, null, true, false, Modifier.width(EvalBarWidth).height(160.dp))
         EvalBar(-340, null, false, false, Modifier.width(14.dp).height(160.dp))
         EvalBar(null, 3, true, true, Modifier.width(14.dp).height(160.dp))
     }

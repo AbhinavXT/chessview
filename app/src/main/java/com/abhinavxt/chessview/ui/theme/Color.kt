@@ -100,7 +100,7 @@ val LightClassificationColors = ClassificationColors(
 )
 
 val DarkClassificationColors = ClassificationColors(
-    best = Color(0xFF6FD39A), good = Color(0xFF9DB3A6), inaccuracy = Color(0xFFF2C14E),
+    best = Color(0xFF6FD39A), good = Color(0xFFB4CBBD), inaccuracy = Color(0xFFF2C14E),
     mistake = Color(0xFFFFA05C), blunder = Color(0xFFFF8A7A), onBadge = Color(0xFF141310),
 )
 

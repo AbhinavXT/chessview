@@ -83,7 +83,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
 
     LaunchedEffect(state) {
         val msg = when (val s = state) {
-            is ImportUiState.Done -> if (s.newGames == 0) "Up to date" else "${s.newGames} new ${if (s.newGames == 1) "game" else "games"}"
+            is ImportUiState.Done -> if (s.newGames == 0) "No new games on chess.com" else "${s.newGames} new ${if (s.newGames == 1) "game" else "games"}"
             is ImportUiState.Failed -> s.message
             else -> return@LaunchedEffect
         }

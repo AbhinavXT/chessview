@@ -30,7 +30,7 @@ import kotlin.math.abs
 fun classificationColour(c: Classification?): Color = MaterialTheme.classification.of(c)
 
 /** Glyph inside a badge: the move mark, or a tick for a plain good move. */
-internal fun badgeGlyph(c: Classification): String = labelGlyph(c) ?: "✓"
+internal fun badgeGlyph(c: Classification): String = labelGlyph(c) ?: "✔"
 
 /** Small filled circle with the classification glyph; [size] is the diameter. */
 @Composable

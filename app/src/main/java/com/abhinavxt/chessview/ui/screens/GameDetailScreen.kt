@@ -26,6 +26,7 @@ import com.abhinavxt.chessview.data.analysis.explain
 import com.abhinavxt.chessview.data.analysis.summarise
 import com.abhinavxt.chessview.ui.components.EngineLine
 import com.abhinavxt.chessview.ui.components.EvalBar
+import com.abhinavxt.chessview.ui.components.EvalBarWidth
 import com.abhinavxt.chessview.ui.components.MoveStrip
 import com.abhinavxt.chessview.ui.components.labelGlyph
 import com.abhinavxt.chessview.ui.screens.review.AnalyseCard
@@ -196,12 +197,23 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
 
     @Composable fun board(side: Dp) {
         Row(Modifier.height(side), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            EvalBar(row?.cp, row?.mate, whiteToMove, flipped, Modifier.width(14.dp).fillMaxHeight())
+            EvalBar(row?.cp, row?.mate, whiteToMove, flipped, Modifier.width(EvalBarWidth).fillMaxHeight())
             ChessBoard(rs.fen, flipped, Modifier.size(side), rs.highlight, arrows = arrows)
+        }
+    }
+    val analyseItem: LazyListScope.() -> Unit = {
+        item {
+            val r = review
+            AnalyseCard(
+                standardRules = r?.standardRules ?: true, running = r?.running == true, done = if (r?.running == true) runProgress(rs.rows, rs.plies.size) else rs.rows.size, total = rs.total,
+                complete = summary != null, started = rs.rows.isNotEmpty(),
+                mode = remember(rs.rows) { analysisMode(rs.rows.map { it.depth }) }, error = r?.error, onAnalyse = onAnalyse,
+            )
         }
     }
     val cards: LazyListScope.(Boolean) -> Unit = { landscape ->
         item { MoveCard(rs.cur - 1, sans.getOrNull(rs.cur - 1), byPly[rs.cur - 1], row, explanation, rs.rows.isNotEmpty()) }
+        if (summary == null) analyseItem() // not yet analysed: the call to action comes before the live lines
         if (rs.plies.isNotEmpty()) item { LinesPanel(linesState, showLines) { vm.setShowLines(!showLines) } }
         if (rs.rows.isNotEmpty()) item {
             ReviewCard {
@@ -222,14 +234,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
                 SummaryCard(s, g.side == Side.White, turning, rs.onSelect)
             }
         }
-        item {
-            val r = review
-            AnalyseCard(
-                standardRules = r?.standardRules ?: true, running = r?.running == true, done = if (r?.running == true) runProgress(rs.rows, rs.plies.size) else rs.rows.size, total = rs.total,
-                complete = summary != null, started = rs.rows.isNotEmpty(),
-                mode = remember(rs.rows) { analysisMode(rs.rows.map { it.depth }) }, error = r?.error, onAnalyse = onAnalyse,
-            )
-        }
+        if (summary != null) analyseItem()
         if (rs.plies.isEmpty() && review != null) item {
             ReviewCard { Text("This game's moves could not be replayed, so it cannot be stepped through or analysed.", style = MaterialTheme.typography.bodyMedium) }
         }
@@ -258,7 +263,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, review: Review?, initialP
             }
         } else {
             // Portrait: board, strip and controls stay put; the cards scroll underneath.
-            val side = (maxWidth - 14.dp - Spacing.s - Spacing.l * 2).coerceAtMost(maxHeight * 0.5f)
+            val side = (maxWidth - EvalBarWidth - Spacing.s - Spacing.l * 2).coerceAtMost(maxHeight * 0.5f)
             Column(Modifier.fillMaxSize()) {
                 Column(Modifier.padding(horizontal = Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     PlayerStrip(g.side.other(), g.opponent, g.opponentRating, oppAcc)
