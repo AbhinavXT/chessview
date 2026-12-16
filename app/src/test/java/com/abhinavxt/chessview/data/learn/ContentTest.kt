@@ -3,6 +3,7 @@ package com.abhinavxt.chessview.data.learn
 import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.data.puzzles.META
 import com.abhinavxt.chessview.data.puzzles.NAMES
+import com.abhinavxt.chessview.data.puzzles.trainableThemes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,6 +32,8 @@ class ContentTest {
         val known = NAMES.keys + META
         for (l in LESSONS) for (p in l.practice.filterIsInstance<Practice.LichessTheme>())
             assertTrue("${l.id}: ${p.theme}", p.theme in known)
+        for (l in LESSONS) for (p in l.practice.filterIsInstance<Practice.LichessTheme>())
+            assertEquals("${l.id}: ${p.theme} is not trainable", listOf(p.theme), trainableThemes(p.theme))
     }
 
     @Test fun exampleFensAreLegalAndMovesPlayable() {

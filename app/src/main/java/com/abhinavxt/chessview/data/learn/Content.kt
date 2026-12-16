@@ -24,7 +24,8 @@ val LESSONS: List<Lesson> = listOf(
             "Keeping the king in the middle because the position looks calm. It rarely stays calm.",
         ),
         "After your 10th move we look for castling and at most one knight or bishop still on its starting square. " +
-            "It does not apply if a queen is off the board or your king had to run out of check.",
+            "It is skipped if the game was shorter than that or did not start from the usual position. " +
+            "If you did not pass, it is also skipped when a queen was off the board by then, or when you had not castled and your king had to move out of check.",
         listOf(YourExamples),
         listOf(Example("r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4",
             "White has developed three pieces. The king is next: castle.", "e1g1")),
@@ -47,7 +48,7 @@ val LESSONS: List<Lesson> = listOf(
             "Ignoring a one-move threat because the position looks like a known opening.",
         ),
         "We look at your first 12 moves for any Mistake or Blunder. We also point out the move where you left the book.",
-        listOf(LichessTheme("opening", "Opening puzzles"), RepertoireDrill, YourExamples),
+        listOf(LichessTheme("attackingF2F7", "Attacking f2 or f7 puzzles"), RepertoireDrill, YourExamples),
         emptyList(), 5,
     ),
     Lesson(
@@ -69,7 +70,7 @@ val LESSONS: List<Lesson> = listOf(
         "We compare your first 8 moves with your earlier games of the same colour. Where you usually play one move " +
             "(at least 3 games, 60% or more) and played another, that is flagged. It is a rule of thumb about habit, " +
             "not about whether the move was good.",
-        listOf(RepertoireDrill, LichessTheme("opening", "Opening puzzles"), YourExamples),
+        listOf(RepertoireDrill, YourExamples),
         emptyList(), 3,
     ),
     Lesson(
@@ -132,8 +133,8 @@ val LESSONS: List<Lesson> = listOf(
             "Leaving a piece loose because the opponent seems beaten.",
         ),
         "We look for a move where you were clearly better (75% win chance or more). If a Mistake, Miss or Blunder follows from there, " +
-            "it counts against you. Otherwise it counts for you.",
-        listOf(LichessTheme("advantage", "Advantage puzzles"), LichessTheme("crushing", "Crushing puzzles"), YourExamples),
+            "it counts against you. Otherwise it counts for you. If you lost from there without a clear mistake, it is skipped.",
+        listOf(LichessTheme("defensiveMove", "Defensive move puzzles"), LichessTheme("hangingPiece", "Hanging piece puzzles"), YourExamples),
         emptyList(), 3,
     ),
     Lesson(
@@ -177,7 +178,7 @@ val LESSONS: List<Lesson> = listOf(
         ),
         "We look for two of your moves in a row in an endgame where you had a win chance of 85% or more. " +
             "It counts as right if you won the game. Otherwise we point out your move that let it go, or a loss on time.",
-        listOf(LichessTheme("advantage", "Advantage puzzles"), LichessTheme("crushing", "Crushing puzzles"), YourExamples),
+        listOf(LichessTheme("promotion", "Promotion puzzles"), LichessTheme("advancedPawn", "Advanced pawn puzzles"), YourExamples),
         emptyList(), 3,
     ),
     Lesson(
@@ -220,8 +221,8 @@ val LESSONS: List<Lesson> = listOf(
             "Only looking at your own plan, not at what the last move attacked.",
             "Playing quickly in a simple position, which is exactly when hung pieces happen.",
         ),
-        "We look at your Mistakes and Blunders for a piece that was left to be taken and was taken on the next move. " +
-            "It applies to games of 10 moves or more, or any game where you hung a piece. A static check, so it does not count trades in a long exchange.",
+        "We look at your flawed moves for one that left a piece to be taken. " +
+            "It applies to games of 10 moves or more, or any game where you hung a piece. It is a simple check of what was undefended, so a long exchange can fool it.",
         listOf(LichessTheme("hangingPiece", "Hanging piece puzzles"), YourExamples),
         listOf(Example("6k1/5ppp/8/1b6/8/3R4/5PPP/6K1 b - - 0 1",
             "The rook on d3 has no defender. If it were your rook, you would lose it.", "b5d3")),
@@ -291,7 +292,7 @@ val LESSONS: List<Lesson> = listOf(
         ),
         "We look at your clock before each move. If it fell below 10% of the starting time, we point out the move " +
             "and any mistakes that came after. Losing on time counts against you. It does not apply to daily games, " +
-            "games without clock times, or short games.",
+            "games without clock times, or games under 10 moves (unless you lost on time).",
         listOf(YourExamples), emptyList(), 5,
     ),
 )
