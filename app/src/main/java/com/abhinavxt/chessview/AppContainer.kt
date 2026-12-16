@@ -8,6 +8,9 @@ import com.abhinavxt.chessview.data.analysis.AnalysisRunner
 import com.abhinavxt.chessview.data.analysis.AnalysisService
 import com.abhinavxt.chessview.data.analysis.OpeningBook
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
+import com.abhinavxt.chessview.data.analysis.Reclassifier
+import com.abhinavxt.chessview.data.database.GameEntity
+import androidx.room.withTransaction
 import com.abhinavxt.chessview.data.puzzles.LichessImporter
 import com.abhinavxt.chessview.data.puzzles.PuzzleGenerator
 import com.abhinavxt.chessview.data.puzzles.PuzzleRating
@@ -103,7 +106,21 @@ class AppContainer(context: Context) {
     val analysisRunner by lazy { AnalysisRunner(database.analysisDao(), engine::newGame, { fen, limits ->
         if (AnalysisRunner.LINES <= 1) engine.analyse(fen, limits)
         else engine.analyseLines(fen, AnalysisRunner.LINES, limits).let { it.first().copy(second = it.getOrNull(1)) }
-    }) }
+    }, isBook = { openingBook.isBook(it) }) }
+
+    val reclassifier by lazy {
+        Reclassifier(database.analysisDao(), database.puzzleDao(), { openingBook.isBook(it) }, { block -> database.withTransaction { block() } }, { Log.i("Reclassifier", it) })
+    }
+
+    /** Relabel old games first, then fill in missing puzzles (the generator reads the new labels). */
+    suspend fun backfillPuzzles(games: List<GameEntity>) {
+        reclassifier.run()
+        puzzleGenerator.backfill(games)
+    }
+
+    init {
+        appScope.launch { try { reclassifier.run() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("Reclassifier", "Startup run failed", e) } }
+    }
 
     val analysisHost by lazy {
         AnalysisHost(database.analysisDao(), { g, limits ->

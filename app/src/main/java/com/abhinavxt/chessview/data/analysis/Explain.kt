@@ -59,8 +59,8 @@ private fun forkText(pos: Position, uci: String, targets: List<String>): String 
 fun explain(before: PlyAnalysisEntity, after: PlyAnalysisEntity, classification: Classification?): Explanation? {
     if (classification == null) return null
     val played = before.move ?: return null
-    val bad = classification == Classification.MISTAKE || classification == Classification.BLUNDER
-    val notBest = classification != Classification.BEST
+    val bad = classification == Classification.MISTAKE || classification == Classification.BLUNDER || classification == Classification.MISS
+    val notBest = classification.isFlaw || classification == Classification.GOOD || classification == Classification.EXCELLENT
     val rules: List<() -> Explanation?> = listOf(
         { if (bad) missedMate(before, after) else null },
         { if (notBest) allowsMate(before, after) else null },

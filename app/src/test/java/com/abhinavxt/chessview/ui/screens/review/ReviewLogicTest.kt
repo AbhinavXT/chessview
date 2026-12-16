@@ -35,9 +35,13 @@ class ReviewLogicTest {
         val b = SideSummary(80.0, mapOf(Classification.GOOD to 2), emptyMap())
         val rows = countRows(GameSummary(w, b, listOf(Phase.OPENING), emptyList()))
         assertEquals(Classification.entries.toList(), rows.map { it.first })
-        assertEquals(Triple(Classification.BEST, 5, 0), rows[0])
-        assertEquals(Triple(Classification.GOOD, 0, 2), rows[1])
-        assertEquals(Triple(Classification.BLUNDER, 1, 0), rows[4])
+        assertEquals(
+            listOf("BRILLIANT", "GREAT", "BEST", "EXCELLENT", "GOOD", "BOOK", "INACCURACY", "MISTAKE", "MISS", "BLUNDER"),
+            rows.map { it.first.name },
+        )
+        assertEquals(Triple(Classification.BEST, 5, 0), rows[2])
+        assertEquals(Triple(Classification.GOOD, 0, 2), rows[4])
+        assertEquals(Triple(Classification.BLUNDER, 1, 0), rows[9])
     }
 
     @Test fun modeFromDepths() {

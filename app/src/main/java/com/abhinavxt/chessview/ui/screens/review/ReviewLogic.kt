@@ -2,6 +2,7 @@ package com.abhinavxt.chessview.ui.screens.review
 
 import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.analysis.GameSummary
+import com.abhinavxt.chessview.data.analysis.isFlaw
 import com.abhinavxt.chessview.engine.SearchLimits
 import com.abhinavxt.chessview.ui.components.evalText
 import kotlin.math.roundToInt
@@ -14,7 +15,7 @@ enum class ArrowKind { Best, Played }
  */
 internal fun arrowsFor(played: String?, prevBest: String?, best: String?, lastClass: Classification?): List<Pair<String, ArrowKind>> {
     fun String?.ok() = this?.takeIf { it.length >= 4 }
-    val flagged = lastClass == Classification.INACCURACY || lastClass == Classification.MISTAKE || lastClass == Classification.BLUNDER
+    val flagged = lastClass?.isFlaw == true
     if (flagged && played.ok() != null) return listOfNotNull(played.ok()?.let { it to ArrowKind.Played }, prevBest.ok()?.let { it to ArrowKind.Best })
     return listOfNotNull(best.ok()?.let { it to ArrowKind.Best })
 }

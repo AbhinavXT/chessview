@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.abhinavxt.chessview.data.analysis.Classification
+import com.abhinavxt.chessview.data.analysis.isFlaw
+import com.abhinavxt.chessview.data.analysis.parseClassification
 import com.abhinavxt.chessview.data.analysis.Explanation
 import com.abhinavxt.chessview.data.analysis.GameSummary
 import com.abhinavxt.chessview.data.analysis.Phase
@@ -62,7 +64,7 @@ internal fun ReviewCard(modifier: Modifier = Modifier, content: @Composable () -
 @Composable
 internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, explanation: Explanation?, analysed: Boolean) {
     ReviewCard {
-        val c = before?.classification?.let { Classification.valueOf(it) }
+        val c = parseClassification(before?.classification)
         if (index < 0) {
             Text("Start position", style = MaterialTheme.typography.titleMedium)
             Text(
@@ -84,13 +86,13 @@ internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, afte
                 Text(name, style = MaterialTheme.typography.titleMedium)
                 Text(verdictName(c), style = MaterialTheme.typography.bodyMedium, color = colour, fontWeight = FontWeight.SemiBold)
             }
-            if (after != null && c != Classification.BEST && c != Classification.GOOD) {
+            if (after != null && c.isFlaw) {
                 val whiteMoved = before.fen.split(' ').getOrNull(1) != "b"
                 Text(scoreChangeText(before.cp, before.mate, after.cp, after.mate, whiteMoved), style = MaterialTheme.typography.titleSmall.merge(Numeric), color = colour)
             }
         }
         val better = remember(before) { before.bestMove?.let { bestLine(before.fen, it, 1).ifEmpty { null } } }
-        if (better != null && c != Classification.BEST && c != Classification.GOOD) {
+        if (better != null && c.isFlaw) {
             Text("Better was $better", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
             if (c != null) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l), verticalAlignment = Alignment.CenterVertically) {
                 LegendDot(classificationColour(Classification.BLUNDER), "Played")
@@ -112,6 +114,7 @@ private fun LegendDot(colour: Color, label: String) {
 private fun verdictName(c: Classification) = when (c) {
     Classification.BEST -> "Best move"
     Classification.GOOD -> "Good move"
+    Classification.GREAT -> "Great move"
     else -> c.name.lowercase().replaceFirstChar { it.uppercase() }
 }
 

@@ -1,6 +1,7 @@
 package com.abhinavxt.chessview.data.puzzles
 
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
+import com.abhinavxt.chessview.data.analysis.summarise
 import com.abhinavxt.chessview.data.database.AnalysisDao
 import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.database.PuzzleDao
@@ -23,6 +24,7 @@ class PuzzleGenerator(
         if (plies.isEmpty() || plies.any { it.move != null && it.classification == null }) return // analysis not complete
         val on = setOf(game.whiteUsername.lowercase(), game.blackUsername.lowercase())
         val candidates = tracked().filter { it.lowercase() in on }.flatMap { puzzleCandidates(game, plies, it) }.sortedBy { it.ply }
+        val phases = summarise(plies)?.phases
         val existing = puzzleDao.forGame(game.id).associateBy { it.ply }
         val fresh = candidates.mapNotNull { c ->
             val old = existing[c.ply]?.takeIf { it.fen == c.fen && it.accepted.isNotEmpty() }
@@ -37,7 +39,8 @@ class PuzzleGenerator(
                 if (acc.size > PuzzleRules.MAX_ACCEPTED) return@mapNotNull null
                 Triple(best, (listOf(best) + acc).distinct().joinToString(" "), ls.first().pv.joinToString(" "))
             }
-            PuzzleEntity(game.id, c.ply, c.fen, c.played, c.classification, c.winDrop, solution, accepted, pv, now())
+            val (kind, phase) = puzzleTags(plies, c.ply, phases)
+            PuzzleEntity(game.id, c.ply, c.fen, c.played, c.classification, c.winDrop, solution, accepted, pv, now(), kind = kind, phase = phase)
         }
         log("game ${game.id}: ${candidates.size} candidates, ${fresh.size} kept")
         puzzleDao.replaceForGame(game.id, fresh)

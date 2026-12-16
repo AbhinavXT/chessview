@@ -49,7 +49,7 @@ fun summarise(rows: List<PlyAnalysisEntity>): GameSummary? {
     if (r.any { it.cp == null && it.mate == null }) return null
     val moves = r.dropLast(1)
     if (r.last().move != null || moves.any { it.move == null || it.classification == null }) return null
-    val cls = moves.map { c -> Classification.entries.firstOrNull { it.name == c.classification } ?: return null }
+    val cls = moves.map { c -> parseClassification(c.classification) ?: return null }
 
     val white = r.map { whiteToMove(it.fen) }
     val win = r.indices.map { winPercent(r[it].cp, r[it].mate, white[it]) }
@@ -77,7 +77,7 @@ fun summarise(rows: List<PlyAnalysisEntity>): GameSummary? {
 
     fun side(isWhite: Boolean): SideSummary {
         val idx = moves.indices.filter { white[it] == isWhite }
-        val bad = idx.filter { cls[it] == Classification.MISTAKE || cls[it] == Classification.BLUNDER }
+        val bad = idx.filter { cls[it] == Classification.MISTAKE || cls[it] == Classification.BLUNDER || cls[it] == Classification.MISS }
         return SideSummary(
             accuracy = gameAccuracy(idx.map { moveAccuracy(drops[it]) }, idx.map { weights[it] }),
             counts = Classification.entries.associateWith { c -> idx.count { cls[it] == c } },

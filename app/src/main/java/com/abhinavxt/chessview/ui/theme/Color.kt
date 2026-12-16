@@ -84,9 +84,15 @@ val MaterialTheme.results: ResultColors
 data class ClassificationColors(
     val best: Color, val good: Color, val inaccuracy: Color, val mistake: Color, val blunder: Color,
     val onBadge: Color,
+    val brilliant: Color, val great: Color, val excellent: Color, val book: Color, val miss: Color,
 )
 
 fun ClassificationColors.of(c: Classification?) = when (c) {
+    Classification.BRILLIANT -> brilliant
+    Classification.GREAT -> great
+    Classification.EXCELLENT -> excellent
+    Classification.BOOK -> book
+    Classification.MISS -> miss
     Classification.BEST -> best
     Classification.INACCURACY -> inaccuracy
     Classification.MISTAKE -> mistake
@@ -97,11 +103,13 @@ fun ClassificationColors.of(c: Classification?) = when (c) {
 val LightClassificationColors = ClassificationColors(
     best = Color(0xFF1B7A43), good = Color(0xFF5A6E62), inaccuracy = Color(0xFF856300),
     mistake = Color(0xFFAB4F0A), blunder = Color(0xFFBA1A1A), onBadge = Color(0xFFFFFFFF),
+    brilliant = Color(0xFF00788A), great = Color(0xFF2F62B8), excellent = Color(0xFF3B7D2B), book = Color(0xFF8A6A4A), miss = Color(0xFFC2336B),
 )
 
 val DarkClassificationColors = ClassificationColors(
     best = Color(0xFF6FD39A), good = Color(0xFFB4CBBD), inaccuracy = Color(0xFFF2C14E),
     mistake = Color(0xFFFFA05C), blunder = Color(0xFFFF8A7A), onBadge = Color(0xFF141310),
+    brilliant = Color(0xFF4DD8E6), great = Color(0xFF8AB4FF), excellent = Color(0xFF9BDB7A), book = Color(0xFFD2B48C), miss = Color(0xFFFF8FB1),
 )
 
 val LocalClassificationColors = staticCompositionLocalOf { LightClassificationColors }

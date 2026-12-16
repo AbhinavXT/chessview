@@ -43,7 +43,12 @@ internal fun winSeries(rows: List<PlyAnalysisEntity>, size: Int): List<Float?> {
 
 /** Short mark shown next to a move; null for a plain good move. */
 internal fun labelGlyph(c: Classification?): String? = when (c) {
+    Classification.BRILLIANT -> "!!"
+    Classification.GREAT -> "!"
     Classification.BEST -> "★"
+    Classification.EXCELLENT -> "✓"
+    Classification.BOOK -> "Bk"
+    Classification.MISS -> "×"
     Classification.INACCURACY -> "?!"
     Classification.MISTAKE -> "?"
     Classification.BLUNDER -> "??"
@@ -58,7 +63,7 @@ internal fun plyAt(x: Float, width: Float, n: Int): Int =
 
 /** Positions (ply index) reached by a mistake or blunder; [labels] is per move, so move i leads to position i + 1. */
 internal fun markerPlies(labels: List<Classification?>): List<Pair<Int, Classification>> =
-    labels.mapIndexedNotNull { i, c -> if (c == Classification.MISTAKE || c == Classification.BLUNDER) (i + 1) to c else null }
+    labels.mapIndexedNotNull { i, c -> if (c == Classification.MISTAKE || c == Classification.BLUNDER || c == Classification.MISS) (i + 1) to c else null }
 
 /** Tap or drag to jump; [labels] (per move, optional) puts a dot on every mistake and blunder. */
 @Composable

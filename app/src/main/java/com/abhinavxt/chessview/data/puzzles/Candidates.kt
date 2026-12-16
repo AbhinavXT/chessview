@@ -1,7 +1,10 @@
 package com.abhinavxt.chessview.data.puzzles
 
 import com.abhinavxt.chessview.data.analysis.Classification
+import com.abhinavxt.chessview.data.analysis.Phase
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
+import com.abhinavxt.chessview.data.analysis.explain
+import com.abhinavxt.chessview.data.analysis.parseClassification
 import com.abhinavxt.chessview.data.analysis.winDrop
 import com.abhinavxt.chessview.data.analysis.winPercent
 import com.abhinavxt.chessview.data.database.GameEntity
@@ -22,7 +25,7 @@ fun puzzleCandidates(game: GameEntity, plies: List<PlyAnalysisEntity>, me: Strin
         val mine = (if (white) game.whiteUsername else game.blackUsername).equals(me, ignoreCase = true)
         val cls = p.classification
         val move = p.move
-        if (!mine || move == null || (cls != Classification.MISTAKE.name && cls != Classification.BLUNDER.name)) return@mapNotNull null
+        if (!mine || move == null || (cls != Classification.MISTAKE.name && cls != Classification.BLUNDER.name && cls != Classification.MISS.name)) return@mapNotNull null
         if (p.bestMove == null || p.bestMove == move) return@mapNotNull null
         val next = byPly[p.ply + 1] ?: return@mapNotNull null
         val before = winPercent(p.cp, p.mate, white)
@@ -31,6 +34,14 @@ fun puzzleCandidates(game: GameEntity, plies: List<PlyAnalysisEntity>, me: Strin
         if (moverBefore < PuzzleRules.MIN_WIN_BEFORE) return@mapNotNull null
         Candidate(p.ply, p.fen, move, cls, winDrop(before, after, white))
     }
+}
+
+/** (kind, phase) tags of the puzzle at [ply]; [plies] is the full sorted game and [phases] its per-row phases. Null parts when unknown. */
+fun puzzleTags(plies: List<PlyAnalysisEntity>, ply: Int, phases: List<Phase>?): Pair<String?, String?> {
+    val before = plies.getOrNull(ply)
+    val after = plies.getOrNull(ply + 1)
+    val kind = if (before == null || after == null) null else explain(before, after, parseClassification(before.classification))?.kind?.name
+    return kind to phases?.getOrNull(ply)?.name
 }
 
 /** UCI moves of [lines] (best first) within ACCEPT win% of the best line, for the side to move in [fen]. */
