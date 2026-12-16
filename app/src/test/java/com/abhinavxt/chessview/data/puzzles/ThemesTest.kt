@@ -31,17 +31,17 @@ class ThemesTest {
 
     @Test fun statsCountEachTrainableTagOnly() {
         val s = themeStats(listOf(Triple(" fork short middlegame ", 2, 1), Triple(" fork pin ", 1, 0)))
-        assertEquals(ThemeStat(3, 1), s["fork"])
+        assertEquals(ThemeStat(2, 1), s["fork"])
         assertEquals(ThemeStat(1, 0), s["pin"])
         assertNull(s["short"])
     }
 
-    @Test fun metaTagsIgnoredAndReviewedPuzzleCountsAllAttempts() {
+    @Test fun metaTagsIgnoredAndRetriesDoNotChangeFirstAttemptResult() {
         val s = tacticsStats(listOf(Triple("fork pin short endgame master", 3, 1), Triple("fork", 1, 0)))
-        assertEquals(4, s.attempts); assertEquals(1, s.failures)
+        assertEquals(2, s.attempts); assertEquals(1, s.failures) // 3 attempts with 2 failures is still one missed puzzle
         val fork = s.themes.first { it.tag == "fork" }
-        assertEquals(4, fork.attempts); assertEquals(75, fork.successPct)
-        assertEquals(3, s.themes.first { it.tag == "pin" }.attempts)
+        assertEquals(2, fork.attempts); assertEquals(50, fork.successPct)
+        assertEquals(1, s.themes.first { it.tag == "pin" }.attempts)
         assertTrue(s.themes.none { it.tag in META })
     }
 
@@ -57,14 +57,14 @@ class ThemesTest {
 
 class TacticsStatsTest {
     @Test fun weakestFirstThenUntriedAlphabetical() {
-        val s = tacticsStats(listOf(Triple(" fork ", 10, 2), Triple(" pin ", 10, 8), Triple(" skewer ", 4, 0)))
+        val s = tacticsStats(listOf(Triple(" fork ", 10, 2), Triple(" fork ", 1, 0), Triple(" fork ", 1, 0), Triple(" pin ", 10, 8), Triple(" pin ", 1, 1), Triple(" skewer ", 4, 0)))
         val names = s.themes.map { it.tag }
         assertEquals(listOf("pin", "fork", "skewer"), names.take(3))
         val rest = s.themes.drop(3)
         assertTrue(rest.all { it.attempts == 0 })
         assertEquals(rest.map { it.name }.sorted(), rest.map { it.name })
-        assertEquals(24, s.attempts); assertEquals(10, s.failures)
-        assertEquals(80, s.themes.first { it.tag == "fork" }.successPct)
+        assertEquals(6, s.attempts); assertEquals(3, s.failures)
+        assertEquals(66, s.themes.first { it.tag == "fork" }.successPct)
         assertNull(rest.first().successPct)
     }
 

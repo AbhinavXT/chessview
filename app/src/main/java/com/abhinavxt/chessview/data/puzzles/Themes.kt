@@ -8,16 +8,21 @@ val META = setOf(
     "master", "masterVsMaster", "superGM", "advantage", "crushing", "equality",
 )
 
+/** Counts distinct puzzles: [attempts] tried, [failures] of them missed on the first attempt. */
 data class ThemeStat(val attempts: Int, val failures: Int)
 
 fun trainableThemes(themes: String): List<String> = themes.trim().split(' ').filter { it.isNotEmpty() && it !in META }
 
-/** Per trainable tag, from (themes, attempts, failures) rows of attempted puzzles. */
+/**
+ * Per trainable tag, from (themes, attempts, failures) rows of attempted puzzles, one puzzle per row. Reviews are only
+ * offered for puzzles with a failure, so a puzzle with none was solved on its first attempt and any failure means the
+ * first attempt failed: each puzzle counts once, solved or not by its first answer.
+ */
 fun themeStats(rows: List<Triple<String, Int, Int>>): Map<String, ThemeStat> {
     val m = HashMap<String, ThemeStat>()
-    for ((themes, attempts, failures) in rows) for (t in trainableThemes(themes)) {
+    for ((themes, _, failures) in rows) for (t in trainableThemes(themes)) {
         val s = m[t] ?: ThemeStat(0, 0)
-        m[t] = ThemeStat(s.attempts + attempts, s.failures + failures)
+        m[t] = ThemeStat(s.attempts + 1, s.failures + failures.coerceAtMost(1))
     }
     return m
 }
@@ -107,7 +112,7 @@ data class ThemeLine(val tag: String, val name: String, val attempts: Int, val f
     val successPct get() = if (attempts == 0) null else 100 * (attempts - failures) / attempts
 }
 
-/** [attempts] counts every attempt, so retries of reviews are included. */
+/** Distinct puzzles tried and how many of them were missed on the first attempt (see [themeStats]). */
 data class TacticsStats(val attempts: Int, val failures: Int, val themes: List<ThemeLine>)
 
 /** Tried themes weakest first (highest [weight], the ones the picker favours), then untried ones alphabetically. */
@@ -116,7 +121,7 @@ fun tacticsStats(rows: List<Triple<String, Int, Int>>): TacticsStats {
     val lines = NAMES.keys.map { ThemeLine(it, themeName(it), st[it]?.attempts ?: 0, st[it]?.failures ?: 0) }
     val (tried, new) = lines.partition { it.attempts > 0 }
     return TacticsStats(
-        rows.sumOf { it.second }, rows.sumOf { it.third },
+        rows.size, rows.count { it.third > 0 },
         tried.sortedWith(compareByDescending<ThemeLine> { weight(ThemeStat(it.attempts, it.failures)) }.thenBy { it.name }) + new.sortedBy { it.name },
     )
 }

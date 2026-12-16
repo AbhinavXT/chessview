@@ -106,7 +106,7 @@ private fun TacticsCard(
                 when {
                     stats == null -> " · …"
                     stats.attempts == 0 -> " · No puzzles tried yet"
-                    else -> " · ${stats.attempts - stats.failures} of ${stats.attempts} attempts solved"
+                    else -> " · ${stats.attempts - stats.failures} of ${stats.attempts} puzzles solved"
                 },
             style = MaterialTheme.typography.bodyMedium.merge(Numeric),
         )
