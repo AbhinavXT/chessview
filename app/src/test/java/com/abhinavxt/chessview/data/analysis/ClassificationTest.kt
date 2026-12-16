@@ -21,6 +21,11 @@ class ClassificationTest {
         assertEquals(Classification.GOOD, classify("e2e4", null, 0.0))
     }
 
+    @Test fun matingMoveIsBest() {
+        assertEquals(Classification.BEST, classify("d4c2", "a1a8", 0.0, givesMate = true))
+        assertEquals(Classification.GOOD, classify("d4c2", "a1a8", 0.0))
+    }
+
     @Test fun winPercentValues() {
         assertEquals(50.0, winPercent(0, null, true), 1e-9)
         assertEquals(winPercent(1000, null, true), winPercent(5000, null, true), 1e-9)

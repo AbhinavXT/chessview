@@ -60,7 +60,7 @@ class AnalysisRunnerTest {
         assertEquals(listOf(1, 2, 3, 4, 5), progress)
         assertEquals(5, dao.plies.size)
         assertEquals("BLUNDER", dao.plies[2]!!.classification) // g4: 0 -> -400 for White
-        assertEquals("GOOD", dao.plies[3]!!.classification) // Qh4# wins; not best-move match, but not a blunder
+        assertEquals("BEST", dao.plies[3]!!.classification) // Qh4# is not the engine's "best move" but a mating move is always best
         assertNull(dao.plies[4]!!.classification)
         assertEquals(42L, dao.game!!.completedAt)
     }
@@ -192,5 +192,25 @@ class AnalysisRunnerTest {
         val seen = mutableListOf<String>()
         assertTrue(AnalysisRunner(dao, {}, { f, _ -> seen += f; script.getValue(f) }).analyse(game()).isSuccess)
         assertEquals(fens.drop(2), seen)
+    }
+
+    private fun run(pgn: String, evals: List<EngineEval>): FakeDao {
+        val fs = replayPgn(pgn).let { p -> p.map { it.fenBefore } + p.last().fenAfter }
+        val byFen = evals.withIndex().associate { (i, e) -> fs[i] to e }
+        val dao = FakeDao()
+        runTest { AnalysisRunner(dao, {}, { f, _ -> byFen.getValue(f) }).analyse(game(pgn)) }
+        return dao
+    }
+
+    @Test fun mateIsBestOnlyWhenTheNextRowIsMated() {
+        // Black mates in 3 next (mate = -3, not 0): the move did not give mate, so the drop decides.
+        val inN = run("1. e4 e5", listOf(EngineEval(0, null, "d2d4", listOf("d2d4"), 16), EngineEval(null, -3, "e7e5", listOf("e7e5"), 16), EngineEval(null, 1, "d2d4", listOf("d2d4"), 16)))
+        assertEquals("BLUNDER", inN.plies[0]!!.classification)
+        // Stalemate-like cp = 0 next row: not a mate.
+        val stale = run("1. e4 e5", listOf(EngineEval(900, null, "d2d4", listOf("d2d4"), 16), EngineEval(0, null, "e7e5", listOf("e7e5"), 16), EngineEval(0, null, "d2d4", listOf("d2d4"), 16)))
+        assertEquals("BLUNDER", stale.plies[0]!!.classification)
+        // mate = 0 next row: the move gave mate, always best.
+        val mated = run("1. e4 e5", listOf(EngineEval(0, null, "d2d4", listOf("d2d4"), 16), EngineEval(null, 0, null, emptyList(), 0), EngineEval(0, null, "d2d4", listOf("d2d4"), 16)))
+        assertEquals("BEST", mated.plies[0]!!.classification)
     }
 }

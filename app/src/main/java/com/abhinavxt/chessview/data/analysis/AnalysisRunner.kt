@@ -66,7 +66,7 @@ class AnalysisRunner(
                 (0 until total).map { i ->
                     val r = rows.getValue(i)
                     val move = r.move ?: return@map r
-                    r.copy(classification = classify(move, r.bestMove, winDrop(win[i], win[i + 1], whiteToMove[i]!!)).name)
+                    r.copy(classification = classify(move, r.bestMove, winDrop(win[i], win[i + 1], whiteToMove[i]!!), rows.getValue(i + 1).mate == 0).name)
                 }
             }
             dao.completeGame(game.id, classified, GameAnalysisEntity(game.id, ENGINE, depth, now()))

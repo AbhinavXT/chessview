@@ -24,8 +24,9 @@ fun winPercent(cp: Int?, mate: Int?, whiteToMove: Boolean): Double = when {
 fun winDrop(whiteWinBefore: Double, whiteWinAfter: Double, moverIsWhite: Boolean): Double =
     if (moverIsWhite) whiteWinBefore - whiteWinAfter else whiteWinAfter - whiteWinBefore
 
-fun classify(move: String, bestMove: String?, drop: Double): Classification = when {
-    move == bestMove -> Classification.BEST
+/** [givesMate]: the move checkmates, which is always best whatever the engine's preferred mate or the win% rounding. */
+fun classify(move: String, bestMove: String?, drop: Double, givesMate: Boolean = false): Classification = when {
+    givesMate || move == bestMove -> Classification.BEST
     drop >= Thresholds.BLUNDER -> Classification.BLUNDER
     drop >= Thresholds.MISTAKE -> Classification.MISTAKE
     drop >= Thresholds.INACCURACY -> Classification.INACCURACY
