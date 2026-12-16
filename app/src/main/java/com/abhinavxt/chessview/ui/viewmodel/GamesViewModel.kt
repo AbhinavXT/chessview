@@ -94,7 +94,13 @@ sealed interface LinesUi {
      */
     data class Loading(val first: EngineLine? = null, val waitingForAnalysis: Boolean = false) : LinesUi
     /** [note] explains an empty list: "Checkmate" or "Stalemate". */
-    data class Ready(val lines: List<EngineLine>, val depth: Int, val note: String? = null) : LinesUi
+    data class Ready(
+        val lines: List<EngineLine>, val depth: Int, val note: String? = null,
+        /** Line 1 score, White POV (eval bar, try rating). */
+        val cp: Int? = null, val mate: Int? = null,
+        /** True while partial depths stream in. */
+        val searching: Boolean = false,
+    ) : LinesUi
     data class Error(val message: String) : LinesUi
 }
 
@@ -103,6 +109,7 @@ private fun engineLog(msg: String) { runCatching { Log.d("EngineLines", msg) } }
 
 const val LINES_DEBOUNCE_MS = 250L
 const val LINES_CACHE_SIZE = 300
+private val LINES_LIMITS = SearchLimits(depth = 18, maxMillis = 1_500) // main-line positions
 
 /** [currentGameId] is null between games and once [finished]; cancelling clears the whole state to null. */
 data class BatchProgress(val done: Int, val total: Int, val currentGameId: Long?, val finished: Boolean = false)
@@ -250,7 +257,7 @@ class GamesViewModel(
     private val analysisHost: AnalysisHost? = null,
     compute: CoroutineDispatcher = Dispatchers.Default,
     /** Top-3 engine lines for a FEN, White POV; runs through the shared engine (serialised, off the main thread). */
-    private val lines: suspend (String) -> List<EngineEval> = { emptyList() },
+    private val lines: suspend (String, SearchLimits, ((List<EngineEval>) -> Unit)?) -> List<EngineEval> = { _, _, _ -> emptyList() },
     initialShowLines: Boolean = true,
     private val saveShowLines: (Boolean) -> Unit = {},
     /** The opening book; the first call loads it, so call off the main thread. */
@@ -331,7 +338,7 @@ class GamesViewModel(
     val showLines: StateFlow<Boolean> = _showLines
     private val _linesState = MutableStateFlow<LinesUi>(if (initialShowLines) LinesUi.Idle else LinesUi.Off)
     val linesState: StateFlow<LinesUi> = _linesState
-    private var linesJob: Job? = null
+    @Volatile private var linesJob: Job? = null
     private var linesFen: String? = null
     private var linesSeed: EngineLine? = null
     private var linesGameId: Long? = null
@@ -351,7 +358,7 @@ class GamesViewModel(
      * debounce makes fast stepping free, and results are cached by FEN. The search queues behind the engine's current
      * ply, so a running batch analysis is delayed by at most one ply, never starved. [seed] is line 1 from the stored row.
      */
-    fun requestLines(fen: String, seed: EngineLine? = null, gameId: Long? = null) {
+    fun requestLines(fen: String, seed: EngineLine? = null, gameId: Long? = null, live: Boolean = false) {
         linesJob?.cancel()
         linesFen = fen
         linesSeed = seed
@@ -364,30 +371,74 @@ class GamesViewModel(
             return
         }
         val host = analysisHost
-        val blocked = gameId != null && host != null && gameId in host.running.value
+        // Live (side-line) requests do not wait for the game's analysis: they queue on the engine mutex instead.
+        val waitFor = if (live) null else gameId
+        val blocked = waitFor != null && host != null && waitFor in host.running.value
         _linesState.value = LinesUi.Loading(seed, blocked)
         linesJob = viewModelScope.launch {
             // This game's own analysis owns the engine: wait for it, then search (the re-request).
-            if (gameId != null && host != null) {
-                host.running.first { gameId !in it }
+            if (waitFor != null && host != null) {
+                host.running.first { waitFor !in it }
                 _linesState.value = LinesUi.Loading(seed)
             }
             delay(LINES_DEBOUNCE_MS)
-            _linesState.value = try {
-                val whiteToMove = fen.split(' ').getOrNull(1) != "b"
-                val t0 = System.nanoTime()
-                val evals = lines(fen)
-                engineLog("${fen.take(24)} ${(System.nanoTime() - t0) / 1_000_000} ms")
-                LinesUi.Ready(
-                    evals.map { EngineLine(evalText(it.cpWhite, it.mateWhite, true, whiteToMove), bestLine(fen, it.pv.joinToString(" "), 8)) },
-                    evals.minOfOrNull { it.depth } ?: 0,
-                ).also { linesCache[fen] = it }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                engineLog("search failed: $e")
-                LinesUi.Error("Engine lines unavailable, try again")
+            runSearch(fen, if (live) SearchLimits.EXPLORE else LINES_LIMITS, stream = live)
+        }
+    }
+
+    /** Re-searches the position on screen with [SearchLimits.FOCUS], streaming; the result replaces its cache entry. */
+    fun deeper() {
+        val fen = linesFen ?: return
+        if (!_showLines.value) return
+        if ((_linesState.value as? LinesUi.Ready)?.note != null) return // checkmate / stalemate: nothing to search
+        linesJob?.cancel()
+        stateBeforeDeeper = _linesState.value
+        (_linesState.value as? LinesUi.Ready)?.let { _linesState.value = it.copy(searching = true) }
+            ?: run { _linesState.value = LinesUi.Loading(linesSeed) }
+        linesJob = viewModelScope.launch { runSearch(fen, SearchLimits.FOCUS, stream = true) }
+    }
+
+    /** Stops a running search and keeps the last partial result on screen. */
+    fun stopSearch() {
+        linesJob?.cancel()
+        val cur = _linesState.value
+        _linesState.value = if (cur is LinesUi.Ready) cur.copy(searching = false)
+        else if (cur is LinesUi.Loading) stateBeforeDeeper?.takeIf { it !is LinesUi.Loading } ?: LinesUi.Error("Search stopped, try again")
+        else cur
+    }
+    private var stateBeforeDeeper: LinesUi? = null
+
+    /** Final cached line-1 score (cp, mate) for [fen], White POV; null if none. */
+    fun scoreOf(fen: String): Pair<Int?, Int?>? = linesCache[fen]?.takeIf { it.cp != null || it.mate != null }?.let { it.cp to it.mate }
+
+    private fun toReady(fen: String, evals: List<EngineEval>, searching: Boolean): LinesUi.Ready {
+        val whiteToMove = fen.split(' ').getOrNull(1) != "b"
+        return LinesUi.Ready(
+            evals.map { EngineLine(evalText(it.cpWhite, it.mateWhite, true, whiteToMove), bestLine(fen, it.pv.joinToString(" "), 8), it.pv) },
+            evals.minOfOrNull { it.depth } ?: 0,
+            cp = evals.firstOrNull()?.cpWhite, mate = evals.firstOrNull()?.mateWhite, searching = searching,
+        )
+    }
+
+    private suspend fun runSearch(fen: String, limits: SearchLimits, stream: Boolean) {
+        val job = currentCoroutineContext()[Job]
+        // onUpdate runs on the engine thread and must not block: build off main, then check and write together on main.
+        val onUpdate: ((List<EngineEval>) -> Unit)? = if (!stream) null else { evals ->
+            val ready = toReady(fen, evals, true)
+            viewModelScope.launch(Dispatchers.Main.immediate) {
+                if (job != null && job.isActive && linesJob === job) _linesState.value = ready
             }
+        }
+        _linesState.value = try {
+            val t0 = System.nanoTime()
+            val evals = lines(fen, limits, onUpdate)
+            engineLog("${fen.take(24)} ${(System.nanoTime() - t0) / 1_000_000} ms")
+            toReady(fen, evals, false).also { linesCache[fen] = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            engineLog("search failed: $e")
+            LinesUi.Error("Engine lines unavailable, try again")
         }
     }
 
