@@ -306,8 +306,11 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     }
     val green = classificationColour(Classification.BEST)
     val red = classificationColour(Classification.BLUNDER)
-    val arrows = if (v != null || retryWaiting) emptyList() else arrowsFor(rs.plies.getOrNull(rs.cur - 1)?.uci, byPly[rs.cur - 1]?.bestMove, row?.bestMove, lastClass)
-        .map { it.first to if (it.second == ArrowKind.Played) red else green }
+    val arrowPly = rs.plies.getOrNull(rs.cur - 1)?.uci
+    val arrows = remember(v != null || retryWaiting, arrowPly, byPly, rs.cur, lastClass, green, red) {
+        if (v != null || retryWaiting) emptyList() else arrowsFor(arrowPly, byPly[rs.cur - 1]?.bestMove, row?.bestMove, lastClass)
+            .map { it.first to if (it.second == ArrowKind.Played) red else green }
+    }
     val whiteToMove = showFen.split(' ').getOrNull(1) != "b"
     val flipped = g.side == Side.Black
     val myAcc = summary?.let { if (g.side == Side.White) it.white.accuracy else it.black.accuracy } ?: g.myAccuracy

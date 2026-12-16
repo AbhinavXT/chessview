@@ -54,4 +54,10 @@ class ReviewComponentsTest {
         assertEquals(-300, centringOffset(700, 100))
         assertEquals(0, centringOffset(100, 100))
     }
+
+    @Test fun centringDeltaMovesItemToMiddle() {
+        assertEquals(250f, centringDelta(500, 100, 0, 600), 0.01f) // item centre 550, view centre 300
+        assertEquals(-300f, centringDelta(0, 100, 0, 700), 0.01f)
+        assertEquals(0f, centringDelta(250, 100, 0, 600), 0.01f)
+    }
 }
