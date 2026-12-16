@@ -62,6 +62,7 @@ class GamesViewModelTest {
         override fun observeGames(username: String): Flow<List<GameEntity>> =
             flowOf(stored.filter { it.whiteUsername.equals(username, true) || it.blackUsername.equals(username, true) })
         override suspend fun pgn(id: Long): String? = null
+        override suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = emptyList<com.abhinavxt.chessview.data.database.ExplorerRow>()
         override fun observeSignature(username: String): Flow<String> = signature
         override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
         override suspend fun archives(): List<ArchiveEntity> = emptyList()
@@ -381,6 +382,7 @@ class EngineLinesViewModelTest {
         }, object : GameDao {
             override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(emptyList())
             override suspend fun pgn(id: Long): String? = null
+            override suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = emptyList<com.abhinavxt.chessview.data.database.ExplorerRow>()
             override fun observeSignature(username: String): Flow<String> = flowOf("")
             override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
             override suspend fun archives(): List<ArchiveEntity> = emptyList()

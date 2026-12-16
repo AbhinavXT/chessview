@@ -25,6 +25,8 @@ class GameRepository(
     /** Cheap trigger for list refreshes: changes whenever the player's games are added or removed, even with an equal count. */
     fun gameSignature(username: String): Flow<String> = dao.observeSignature(username)
 
+    suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = dao.explorerPage(username, white, afterId, limit)
+
     /** One-shot light rows (see [GameDao.observeGames]). */
     suspend fun games(username: String): List<GameEntity> = dao.observeGames(username).first()
 
