@@ -66,6 +66,15 @@ fun moveSpent(pgn: String, timeControl: String): List<Spent?> {
     }
 }
 
+/** Per move: the mover's own clock in whole seconds before it was played. Null for Daily games, a missing clock or an unreadable time control. */
+fun clockBefore(pgn: String, timeControl: String): List<Int?> {
+    val clk = clocks(pgn)
+    val base = timeControl.split('+')[0].toDoubleOrNull()
+    if (timeControl.startsWith("1/") || base == null || timeControl.count { it == '+' } > 1) return clk.map { null }
+    val own = doubleArrayOf(base, base)
+    return clk.mapIndexed { i, now -> val b = own[i % 2]; own[i % 2] = now ?: Double.NaN; if (b.isNaN()) null else b.roundToInt() }
+}
+
 fun moveTimes(pgn: String, timeControl: String): List<Int?> = moveSpent(pgn, timeControl).map { it?.secs }
 
 /** "14s", "1m 05s". */
