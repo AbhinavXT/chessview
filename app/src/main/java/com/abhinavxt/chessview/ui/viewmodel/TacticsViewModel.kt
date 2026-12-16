@@ -14,11 +14,14 @@ import com.abhinavxt.chessview.data.puzzles.nextReview
 import com.abhinavxt.chessview.data.puzzles.pickTheme
 import com.abhinavxt.chessview.data.puzzles.startFen
 import com.abhinavxt.chessview.data.puzzles.step
+import com.abhinavxt.chessview.data.puzzles.idle
 import com.abhinavxt.chessview.data.puzzles.themeName
 import com.abhinavxt.chessview.data.puzzles.themeStats
 import com.abhinavxt.chessview.data.puzzles.trainableThemes
 import com.abhinavxt.chessview.data.puzzles.update
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
-enum class TPhase { IDLE, LOADING, ASK, WRONG, SOLVED, SHOWN, EMPTY }
+enum class TPhase { IDLE, LOADING, ASK, WRONG, SOLVED, SHOWN, EMPTY, COMPLETE }
 
 /** Everything the Lichess session screen draws; the screen never reads [LichessPuzzleEntity]. */
 data class TacticsUi(
@@ -41,7 +44,14 @@ data class TacticsUi(
     val puzzleId: String = "",
     val locked: Boolean = false, // an animation is running
     val counted: Boolean = true, // false once the first attempt failed
+    val retryable: Boolean = false, // EMPTY because the import failed
+    val sessionSolved: Int = 0,
+    val sessionMissed: Int = 0,
+    val ratingChange: Int = 0, // this session, in displayed rating points
 )
+
+const val TACTICS_SESSION_SIZE = 10
+private const val DAY_MS = 86_400_000.0
 
 private const val MAX_REVIEWS = 3
 private val WINDOWS = listOf(150, 400, 5000)
@@ -57,7 +67,12 @@ class TacticsViewModel(
     private val random: Random = Random.Default,
     private val now: () -> Long = System::currentTimeMillis,
     private val replyDelayMs: Long = 400,
+    private val loadLastPlayed: () -> Long = { 0L },
+    private val saveLastPlayed: (Long) -> Unit = {},
 ) : ViewModel() {
+    /** First-run import progress, for the loading screen. */
+    val importProgress: StateFlow<TacticsImportState> = importState
+
     private val _ui = MutableStateFlow(TacticsUi())
     val ui: StateFlow<TacticsUi> = _ui
 
@@ -66,6 +81,9 @@ class TacticsViewModel(
     private var job: Job? = null
     private val served = HashSet<String>()
     private var reviews = 0
+    private var solvedN = 0
+    private var missedN = 0
+    private var startRating = rating.display
 
     // current puzzle
     private var puzzle: LichessPuzzleEntity? = null
@@ -80,6 +98,16 @@ class TacticsViewModel(
         if (_ui.value.phase != TPhase.IDLE) return
         this.theme = theme
         served.clear(); reviews = 0
+        resetSession()
+        next()
+    }
+
+    private fun resetSession() { solvedN = 0; missedN = 0; startRating = rating.display }
+
+    /** After the summary: ten more puzzles. */
+    fun another() {
+        if (_ui.value.phase != TPhase.COMPLETE) return
+        resetSession(); reviews = 0
         next()
     }
 
@@ -91,11 +119,15 @@ class TacticsViewModel(
 
     fun next() {
         job?.cancel()
+        if (solvedN + missedN >= TACTICS_SESSION_SIZE) {
+            _ui.value = TacticsUi(phase = TPhase.COMPLETE, sessionSolved = solvedN, sessionMissed = missedN, ratingChange = rating.display - startRating, rating = ratingText())
+            return
+        }
         _ui.value = TacticsUi(phase = TPhase.LOADING, title = "Preparing puzzles…", rating = ratingText())
         job = viewModelScope.launch {
             startImport()
             val s = importState.first { it is TacticsImportState.Done || it is TacticsImportState.Error }
-            if (s is TacticsImportState.Error) { _ui.value = TacticsUi(phase = TPhase.EMPTY, title = s.message); return@launch }
+            if (s is TacticsImportState.Error) { _ui.value = TacticsUi(phase = TPhase.EMPTY, title = s.message, retryable = true); return@launch }
             val p = pick()
             if (p == null) { _ui.value = TacticsUi(phase = TPhase.EMPTY, title = "You have tried every puzzle here."); return@launch }
             load(p)
@@ -106,7 +138,8 @@ class TacticsViewModel(
         val t = now()
         if (reviews < MAX_REVIEWS) {
             // A just-failed puzzle is due again at once (box 0), so skip what this session already served.
-            dao.dueReviews(t, served.size + 1).firstOrNull { it.id !in served }?.let { reviews++; return it }
+            val due = theme?.let { dao.dueReviewsIn(it, t, served.size + 1) } ?: dao.dueReviews(t, served.size + 1)
+            due.firstOrNull { it.id !in served }?.let { reviews++; return it }
         }
         val exclude = served.toList()
         val r = rating.display
@@ -184,9 +217,10 @@ class TacticsViewModel(
         val p = puzzle ?: return
         val cur = _ui.value
         if (cur.locked || cur.phase !in setOf(TPhase.ASK, TPhase.WRONG)) return
-        record(p, false)
+        _ui.value = cur.copy(phase = TPhase.SHOWN, fen = fen, locked = true, counted = false, themes = revealThemes())
         job = viewModelScope.launch {
-            _ui.value = cur.copy(phase = TPhase.SHOWN, fen = fen, locked = true, counted = false, themes = revealThemes(), rating = ratingText())
+            record(p, false)
+            _ui.value = _ui.value.copy(rating = ratingText())
             var i = idx
             while (i < moves.size) {
                 fen = Position.fromFen(fen).play(moves[i]).fen
@@ -199,15 +233,23 @@ class TacticsViewModel(
     }
 
     /** First result per puzzle only: it alone feeds the rating and the Leitner box; retries are practice. */
-    private fun record(p: LichessPuzzleEntity, solved: Boolean) {
+    private suspend fun record(p: LichessPuzzleEntity, solved: Boolean) {
         if (!solved) failed = true
         if (recorded) return
         recorded = true
+        if (solved) solvedN++ else missedN++
         val t = now()
         val (box, dueAt) = nextReview(p.box, solved, t)
-        if (p.attempts == 0) { rating = rating.update(p.rating, solved); saveRating(rating) }
-        viewModelScope.launch {
+        // One uninterrupted step: the rating is persisted only once the DB write has succeeded.
+        withContext(NonCancellable) {
             dao.recordResult(p.id, if (solved) 0 else 1, if (solved) "SOLVED" else "FAILED", t, box, dueAt)
+            if (p.attempts == 0) {
+                val last = loadLastPlayed()
+                val idle = if (last > 0) rating.idle(((t - last) / DAY_MS).coerceAtLeast(0.0)) else rating
+                rating = idle.update(p.rating, solved)
+                saveRating(rating)
+                saveLastPlayed(t)
+            }
         }
     }
 }

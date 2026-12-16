@@ -34,7 +34,8 @@ class MainActivity : ComponentActivity() {
     private val tacticsViewModel: TacticsViewModel by viewModels {
         viewModelFactory {
             initializer {
-                TacticsViewModel(container.lichessPuzzleDao, container.tacticsImport.state, container.tacticsImport::start, container::loadPuzzleRating, container::savePuzzleRating)
+                TacticsViewModel(container.lichessPuzzleDao, container.tacticsImport.state, container.tacticsImport::start, container::loadPuzzleRating, container::savePuzzleRating,
+                    loadLastPlayed = container::loadTacticsLastPlayed, saveLastPlayed = container::saveTacticsLastPlayed)
             }
         }
     }

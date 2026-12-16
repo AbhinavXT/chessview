@@ -62,6 +62,10 @@ class AppContainer(context: Context) {
 
     fun loadPuzzleRating() = PuzzleRating(prefs.getFloat("tactics.rating", 1500f).toDouble(), prefs.getFloat("tactics.rd", 350f).toDouble())
 
+    fun loadTacticsLastPlayed() = prefs.getLong("tactics.lastPlayed", 0L)
+
+    fun saveTacticsLastPlayed(t: Long) { prefs.edit().putLong("tactics.lastPlayed", t).apply() }
+
     fun savePuzzleRating(r: PuzzleRating) { prefs.edit().putFloat("tactics.rating", r.r.toFloat()).putFloat("tactics.rd", r.rd.toFloat()).apply() }
 
     /** The Quick/Deep setting; applied to every analysis started without an explicit choice. */

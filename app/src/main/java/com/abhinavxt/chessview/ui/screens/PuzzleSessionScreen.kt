@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -44,6 +45,8 @@ import com.abhinavxt.chessview.ui.viewmodel.PuzzleCard
 import com.abhinavxt.chessview.ui.viewmodel.PuzzleOutcome
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.SESSION_SIZE
+import com.abhinavxt.chessview.data.puzzles.TacticsImportState
+import com.abhinavxt.chessview.ui.viewmodel.TACTICS_SESSION_SIZE
 import com.abhinavxt.chessview.ui.viewmodel.TPhase
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 import kotlinx.coroutines.delay
@@ -254,8 +257,36 @@ fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, onOpenLichess: (i
     LaunchedEffect(theme) { vm.ensureStarted(theme) }
     Scaffold(topBar = { BackTopBar("Tactics", onBack) }) { padding ->
         when (ui.phase) {
-            TPhase.IDLE, TPhase.LOADING -> Column(Modifier.padding(padding).fillMaxSize().padding(Spacing.l)) { Text(ui.title.ifEmpty { "Preparing puzzles\u2026" }) }
-            TPhase.EMPTY -> EmptyState("No puzzle available", ui.title, Modifier.padding(padding), "Back" to onBack)
+            TPhase.IDLE, TPhase.LOADING -> if (ui.fen.isEmpty()) {
+                val imp by vm.importProgress.collectAsStateWithLifecycle()
+                Column(Modifier.padding(padding).fillMaxSize().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    val p = imp as? TacticsImportState.Importing
+                    if (p != null && p.total > 0) {
+                        Text("Preparing puzzles\u2026 ${"%,d".format(p.read)} / ${"%,d".format(p.total)}")
+                        LinearProgressIndicator(progress = { p.read.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Text("Preparing puzzles\u2026")
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
+            } else SessionBoard( // the opponent's move is about to be played on this position
+                fen = ui.fen, flipped = ui.flipped, highlight = null, inputEnabled = false,
+                onMove = vm::submit, modifier = Modifier.padding(padding),
+            ) {
+                PanelCard { Text(ui.prompt, style = MaterialTheme.typography.titleSmall); Text(ui.rating, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            TPhase.EMPTY -> EmptyState("No puzzle available", ui.title, Modifier.padding(padding), if (ui.retryable) "Retry" to vm::next else "Back" to onBack)
+            TPhase.COMPLETE -> Column(Modifier.padding(padding).fillMaxSize().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                PanelCard {
+                    Text("Session complete", style = MaterialTheme.typography.titleLarge)
+                    Text("${ui.sessionSolved} solved, ${ui.sessionMissed} missed", style = MaterialTheme.typography.headlineSmall)
+                    Text(ui.rating + if (ui.ratingChange != 0) " (${if (ui.ratingChange > 0) "+" else ""}${ui.ratingChange})" else "", style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    Button(vm::another) { Text("Another $TACTICS_SESSION_SIZE") }
+                    OutlinedButton(onBack) { Text("Done") }
+                }
+            }
             else -> SessionBoard(
                 fen = ui.fen, flipped = ui.flipped, highlight = ui.highlight,
                 inputEnabled = ui.phase == TPhase.ASK && !ui.locked,

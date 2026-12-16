@@ -4,6 +4,8 @@ import com.abhinavxt.chessview.data.database.LichessPuzzleDao
 import com.abhinavxt.chessview.data.database.LichessPuzzleEntity
 import com.abhinavxt.chessview.data.database.ThemeRow
 import com.abhinavxt.chessview.data.puzzles.PuzzleRating
+import com.abhinavxt.chessview.data.puzzles.idle
+import com.abhinavxt.chessview.data.puzzles.update
 import com.abhinavxt.chessview.data.puzzles.TacticsImportState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +22,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import kotlin.random.Random
+
+private const val DAY = 86_400_000L
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TacticsViewModelTest {
@@ -43,6 +47,8 @@ class TacticsViewModelTest {
         override suspend fun countUnattempted(theme: String) = TODO()
         override suspend fun dueReviews(now: Long, limit: Int) =
             rows.filter { it.failures > 0 && it.dueAt <= now }.take(limit)
+        override suspend fun dueReviewsIn(theme: String, now: Long, limit: Int) =
+            rows.filter { it.failures > 0 && it.dueAt <= now && " $theme " in it.themes }.take(limit)
         override suspend fun pickNew(theme: String, lo: Int, hi: Int, exclude: List<String>) =
             rows.firstOrNull { it.attempts == 0 && " $theme " in it.themes && it.rating in lo..hi && it.id !in exclude }
         override fun observeAttempted(): Flow<List<ThemeRow>> = flowOf(attempted)
@@ -54,8 +60,10 @@ class TacticsViewModelTest {
 
     private var imports = 0
     private val saved = mutableListOf<PuzzleRating>()
-    private fun vm(dao: FakeDao, random: Random = Random(1), state: TacticsImportState = TacticsImportState.Done) =
-        TacticsViewModel(dao, MutableStateFlow(state), { imports++ }, { PuzzleRating() }, { saved += it }, random, now = { 1_000L }, replyDelayMs = 1)
+    private var lastPlayed = 0L
+    private var startRating = PuzzleRating()
+    private fun vm(dao: FakeDao, random: Random = Random(1), state: TacticsImportState = TacticsImportState.Done, flow: MutableStateFlow<TacticsImportState> = MutableStateFlow(state), startImport: () -> Unit = { imports++ }) =
+        TacticsViewModel(dao, flow, startImport, { startRating }, { saved += it }, random, now = { 1_000L + DAY * 100 }, replyDelayMs = 1, loadLastPlayed = { lastPlayed }, saveLastPlayed = { lastPlayed = it })
 
     private fun TacticsViewModel.begin(theme: String? = null) { ensureStarted(theme); dispatcher.scheduler.advanceUntilIdle() }
     private fun TacticsViewModel.play(uci: String) { submit(uci); dispatcher.scheduler.advanceUntilIdle() }
@@ -145,5 +153,80 @@ class TacticsViewModelTest {
         assertEquals(1, imports)
         assertEquals(TPhase.EMPTY, v.ui.value.phase)
         assertEquals("boom", v.ui.value.title)
+    }
+
+    @Test fun exactRatingAfterFirstSolve() {
+        val v = vm(FakeDao(listOf(line))); v.begin("fork")
+        v.play("e7e5"); v.play("b8c6")
+        assertEquals(1674.9501, saved.single().r, 0.001) // Glicko-1 from 1500/350 vs a 1500 puzzle
+    }
+
+    @Test fun idleTimeWidensRdBeforeTheResult() {
+        startRating = PuzzleRating(1500.0, 100.0); lastPlayed = 1_000L // 100 days idle
+        val v = vm(FakeDao(listOf(line))); v.begin("fork")
+        v.play("e7e5"); v.play("b8c6")
+        assertEquals(startRating.idle(100.0).update(1500, true), saved.single())
+        assertTrue(saved.single().rd > startRating.update(1500, true).rd)
+        assertEquals(1_000L + DAY * 100, lastPlayed)
+    }
+
+    @Test fun nextMidDelayPlaysNoMove() {
+        val v = vm(FakeDao(listOf(line, mate))); v.begin("fork")
+        v.submit("e7e5") // reply delay pending
+        v.end()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.IDLE, v.ui.value.phase)
+        assertEquals("", v.ui.value.fen)
+    }
+
+    @Test fun nextMidDelayDiscardsThePendingReply() {
+        val v = vm(FakeDao(listOf(line, line.copy(id = "L2")))); v.begin("fork")
+        v.submit("e7e5"); v.next()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("L2", v.ui.value.puzzleId)
+        assertTrue("fresh puzzle position", !v.ui.value.fen.contains("5N2"))
+    }
+
+    @Test fun ensureStartedIsIdempotent() {
+        val v = vm(FakeDao(listOf(line))); v.begin("fork")
+        v.ensureStarted("fork"); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, imports)
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+    }
+
+    @Test fun promotionMoveInALine() {
+        // opponent Ka2-b2ish: solver promotes a7a8q, which mates
+        val promo = LichessPuzzleEntity("P1", "7k/P7/8/8/8/8/8/K1r5 b - - 0 1", "c1c2 a7a8q", 1500, " promotion ")
+        val dao = FakeDao(listOf(promo)); val v = vm(dao); v.begin("promotion")
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+        v.play("a7a8q")
+        assertEquals(TPhase.SOLVED, v.ui.value.phase)
+        assertEquals("SOLVED", dao.recorded.single().result)
+    }
+
+    @Test fun importErrorThenRetry() {
+        val flow = MutableStateFlow<TacticsImportState>(TacticsImportState.Error("boom"))
+        var calls = 0
+        val v = vm(FakeDao(listOf(line)), flow = flow, startImport = { calls++; if (calls > 1) flow.value = TacticsImportState.Done })
+        v.begin("fork")
+        assertEquals(TPhase.EMPTY, v.ui.value.phase); assertTrue(v.ui.value.retryable)
+        v.next(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+    }
+
+    @Test fun themedReviewsMatchTheTheme() {
+        val due = mate.copy(attempts = 1, failures = 1, dueAt = 0) // mateIn1, not fork
+        val v = vm(FakeDao(listOf(due, line))); v.begin("fork")
+        assertEquals("L1", v.ui.value.puzzleId)
+    }
+
+    @Test fun sessionEndsAfterTenWithSummaryAndAnotherTen() {
+        val rows = (1..25).map { line.copy(id = "L$it") }
+        val v = vm(FakeDao(rows)); v.begin("fork")
+        repeat(10) { v.showSolution(); dispatcher.scheduler.advanceUntilIdle(); v.next(); dispatcher.scheduler.advanceUntilIdle() }
+        assertEquals(TPhase.COMPLETE, v.ui.value.phase)
+        assertEquals(0, v.ui.value.sessionSolved); assertEquals(10, v.ui.value.sessionMissed)
+        v.another(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.ASK, v.ui.value.phase)
     }
 }

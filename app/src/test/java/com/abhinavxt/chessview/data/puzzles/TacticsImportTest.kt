@@ -23,4 +23,16 @@ class TacticsImportTest {
         imp.start()
         assertEquals(1, opened)
     }
+
+    @Test fun cancellationResetsToARetryableState() = runBlocking {
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val dao = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(LichessPuzzleDao::class.java)) { _, m, _ -> error(m.name) } as LichessPuzzleDao
+        val imp0 = LichessImporter(dao, { started.complete(Unit); kotlinx.coroutines.runBlocking { kotlinx.coroutines.awaitCancellation() } }, { null }, {})
+        val job = kotlinx.coroutines.SupervisorJob()
+        val imp = TacticsImport(imp0, CoroutineScope(Dispatchers.IO + job))
+        imp.start(); started.await()
+        job.cancel(); job.join()
+        imp.state.first { it == TacticsImportState.Idle }
+        Unit
+    }
 }

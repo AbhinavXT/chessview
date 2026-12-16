@@ -24,14 +24,15 @@ class TacticsImport(private val importer: LichessImporter, private val scope: Co
         if (!started.compareAndSet(false, true)) return
         _state.value = TacticsImportState.Importing(0, 0)
         scope.launch {
-            _state.value = try {
+            try {
                 importer.import { r, t -> _state.value = TacticsImportState.Importing(r, t) }
-                TacticsImportState.Done
+                _state.value = TacticsImportState.Done
             } catch (e: CancellationException) {
-                started.set(false); throw e
+                started.set(false); _state.value = TacticsImportState.Idle // retryable, not stuck at Importing
+                throw e
             } catch (e: Exception) {
                 started.set(false) // a later start retries
-                TacticsImportState.Error(e.message ?: "Import failed")
+                _state.value = TacticsImportState.Error(e.message ?: "Import failed")
             }
         }
     }
