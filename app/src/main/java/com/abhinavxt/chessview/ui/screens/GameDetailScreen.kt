@@ -360,6 +360,14 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
         if (cv != null) { if (d < 0 && cv.idx < 0) { variation = null; retryBase = null } else variation = cv.step(d) }
     }
     val cards: LazyListScope.(Boolean) -> Unit = { landscape ->
+        val fd = focusData
+        if (fd != null && rs.plies.isNotEmpty()) item {
+            val mineSide = { i: Int -> i % 2 == 0 == (g.side == Side.White) }
+            val ui = remember(fd, g.entity.id, summary != null, sans, labels) {
+                focusCardUi(g.entity.id, fd.focus, fd.results, summary != null, { moveLabel(it, sans.getOrNull(it) ?: "") }, { mineSide(it) && labels.getOrNull(it) in RETRYABLE })
+            }
+            if (ui != null) FocusCard(ui, rs.onSelect) { ply -> rs.onSelect(ply); retryBase = ply }
+        }
         val prevRow = byPly[rs.cur - 1]
         val flaw = lastClass?.isFlaw == true && prevRow != null
         val mine = (rs.cur - 1) % 2 == 0 == (g.side == Side.White)
@@ -451,14 +459,6 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                 val state = rememberLazyListState()
                 MoveList(sans, Modifier.fillMaxWidth().height(200.dp), rs.cur - 1, labels, { rs.onSelect(it + 1) }, state)
             }
-        }
-        val fd = focusData
-        if (fd != null && rs.plies.isNotEmpty()) item {
-            val mineSide = { i: Int -> i % 2 == 0 == (g.side == Side.White) }
-            val ui = remember(fd, g.entity.id, summary != null, sans, labels) {
-                focusCardUi(g.entity.id, fd.focus, fd.results, summary != null, { moveLabel(it, sans.getOrNull(it) ?: "") }, { mineSide(it) && labels.getOrNull(it) in RETRYABLE })
-            }
-            if (ui != null) FocusCard(ui, rs.onSelect) { ply -> rs.onSelect(ply); retryBase = ply }
         }
         summary?.let { s ->
             item {

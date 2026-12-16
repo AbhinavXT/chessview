@@ -38,7 +38,13 @@ class FocusCardTest {
 
     @Test fun pendingBeforeAnalysis() {
         val c = ui(listOf(foc("DEVELOP_CASTLE")), emptyList(), analysed = false)!!
-        assertTrue(c.pending)
+        assertEquals("Your focus will be checked when the analysis finishes.", c.pending)
+    }
+
+    @Test fun analysedWithoutRowsIsChecking() {
+        val c = ui(listOf(foc("DEVELOP_CASTLE")), emptyList(), analysed = true)!!
+        assertEquals("Checking this game…", c.pending)
+        assertTrue(c.rows.isEmpty())
     }
 
     @Test fun learnedRowsOnlyWhenApplicableAndCapped() {

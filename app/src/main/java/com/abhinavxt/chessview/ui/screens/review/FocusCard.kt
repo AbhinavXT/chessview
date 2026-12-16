@@ -26,7 +26,7 @@ data class FocusChip(val ply: Int, val label: String, val retry: Boolean)
 
 data class FocusRowUi(val title: String, val verdict: FocusVerdict, val message: String, val chips: List<FocusChip>, val progress: String)
 
-data class FocusCardUi(val rows: List<FocusRowUi>, val also: String?, val pending: Boolean)
+data class FocusCardUi(val rows: List<FocusRowUi>, val also: String?, val pending: String?)
 
 private const val MAX_LEARNED_ROWS = 2
 
@@ -55,8 +55,10 @@ fun focusCardUi(
     val learned = focus.filter { it.learnedAt != null && here[it.lessonId]?.applicable == true }.take(MAX_LEARNED_ROWS).map(::row)
     val tracked = focus.filter { it.active || it.learnedAt != null }.map { it.lessonId }.toSet()
     val also = here.values.filter { it.applicable && !it.success && it.lessonId !in tracked }.minByOrNull { it.lessonId }?.let { "Also: ${it.message.removePrefix("✗ ")}" }
-    val pending = !analysed && active.isNotEmpty() && here.isEmpty()
-    if (!pending && active.isEmpty() && learned.isEmpty() && also == null) return null
+    // No rows yet: not analysed, or analysed and the evaluator has not run. Never claim "didn't come up" for that.
+    val pending = if (active.isNotEmpty() && here.isEmpty()) (if (analysed) "Checking this game…" else "Your focus will be checked when the analysis finishes.") else null
+    if (pending != null) return FocusCardUi(emptyList(), null, pending)
+    if (active.isEmpty() && learned.isEmpty() && also == null) return null
     return FocusCardUi(active + learned, also, pending)
 }
 
@@ -64,7 +66,7 @@ fun focusCardUi(
 internal fun FocusCard(ui: FocusCardUi, onJump: (Int) -> Unit, onRetry: (Int) -> Unit) {
     ReviewCard {
         Text("Your focus", style = MaterialTheme.typography.titleMedium)
-        if (ui.pending) Text("Your focus will be checked when the analysis finishes.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ui.pending?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         ui.rows.forEach { r ->
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                 Text("${r.verdict.glyph} ${r.verdict.word} · ${r.title}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

@@ -50,8 +50,8 @@ class AppContainer(context: Context) {
     val openingBook by lazy { OpeningBook.load { context.assets.open("openings.tsv") } }
 
     private val database = AppDatabase.create(context)
-    val lessonDao get() = database.lessonDao()
     val gameDao = database.gameDao()
+    val lessonDao = database.lessonDao()
     val puzzleDao = database.puzzleDao()
     val lichessPuzzleDao = database.lichessPuzzleDao()
     private val chessCom = ChessComClient("ChessView/1 (personal Android app)")
