@@ -40,6 +40,7 @@ import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.analysis.isFlaw
 import com.abhinavxt.chessview.data.analysis.parseClassification
 import com.abhinavxt.chessview.data.analysis.Explanation
+import com.abhinavxt.chessview.data.analysis.Insight
 import com.abhinavxt.chessview.data.analysis.GameSummary
 import com.abhinavxt.chessview.data.analysis.SideSummary
 import com.abhinavxt.chessview.data.analysis.Phase
@@ -72,7 +73,7 @@ internal fun ReviewCard(modifier: Modifier = Modifier, content: @Composable () -
  * the engine preferred, the score change and, when there is one, the plain-language explanation.
  */
 @Composable
-internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, explanation: Explanation?, analysed: Boolean, spent: Spent? = null, bookText: String? = null,
+internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, explanation: Explanation?, analysed: Boolean, spent: Spent? = null, bookText: String? = null, insight: Insight? = null,
     onShowBest: (() -> Unit)? = null, onAllowed: (() -> Unit)? = null, onRetry: (() -> Unit)? = null,
 ) {
     ReviewCard(Modifier.heightIn(min = 120.dp)) {
@@ -117,7 +118,11 @@ internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, afte
             }
         }
         extra()
-        explanation?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium) }
+        // The insight's first line is the explanation's sentence, so show one or the other.
+        if (insight != null && insight.lines.isNotEmpty()) {
+            insight.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            insight.tip?.let { Text("Habit: $it", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary) }
+        } else explanation?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium) }
         if (c.isFlaw) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             onShowBest?.let { OutlinedButton(it) { Text("Show best") } }
             onAllowed?.let { OutlinedButton(it) { Text("What it allowed") } }
