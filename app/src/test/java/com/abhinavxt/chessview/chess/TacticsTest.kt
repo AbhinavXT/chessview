@@ -60,4 +60,36 @@ class TacticsTest {
     @Test fun swingForBlack() {
         assertEquals(-4, materialSwing("4r1k1/8/6b1/8/4P3/8/8/4R1K1 b - - 0 1", listOf("e8e4", "e1e4", "g8f8"), 4))
     }
+
+    private fun pins(fen: String, white: Boolean) = absolutePins(pos(fen), white).map { it.pinned + "<" + it.pinner }
+
+    @Test fun absolutePinDetection() {
+        assertEquals(listOf("d2<b4"), pins("4k3/8/8/8/1b6/8/3N4/4K3 w - - 0 1", true)) // bishop
+        assertEquals(listOf("e3<e8"), pins("4r1k1/8/8/8/8/4N3/8/4K3 w - - 0 1", true)) // rook
+        assertEquals(listOf("d2<a5"), pins("4k3/8/8/q7/8/8/3B4/4K3 w - - 0 1", true)) // queen
+        assertEquals(listOf("e6<e1"), pins("4k3/8/4n3/8/8/8/8/4R1K1 b - - 0 1", false)) // black piece pinned
+        assertEquals(emptyList<String>(), pins("4r1k1/8/8/8/4N3/4B3/8/4K3 w - - 0 1", true)) // two pieces in between
+        assertEquals(emptyList<String>(), pins("4r1k1/8/8/8/4n3/4B3/8/4K3 w - - 0 1", true)) // only one own piece, rook blocked by enemy
+        assertEquals(emptyList<String>(), pins("4k3/8/8/8/1r6/8/3N4/4K3 w - - 0 1", true)) // rook does not pin diagonally
+    }
+
+    @Test fun pinnedAttackerDoesNotAttack() {
+        assertEquals(true, isHanging(pos("4k3/8/4n3/8/3Q4/8/8/6K1 w - - 0 1"), "d4"))
+        assertEquals(false, isHanging(pos("4k3/8/4n3/8/3Q4/8/8/4R1K1 w - - 0 1"), "d4")) // knight pinned by the rook
+    }
+
+    @Test fun pinnedDefenderDoesNotDefend() {
+        assertEquals(false, isHanging(pos("3r2k1/8/8/3N4/4B3/8/8/4K3 w - - 0 1"), "d5"))
+        assertEquals(true, isHanging(pos("3rr1k1/8/8/3N4/4B3/8/8/4K3 w - - 0 1"), "d5")) // bishop pinned by Re8
+    }
+
+    @Test fun pinnedPieceMayCaptureAlongThePin() {
+        assertEquals(true, isHanging(pos("4r1k1/8/8/8/8/8/4R3/4K3 w - - 0 1"), "e8")) // pinned Re2 can take the pinner
+    }
+
+    @Test fun newPinsFound() {
+        assertEquals(listOf("c6"), newPins(pos("4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1"), "f1b5").map { it.pinned })
+        assertEquals(emptyList<Pin>(), newPins(pos("4k3/3n4/2n5/8/8/8/8/4KB2 w - - 0 1"), "f1b5")) // two pieces in between
+        assertEquals(emptyList<Pin>(), newPins(pos("4k3/8/p1n5/8/8/8/8/4KB2 w - - 0 1"), "f1b5")) // pinner can be taken
+    }
 }

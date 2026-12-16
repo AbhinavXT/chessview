@@ -5,10 +5,11 @@ import com.abhinavxt.chessview.chess.VALUE
 import com.abhinavxt.chessview.chess.forkTargets
 import com.abhinavxt.chessview.chess.isHanging
 import com.abhinavxt.chessview.chess.materialSwing
+import com.abhinavxt.chessview.chess.newPins
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import kotlin.math.abs
 
-enum class ExplanationKind { MISSED_MATE, ALLOWS_MATE, HANGS_PIECE, BAD_CAPTURE, ALLOWS_FORK, MISSED_FORK, MISSED_MATERIAL, ALLOWS }
+enum class ExplanationKind { MISSED_MATE, ALLOWS_MATE, HANGS_PIECE, BAD_CAPTURE, ALLOWS_FORK, MISSED_FORK, MISSED_PIN, MISSED_MATERIAL, ALLOWS }
 
 /** [arrow] is a UCI move to draw: green for what was missed, red for what is allowed. */
 data class Explanation(val kind: ExplanationKind, val text: String, val arrow: String?)
@@ -45,8 +46,8 @@ private fun forkText(pos: Position, uci: String, targets: List<String>): String 
 }
 
 /**
- * The hangs and fork rules do not consider pins (known limitation; the allows-mate rule is engine-confirmed).
- * Missed mate and missed fork fire only for a MISTAKE or BLUNDER (the stricter reading: an inaccuracy that still
+ * The hangs and fork rules treat absolutely pinned pieces as unable to capture or defend (see isHanging); relative
+ * pins are ignored. Missed mate, fork and pin fire only for a MISTAKE or BLUNDER (the stricter reading: an inaccuracy that still
  * keeps the mate or the win is not worth a "missed" claim).
  *
  * One plain-language reason for a move, or null. [before] is the row of the position the move was played from and
@@ -65,6 +66,7 @@ fun explain(before: PlyAnalysisEntity, after: PlyAnalysisEntity, classification:
         { if (bad) badCapture(before, after, played) else null },
         { if (bad) allowsFork(after) else null },
         { if (bad) missedFork(before) else null },
+        { if (bad) missedPin(before, after, played) else null },
         { if (bad) missedMaterial(before, after, played) else null },
         { if (bad) allows(after) else null },
     )
@@ -129,6 +131,20 @@ private fun missedFork(before: PlyAnalysisEntity): Explanation? {
     val targets = forkTargets(pos, best)
     if (targets.size < 2) return null
     return Explanation(ExplanationKind.MISSED_FORK, "Missed a fork: ${forkText(pos, best, targets)}", best)
+}
+
+/** The best move pins a piece to the king and the engine line wins material that the played move did not. */
+private fun missedPin(before: PlyAnalysisEntity, after: PlyAnalysisEntity, played: String): Explanation? {
+    val best = before.bestMove ?: return null
+    val pos = Position.fromFen(before.fen)
+    val pin = newPins(pos, best).firstOrNull() ?: return null
+    val bestLine = pv(before)
+    val gain = materialSwing(before.fen, bestLine, 3) ?: return null
+    if (gain < MIN_MATERIAL_SWING) return null
+    val got = materialSwing(before.fen, listOf(played) + pv(after), 3) ?: return null
+    if (got >= gain - 1) return null
+    val name = NAMES.getValue(pos.pieceAt(pin.pinned)!!.uppercaseChar())
+    return Explanation(ExplanationKind.MISSED_PIN, "Missed a pin: ${sanLine(before.fen, listOf(best))} pins the $name on ${pin.pinned} to the king", best)
 }
 
 private fun missedMaterial(before: PlyAnalysisEntity, after: PlyAnalysisEntity, played: String): Explanation? {

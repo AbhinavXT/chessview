@@ -195,4 +195,16 @@ class ExplainTest {
         assertNull(explain(case(queenHangs, "e1e2").before.copy(move = null), case(queenHangs, "e1e2").after, BLUNDER))
         assertNull(explain(case(queenHangs, "e1e2").before, case(queenHangs, "e1e2").after, null))
     }
+
+    // ---- MISSED_PIN
+    private val pinW = "4k3/8/2n5/8/8/8/8/4KB2 w - - 0 1" // Bb5 pins Nc6, then Bxc6
+
+    @Test fun missedPin() {
+        val e = case(pinW, "e1d1", best = "f1b5", pv = "f1b5 e8f8 b5c6", afterBest = "c6e5").explain(BLUNDER)!!
+        assertEquals(MISSED_PIN, e.kind); assertEquals("Missed a pin: Bb5 pins the knight on c6 to the king", e.text); assertEquals("f1b5", e.arrow)
+        assertNull(case(pinW, "e1d1", best = "f1b5", pv = "f1b5 e8f8 b5c6", afterBest = "c6e5").explain(INACCURACY))
+        // No pin (d7 also occupied) means no pin explanation.
+        val fen = "4k3/3n4/2n5/8/8/8/8/4KB2 w - - 0 1"
+        assertNull(case(fen, "e1d1", best = "f1b5", pv = "f1b5 e8f8 b5c6", afterBest = "c6e5").explain(BLUNDER)?.takeIf { it.kind == MISSED_PIN })
+    }
 }

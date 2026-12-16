@@ -142,4 +142,10 @@ class PositionTest {
             }
         }
     }
+
+    @Test fun fenAlwaysKeepsEnPassantAfterDoubleStep() {
+        // No black pawn can capture, yet the square is kept; an imported FEN without it is normalised after one move.
+        assertEquals("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", Position.START.play("e2e4").fen)
+        assertEquals(Position.fromFen("4k3/8/8/8/8/8/4P3/4K3 w - - 0 1").play("e2e4").fen, "4k3/8/8/8/4P3/8/8/4K3 b - e3 0 1")
+    }
 }
