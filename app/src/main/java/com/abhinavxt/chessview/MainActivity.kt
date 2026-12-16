@@ -30,6 +30,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.abhinavxt.chessview.ui.screens.AppShell
 import com.abhinavxt.chessview.ui.theme.ChessviewTheme
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.LearnViewModel
 import com.abhinavxt.chessview.ui.viewmodel.OpeningExplorerViewModel
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
@@ -66,6 +67,10 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { OpeningExplorerViewModel(container.gameRepository, container.playerRepository.active) } }
     }
 
+    private val learnViewModel: LearnViewModel by viewModels {
+        viewModelFactory { initializer { LearnViewModel(container.lessonDao, container.playerRepository.active, onFocusActivated = ::requestNotifications) } }
+    }
+
     /** The review a tapped focus notification asks for; AppShell opens it and clears it. */
     private val openRequest = mutableStateOf<Route.Game?>(null)
 
@@ -99,7 +104,7 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
                 )
             }
-            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, settings, openRequest.value) { openRequest.value = null } }
+            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, learnViewModel, settings, openRequest.value) { openRequest.value = null } }
         }
     }
 
@@ -113,10 +118,16 @@ class MainActivity : ComponentActivity() {
                 if (container.notificationAsked) return@repeatOnLifecycle
                 container.analysisHost.notice.first { it != null }
                 container.notificationAsked = true
-                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                }
+                requestNotifications()
             }
+        }
+    }
+
+    /** Shared by the first analysis and activating a focus lesson. */
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

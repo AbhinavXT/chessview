@@ -12,12 +12,14 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.toMutableStateList
 import com.abhinavxt.chessview.R
 import com.abhinavxt.chessview.data.insights.Side
+import com.abhinavxt.chessview.data.learn.LessonId
 
 enum class Tab(val label: String, @DrawableRes val icon: Int) {
     Games("Games", R.drawable.ic_games),
     Stats("Stats", R.drawable.ic_stats),
     Openings("Openings", R.drawable.ic_openings),
     Puzzles("Puzzles", R.drawable.ic_puzzles),
+    Learn("Learn", R.drawable.ic_learn),
 }
 
 sealed interface Route {
@@ -30,6 +32,7 @@ sealed interface Route {
     data object Settings : Route
     data object OpeningExplorer : Route
     data class OpeningGames(val family: String, val side: Side) : Route
+    data class Lesson(val id: LessonId) : Route
 }
 
 internal fun Route.encode(): String = when (this) {
@@ -40,6 +43,7 @@ internal fun Route.encode(): String = when (this) {
     is Route.TacticsSession -> "tactics|${theme.orEmpty()}"
     Route.OpeningExplorer -> "explorer"
     is Route.OpeningGames -> "opening|${side.name}|$family"
+    is Route.Lesson -> "lesson|${id.name}"
 }
 
 internal fun decodeRoute(s: String): Route? {
@@ -53,6 +57,7 @@ internal fun decodeRoute(s: String): Route? {
         "explorer" -> Route.OpeningExplorer
         "tactics" -> Route.TacticsSession(p.getOrNull(1)?.ifEmpty { null })
         "opening" -> if (p.size == 3) Side.entries.firstOrNull { it.name == p[1] }?.let { Route.OpeningGames(p[2], it) } else null
+        "lesson" -> LessonId.entries.firstOrNull { it.name == p.getOrNull(1) }?.let { Route.Lesson(it) }
         else -> null
     }
 }

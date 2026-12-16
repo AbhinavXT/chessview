@@ -38,6 +38,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.ui.components.PlayerMenu
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.LearnViewModel
 import com.abhinavxt.chessview.ui.viewmodel.OpeningExplorerViewModel
 import com.abhinavxt.chessview.ui.viewmodel.ImportUiState
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
@@ -47,7 +48,7 @@ import kotlinx.coroutines.launch
 private enum class PlayerDialog { None, Add, Manage }
 
 @Composable
-fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel, explorer: OpeningExplorerViewModel, settings: AppSettings, openRequest: Route.Game? = null, onOpened: () -> Unit = {}) {
+fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel, explorer: OpeningExplorerViewModel, learn: LearnViewModel, settings: AppSettings, openRequest: Route.Game? = null, onOpened: () -> Unit = {}) {
     val nav = rememberNavState()
     LaunchedEffect(openRequest) { if (openRequest != null) { if (nav.current is Route.Game) nav.back(); nav.push(openRequest); onOpened() } }
     val snackbar = remember { SnackbarHostState() }
@@ -110,7 +111,9 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
         Box(Modifier.padding(padding).consumeWindowInsets(padding).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val openGame = { url: String -> nav.push(Route.Game(url)) }
             val openGameAt = { url: String, ply: Int -> nav.push(Route.Game(url, ply)) }
+            val openGameAtPly = { url: String, ply: Int? -> nav.push(Route.Game(url, ply)) }
             when (val r = nav.current) {
+                is Route.Lesson -> LessonScreen(learn, r.id, openGameAtPly, onTheme = { nav.push(Route.TacticsSession(it)) }, onExplorer = { nav.push(Route.OpeningExplorer) }, onBack = { nav.back() })
                 is Route.Game -> androidx.compose.runtime.key(r) { GameDetailScreen(vm, settings, r.url, r.ply, onBack = { nav.back() }) }
                 Route.PuzzleSession -> PuzzleSessionScreen(puzzles, openGameAt, onBack = { nav.back() })
                 is Route.TacticsSession -> {
@@ -131,6 +134,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                         Tab.Games -> GamesScreen(vm, playerMenu, openGame)
                         Tab.Stats -> StatsScreen(vm, playerMenu, openGame)
                         Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) }, onTrainTheme = { nav.push(Route.TacticsSession(it)) })
+                        Tab.Learn -> LearnScreen(learn, playerMenu, openGameAtPly, onLesson = { nav.push(Route.Lesson(it)) }, onExplorer = { nav.push(Route.OpeningExplorer) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) })
                         Tab.Openings -> OpeningsScreen(vm, playerMenu, onExplore = { nav.push(Route.OpeningExplorer) }) { family, side -> nav.push(Route.OpeningGames(family, side)) }
                     }
                 }

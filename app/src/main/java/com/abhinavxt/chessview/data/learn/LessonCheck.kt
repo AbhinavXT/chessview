@@ -22,7 +22,7 @@ import com.abhinavxt.chessview.data.learn.checks.OPENING_CHECKS
 import com.abhinavxt.chessview.data.learn.checks.TACTICS_CHECKS
 
 /** Bump when any checker or message changes: the backfill re-evaluates older results. */
-const val LESSONS_VERSION = 1
+const val LESSONS_VERSION = 2
 
 /** [ply] is the row of the position before my move; [note] never contains '|' or a newline. */
 data class Evidence(val ply: Int, val good: Boolean, val note: String)
