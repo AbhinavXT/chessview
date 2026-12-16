@@ -47,8 +47,9 @@ import kotlinx.coroutines.launch
 private enum class PlayerDialog { None, Add, Manage }
 
 @Composable
-fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel, explorer: OpeningExplorerViewModel, settings: AppSettings) {
+fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel, explorer: OpeningExplorerViewModel, settings: AppSettings, openRequest: Route.Game? = null, onOpened: () -> Unit = {}) {
     val nav = rememberNavState()
+    LaunchedEffect(openRequest) { if (openRequest != null) { nav.push(openRequest); onOpened() } }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val holder = rememberSaveableStateHolder()

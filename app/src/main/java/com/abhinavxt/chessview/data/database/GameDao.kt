@@ -55,6 +55,12 @@ interface GameDao {
             "AND id NOT IN (SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",
     )
     suspend fun unanalysed(username: String, limit: Int): List<GameEntity>
+    /** Standard games that ended after [since] with no completed analysis, newest first. */
+    @Query(
+        "SELECT * FROM games WHERE rules = 'chess' AND endTime > :since AND (whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE) " +
+            "AND id NOT IN (SELECT gameId FROM game_analysis WHERE completedAt IS NOT NULL) ORDER BY endTime DESC LIMIT :limit",
+    )
+    suspend fun unanalysedSince(username: String, since: Long, limit: Int): List<GameEntity>
     /** Changes on any insert or delete of the player's games, even when the count stays equal (delete + insert). */
     @Query(
         "SELECT COUNT(*) || ':' || COALESCE(SUM(id), 0) FROM games " +
