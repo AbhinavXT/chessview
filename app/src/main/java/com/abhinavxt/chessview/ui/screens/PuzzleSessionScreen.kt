@@ -255,7 +255,7 @@ private fun Summary(solved: Int, total: Int, moreDue: Boolean, onDone: () -> Uni
 }
 
 @Composable
-private fun PanelCard(content: @Composable () -> Unit) {
+internal fun PanelCard(content: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.fillMaxWidth().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.s)) { content() }
     }
