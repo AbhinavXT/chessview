@@ -1,6 +1,15 @@
 package com.abhinavxt.chessview
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -49,6 +58,23 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (container.claimAutoImport()) viewModel.import(quiet = true, onComplete = container::autoImportCompleted)
+        askNotificationsOnFirstAnalysis()
         setContent { ChessviewTheme { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel) } }
+    }
+
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** Asked once, when the first analysis starts; denial only hides the notification, the analysis still runs. */
+    private fun askNotificationsOnFirstAnalysis() {
+        if (Build.VERSION.SDK_INT < 33 || container.notificationAsked) return
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                container.analysisHost.notice.first { it != null }
+                container.notificationAsked = true
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
     }
 }
