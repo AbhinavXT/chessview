@@ -51,4 +51,8 @@ class PgnParserTest {
     @Test fun emptyInput() {
         assertEquals(Pgn(emptyMap(), emptyList()), PgnParser.parse(""))
     }
+
+    @Test fun backslashBeforeOtherCharactersIsKept() {
+        assertEquals("C:\\path", PgnParser.headers("[Site \"C:\\path\"]")["Site"])
+    }
 }
