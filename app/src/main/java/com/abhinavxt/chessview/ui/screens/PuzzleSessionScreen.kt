@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -44,6 +45,10 @@ import com.abhinavxt.chessview.ui.viewmodel.PuzzleCard
 import com.abhinavxt.chessview.ui.viewmodel.PuzzleOutcome
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.SESSION_SIZE
+import com.abhinavxt.chessview.data.puzzles.TacticsImportState
+import com.abhinavxt.chessview.ui.viewmodel.TACTICS_SESSION_SIZE
+import com.abhinavxt.chessview.ui.viewmodel.TPhase
+import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 import kotlinx.coroutines.delay
 
 @Composable
@@ -101,10 +106,6 @@ private fun PuzzleBody(
     modifier: Modifier,
 ) {
     var tentative by remember { mutableStateOf<String?>(null) } // a wrong move, shown briefly then undone
-    val input = remember(card.fen) { MoveInput(card.fen) }
-    var selected by remember(card.fen) { mutableStateOf<Int?>(null) }
-    var targets by remember(card.fen) { mutableStateOf<Set<Int>>(emptySet()) }
-    var promo by remember(card.fen) { mutableStateOf<Pair<Int, Int>?>(null) }
 
     val outcome: PuzzleOutcome? = when (phase) {
         Phase.ASK -> null
@@ -117,35 +118,56 @@ private fun PuzzleBody(
         if (tentative != null) { delay(600); tentative = null }
     }
 
-    fun clear() { selected = null; targets = emptySet() }
-    fun submit(uci: String) {
-        if (!answer(uci).correct) tentative = uci
+    SessionBoard(
+        fen = shown?.fenAfter ?: card.fen,
+        flipped = card.flipped,
+        highlight = shown?.highlight ?: card.highlight,
+        inputEnabled = phase == Phase.ASK && tentative == null,
+        onMove = { uci -> if (!answer(uci).correct) tentative = uci },
+        modifier = modifier,
+    ) {
+        Panel(card, phase, outcome, missed, isLast, onTryAgain = onTryAgain, onShow = onShow, onNext = onNext, onOpenGame = onOpenGame)
     }
+}
+
+/** The board with tap-to-move input plus a side or lower panel; shared by every puzzle source. */
+@Composable
+internal fun SessionBoard(
+    fen: String,
+    flipped: Boolean,
+    highlight: Pair<Int, Int>?,
+    inputEnabled: Boolean,
+    onMove: (String) -> Unit,
+    modifier: Modifier,
+    panel: @Composable () -> Unit,
+) {
+    val input = remember(fen) { MoveInput(fen) }
+    var selected by remember(fen) { mutableStateOf<Int?>(null) }
+    var targets by remember(fen) { mutableStateOf<Set<Int>>(emptySet()) }
+    var promo by remember(fen) { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    fun clear() { selected = null; targets = emptySet() }
     fun tap(i: Int) {
         when (val r = input.tap(i)) {
             is TapResult.Selected -> { selected = r.from; targets = r.targets }
-            is TapResult.Move -> { clear(); submit(r.uci) }
+            is TapResult.Move -> { clear(); onMove(r.uci) }
             is TapResult.NeedsPromotion -> { clear(); promo = r.from to r.to }
             TapResult.Cleared -> clear()
         }
     }
 
-    promo?.let { (f, t) -> PromotionPicker(f, t, { promo = null; submit(it) }, { promo = null }) }
+    promo?.let { (f, t) -> PromotionPicker(f, t, { promo = null; onMove(it) }, { promo = null }) }
 
     val board: @Composable (Modifier) -> Unit = { m ->
         ChessBoard(
-            fen = shown?.fenAfter ?: card.fen,
-            flipped = card.flipped,
+            fen = fen,
+            flipped = flipped,
             modifier = m,
-            highlight = shown?.highlight ?: card.highlight,
+            highlight = highlight,
             selected = selected,
             targets = targets,
-            onSquareTap = if (phase == Phase.ASK && tentative == null && promo == null) ::tap else null,
+            onSquareTap = if (inputEnabled && promo == null) ::tap else null,
         )
-    }
-    val panel: @Composable () -> Unit = {
-        Panel(card, phase, outcome, missed, isLast, onTryAgain = { clear(); onTryAgain() },
-            onShow = onShow, onNext = onNext, onOpenGame = onOpenGame)
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         if (maxWidth > maxHeight) {
@@ -226,5 +248,74 @@ private fun Summary(solved: Int, total: Int, moreDue: Boolean, onDone: () -> Uni
 private fun PanelCard(content: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.fillMaxWidth().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.s)) { content() }
+    }
+}
+
+@Composable
+fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, onOpenLichess: (id: String) -> Unit, onBack: () -> Unit) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(theme) { vm.ensureStarted(theme) }
+    Scaffold(topBar = { BackTopBar("Tactics", onBack) }) { padding ->
+        when (ui.phase) {
+            TPhase.IDLE, TPhase.LOADING -> if (ui.fen.isEmpty()) {
+                val imp by vm.importProgress.collectAsStateWithLifecycle()
+                Column(Modifier.padding(padding).fillMaxSize().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                    val p = imp as? TacticsImportState.Importing
+                    if (p != null && p.total > 0) {
+                        Text("Preparing puzzles\u2026 ${"%,d".format(p.read)} / ${"%,d".format(p.total)}")
+                        LinearProgressIndicator(progress = { p.read.toFloat() / p.total }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Text("Preparing puzzles\u2026")
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                }
+            } else SessionBoard( // the opponent's move is about to be played on this position
+                fen = ui.fen, flipped = ui.flipped, highlight = null, inputEnabled = false,
+                onMove = vm::submit, modifier = Modifier.padding(padding),
+            ) {
+                PanelCard { Text(ui.prompt, style = MaterialTheme.typography.titleSmall); Text(ui.rating, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            TPhase.EMPTY -> EmptyState("No puzzle available", ui.title, Modifier.padding(padding), if (ui.retryable) "Retry" to vm::next else "Back" to onBack)
+            TPhase.COMPLETE -> Column(Modifier.padding(padding).fillMaxSize().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+                PanelCard {
+                    Text("Session complete", style = MaterialTheme.typography.titleLarge)
+                    Text("${ui.sessionSolved} solved, ${ui.sessionMissed} missed", style = MaterialTheme.typography.headlineSmall)
+                    Text(ui.rating + if (ui.ratingChange != 0) " (${if (ui.ratingChange > 0) "+" else ""}${ui.ratingChange})" else "", style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    Button(vm::another) { Text("Another $TACTICS_SESSION_SIZE") }
+                    OutlinedButton(onBack) { Text("Done") }
+                }
+            }
+            else -> SessionBoard(
+                fen = ui.fen, flipped = ui.flipped, highlight = ui.highlight,
+                inputEnabled = ui.phase == TPhase.ASK && !ui.locked,
+                onMove = vm::submit, modifier = Modifier.padding(padding),
+            ) {
+                PanelCard {
+                    Text(ui.prompt, style = MaterialTheme.typography.titleSmall)
+                    Text(ui.rating, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when (ui.phase) {
+                        TPhase.WRONG -> Text("Not quite", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                        TPhase.SOLVED -> Text(if (ui.counted) "Solved" else "Solved \u2014 counted as missed", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.results.win)
+                        TPhase.SHOWN -> Text("Solution", style = MaterialTheme.typography.titleMedium)
+                        else -> Text("Tap a piece, then a square.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ui.themes?.let { Text("Themes: $it", style = MaterialTheme.typography.bodyMedium) }
+                }
+                when (ui.phase) {
+                    TPhase.ASK -> OutlinedButton(vm::showSolution, enabled = !ui.locked) { Text("Show solution") }
+                    TPhase.WRONG -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                        Button(vm::tryAgain, enabled = !ui.locked) { Text("Try again") }
+                        OutlinedButton(vm::showSolution, enabled = !ui.locked) { Text("Show solution") }
+                    }
+                    TPhase.SOLVED, TPhase.SHOWN -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                        Button(vm::next, enabled = !ui.locked) { Text("Next") }
+                        OutlinedButton({ onOpenLichess(ui.puzzleId) }) { Text("View on Lichess") }
+                    }
+                    else -> {}
+                }
+            }
+        }
     }
 }

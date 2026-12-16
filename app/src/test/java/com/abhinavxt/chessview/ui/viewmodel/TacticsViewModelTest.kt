@@ -1,0 +1,232 @@
+package com.abhinavxt.chessview.ui.viewmodel
+
+import com.abhinavxt.chessview.data.database.LichessPuzzleDao
+import com.abhinavxt.chessview.data.database.LichessPuzzleEntity
+import com.abhinavxt.chessview.data.database.ThemeRow
+import com.abhinavxt.chessview.data.puzzles.PuzzleRating
+import com.abhinavxt.chessview.data.puzzles.idle
+import com.abhinavxt.chessview.data.puzzles.update
+import com.abhinavxt.chessview.data.puzzles.TacticsImportState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import kotlin.random.Random
+
+private const val DAY = 86_400_000L
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TacticsViewModelTest {
+    private val dispatcher = StandardTestDispatcher()
+    @Before fun setUp() = Dispatchers.setMain(dispatcher)
+    @After fun tearDown() = Dispatchers.resetMain()
+
+    private val start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+    // opponent plays e4, solver (Black) e5, reply Nf3, solver Nc6
+    private val line = LichessPuzzleEntity("L1", start, "e2e4 e7e5 g1f3 b8c6", 1500, " opening fork ")
+    // opponent Kh8; solver mates with Ra8 (listed) or Re8 (alternative)
+    private val mateFen = "6k1/5ppp/8/8/8/8/5PPP/R3R1K1 b - - 0 1"
+    private val mate = LichessPuzzleEntity("M1", mateFen, "g8h8 a1a8", 1500, " mateIn1 backRankMate ")
+
+    private class Rec(val id: String, val failed: Int, val result: String, val box: Int)
+
+    private class FakeDao(var rows: List<LichessPuzzleEntity>, var attempted: List<ThemeRow> = emptyList()) : LichessPuzzleDao {
+        val recorded = mutableListOf<Rec>()
+        override suspend fun insertNew(p: List<LichessPuzzleEntity>) = TODO()
+        override suspend fun count() = rows.size
+        override suspend fun countUnattempted(theme: String) = TODO()
+        override suspend fun dueReviews(now: Long, limit: Int) =
+            rows.filter { it.failures > 0 && it.dueAt <= now }.take(limit)
+        override suspend fun dueReviewsIn(theme: String, now: Long, limit: Int) =
+            rows.filter { it.failures > 0 && it.dueAt <= now && " $theme " in it.themes }.take(limit)
+        override suspend fun pickNew(theme: String, lo: Int, hi: Int, exclude: List<String>) =
+            rows.firstOrNull { it.attempts == 0 && " $theme " in it.themes && it.rating in lo..hi && it.id !in exclude }
+        override fun observeAttempted(): Flow<List<ThemeRow>> = flowOf(attempted)
+        override suspend fun byId(id: String) = rows.firstOrNull { it.id == id }
+        override suspend fun recordResult(id: String, failed: Int, result: String, now: Long, box: Int, dueAt: Long) {
+            recorded += Rec(id, failed, result, box)
+        }
+    }
+
+    private var imports = 0
+    private val saved = mutableListOf<PuzzleRating>()
+    private var lastPlayed = 0L
+    private var startRating = PuzzleRating()
+    private fun vm(dao: FakeDao, random: Random = Random(1), state: TacticsImportState = TacticsImportState.Done, flow: MutableStateFlow<TacticsImportState> = MutableStateFlow(state), startImport: () -> Unit = { imports++ }) =
+        TacticsViewModel(dao, flow, startImport, { startRating }, { saved += it }, random, now = { 1_000L + DAY * 100 }, replyDelayMs = 1, loadLastPlayed = { lastPlayed }, saveLastPlayed = { lastPlayed = it })
+
+    private fun TacticsViewModel.begin(theme: String? = null) { ensureStarted(theme); dispatcher.scheduler.advanceUntilIdle() }
+    private fun TacticsViewModel.play(uci: String) { submit(uci); dispatcher.scheduler.advanceUntilIdle() }
+
+    @Test fun multiMoveLineIsSolvedAndRecordedOnce() {
+        val dao = FakeDao(listOf(line)); val v = vm(dao)
+        v.begin("fork")
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+        assertTrue(v.ui.value.flipped) // Black solves
+        assertEquals("Find the best move for Black", v.ui.value.prompt)
+        assertEquals(null, v.ui.value.themes)
+        v.play("e7e5")
+        assertEquals(TPhase.ASK, v.ui.value.phase) // reply g1f3 auto-played, line goes on
+        assertTrue("Nf3 on board", v.ui.value.fen.contains("5N2"))
+        v.play("b8c6")
+        assertEquals(TPhase.SOLVED, v.ui.value.phase)
+        assertEquals("Fork", v.ui.value.themes) // opening is a meta tag, hidden
+        assertEquals(1, dao.recorded.size)
+        assertEquals("SOLVED", dao.recorded[0].result)
+        assertEquals(1, dao.recorded[0].box)
+    }
+
+    @Test fun wrongMoveAtStepTwoFailsAndRetryDoesNotRecordAgain() {
+        val dao = FakeDao(listOf(line)); val v = vm(dao)
+        v.begin("fork")
+        v.play("e7e5")
+        v.play("g8f6") // wrong at the second solver move
+        assertEquals(TPhase.WRONG, v.ui.value.phase)
+        assertEquals(1, dao.recorded.size)
+        assertEquals("FAILED", dao.recorded[0].result)
+        v.tryAgain(); v.play("b8c6")
+        assertEquals(TPhase.SOLVED, v.ui.value.phase)
+        assertEquals(false, v.ui.value.counted)
+        assertEquals(1, dao.recorded.size)
+        assertEquals(1, saved.size) // rating moved once, on the first attempt only
+        assertTrue(saved[0].r < 1500)
+    }
+
+    @Test fun anyCheckmateIsAccepted() {
+        val dao = FakeDao(listOf(mate)); val v = vm(dao)
+        v.begin("mateIn1")
+        v.play("e1e8")
+        assertEquals(TPhase.SOLVED, v.ui.value.phase)
+        assertEquals("SOLVED", dao.recorded.single().result)
+    }
+
+    @Test fun replayedPuzzleIsNotRated() {
+        val dao = FakeDao(listOf(line.copy(attempts = 1, failures = 1, lastResult = "FAILED"))); val v = vm(dao)
+        v.begin()
+        assertEquals("L1", v.ui.value.puzzleId) // a due review
+        v.play("e7e5"); v.play("b8c6")
+        assertEquals(1, dao.recorded.size)
+        assertTrue(saved.isEmpty())
+    }
+
+    @Test fun showSolutionPlaysTheLineAndCountsAsFailure() {
+        val dao = FakeDao(listOf(line)); val v = vm(dao)
+        v.begin("fork")
+        v.showSolution(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.SHOWN, v.ui.value.phase)
+        assertEquals("FAILED", dao.recorded.single().result)
+        assertTrue(v.ui.value.fen.contains("2n")) // Nc6 played
+    }
+
+    @Test fun dueReviewsComeBeforeNewPuzzles() {
+        val due = mate.copy(attempts = 1, failures = 1, dueAt = 0)
+        val v = vm(FakeDao(listOf(line, due)))
+        v.begin()
+        assertEquals("M1", v.ui.value.puzzleId)
+        v.next(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("L1", v.ui.value.puzzleId) // the served review is not offered again
+    }
+
+    @Test fun themeWeightingFavoursTheWeakTheme() {
+        val a = line.copy(id = "F", themes = " fork ")
+        val b = line.copy(id = "P", themes = " pin ")
+        val attempted = listOf(ThemeRow(" fork ", 10, 10), ThemeRow(" pin ", 10, 0))
+        val picks = (1..30).map {
+            val v = vm(FakeDao(listOf(a, b), attempted), Random(it)); v.begin(); v.ui.value.puzzleId
+        }
+        assertTrue(picks.count { it == "F" } > picks.count { it == "P" })
+    }
+
+    @Test fun importIsTriggeredAndErrorShown() {
+        val v = vm(FakeDao(emptyList()), state = TacticsImportState.Error("boom"))
+        v.begin()
+        assertEquals(1, imports)
+        assertEquals(TPhase.EMPTY, v.ui.value.phase)
+        assertEquals("boom", v.ui.value.title)
+    }
+
+    @Test fun exactRatingAfterFirstSolve() {
+        val v = vm(FakeDao(listOf(line))); v.begin("fork")
+        v.play("e7e5"); v.play("b8c6")
+        assertEquals(1674.9501, saved.single().r, 0.001) // Glicko-1 from 1500/350 vs a 1500 puzzle
+    }
+
+    @Test fun idleTimeWidensRdBeforeTheResult() {
+        startRating = PuzzleRating(1500.0, 100.0); lastPlayed = 1_000L // 100 days idle
+        val v = vm(FakeDao(listOf(line))); v.begin("fork")
+        v.play("e7e5"); v.play("b8c6")
+        assertEquals(startRating.idle(100.0).update(1500, true), saved.single())
+        assertTrue(saved.single().rd > startRating.update(1500, true).rd)
+        assertEquals(1_000L + DAY * 100, lastPlayed)
+    }
+
+    @Test fun nextMidDelayPlaysNoMove() {
+        val v = vm(FakeDao(listOf(line, mate))); v.begin("fork")
+        v.submit("e7e5") // reply delay pending
+        v.end()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.IDLE, v.ui.value.phase)
+        assertEquals("", v.ui.value.fen)
+    }
+
+    @Test fun nextMidDelayDiscardsThePendingReply() {
+        val v = vm(FakeDao(listOf(line, line.copy(id = "L2")))); v.begin("fork")
+        v.submit("e7e5"); v.next()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("L2", v.ui.value.puzzleId)
+        assertTrue("fresh puzzle position", !v.ui.value.fen.contains("5N2"))
+    }
+
+    @Test fun ensureStartedIsIdempotent() {
+        val v = vm(FakeDao(listOf(line))); v.begin("fork")
+        v.ensureStarted("fork"); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, imports)
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+    }
+
+    @Test fun promotionMoveInALine() {
+        // opponent Ka2-b2ish: solver promotes a7a8q, which mates
+        val promo = LichessPuzzleEntity("P1", "7k/P7/8/8/8/8/8/K1r5 b - - 0 1", "c1c2 a7a8q", 1500, " promotion ")
+        val dao = FakeDao(listOf(promo)); val v = vm(dao); v.begin("promotion")
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+        v.play("a7a8q")
+        assertEquals(TPhase.SOLVED, v.ui.value.phase)
+        assertEquals("SOLVED", dao.recorded.single().result)
+    }
+
+    @Test fun importErrorThenRetry() {
+        val flow = MutableStateFlow<TacticsImportState>(TacticsImportState.Error("boom"))
+        var calls = 0
+        val v = vm(FakeDao(listOf(line)), flow = flow, startImport = { calls++; if (calls > 1) flow.value = TacticsImportState.Done })
+        v.begin("fork")
+        assertEquals(TPhase.EMPTY, v.ui.value.phase); assertTrue(v.ui.value.retryable)
+        v.next(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+    }
+
+    @Test fun themedReviewsMatchTheTheme() {
+        val due = mate.copy(attempts = 1, failures = 1, dueAt = 0) // mateIn1, not fork
+        val v = vm(FakeDao(listOf(due, line))); v.begin("fork")
+        assertEquals("L1", v.ui.value.puzzleId)
+    }
+
+    @Test fun sessionEndsAfterTenWithSummaryAndAnotherTen() {
+        val rows = (1..25).map { line.copy(id = "L$it") }
+        val v = vm(FakeDao(rows)); v.begin("fork")
+        repeat(10) { v.showSolution(); dispatcher.scheduler.advanceUntilIdle(); v.next(); dispatcher.scheduler.advanceUntilIdle() }
+        assertEquals(TPhase.COMPLETE, v.ui.value.phase)
+        assertEquals(0, v.ui.value.sessionSolved); assertEquals(10, v.ui.value.sessionMissed)
+        v.another(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+    }
+}

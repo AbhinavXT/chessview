@@ -11,6 +11,7 @@ import com.abhinavxt.chessview.ui.screens.AppShell
 import com.abhinavxt.chessview.ui.theme.ChessviewTheme
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
@@ -30,10 +31,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val tacticsViewModel: TacticsViewModel by viewModels {
+        viewModelFactory {
+            initializer {
+                TacticsViewModel(container.lichessPuzzleDao, container.tacticsImport.state, container.tacticsImport::start, container::loadPuzzleRating, container::savePuzzleRating,
+                    loadLastPlayed = container::loadTacticsLastPlayed, saveLastPlayed = container::saveTacticsLastPlayed)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (container.claimAutoImport()) viewModel.import(quiet = true, onComplete = container::autoImportCompleted)
-        setContent { ChessviewTheme { AppShell(viewModel, puzzlesViewModel) } }
+        setContent { ChessviewTheme { AppShell(viewModel, puzzlesViewModel, tacticsViewModel) } }
     }
 }

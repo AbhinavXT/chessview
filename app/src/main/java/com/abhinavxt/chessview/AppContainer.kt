@@ -6,7 +6,10 @@ import com.abhinavxt.chessview.data.GameRepository
 import com.abhinavxt.chessview.data.PlayerRepository
 import com.abhinavxt.chessview.data.analysis.AnalysisRunner
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
+import com.abhinavxt.chessview.data.puzzles.LichessImporter
 import com.abhinavxt.chessview.data.puzzles.PuzzleGenerator
+import com.abhinavxt.chessview.data.puzzles.PuzzleRating
+import com.abhinavxt.chessview.data.puzzles.TacticsImport
 import com.abhinavxt.chessview.data.chesscom.ChessComClient
 import com.abhinavxt.chessview.data.database.AppDatabase
 import com.abhinavxt.chessview.engine.NativeUciProcessFactory
@@ -36,6 +39,7 @@ class AppContainer(context: Context) {
     private val database = AppDatabase.create(context)
     val gameDao = database.gameDao()
     val puzzleDao = database.puzzleDao()
+    val lichessPuzzleDao = database.lichessPuzzleDao()
     private val chessCom = ChessComClient("ChessView/1 (personal Android app)")
     val gameRepository = GameRepository(chessCom, database.gameDao())
 
@@ -47,6 +51,22 @@ class AppContainer(context: Context) {
         OWNER, database.playerDao(), chessCom, prefs.getString("active_player", null),
         { prefs.edit().putString("active_player", it).apply() }, appScope,
     )
+
+    /** Loads the bundled Lichess puzzles into Room once per process (a no-op when the asset version is already stored). */
+    val tacticsImport by lazy {
+        TacticsImport(
+            LichessImporter(lichessPuzzleDao, { context.assets.open("lichess_puzzles.csv") }, { prefs.getString("tactics.setVersion", null) }, { prefs.edit().putString("tactics.setVersion", it).apply() }),
+            appScope,
+        )
+    }
+
+    fun loadPuzzleRating() = PuzzleRating(prefs.getFloat("tactics.rating", 1500f).toDouble(), prefs.getFloat("tactics.rd", 350f).toDouble())
+
+    fun loadTacticsLastPlayed() = prefs.getLong("tactics.lastPlayed", 0L)
+
+    fun saveTacticsLastPlayed(t: Long) { prefs.edit().putLong("tactics.lastPlayed", t).apply() }
+
+    fun savePuzzleRating(r: PuzzleRating) { prefs.edit().putFloat("tactics.rating", r.r.toFloat()).putFloat("tactics.rd", r.rd.toFloat()).apply() }
 
     /** The Quick/Deep setting; applied to every analysis started without an explicit choice. */
     var deepAnalysis: Boolean
