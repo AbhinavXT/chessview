@@ -30,6 +30,8 @@ data class SearchLimits(val depth: Int, val maxMillis: Long) {
     companion object {
         val REVIEW = SearchLimits(depth = 16, maxMillis = 3_000)
         val DEEP = SearchLimits(depth = 20, maxMillis = 6_000)
+        val EXPLORE = SearchLimits(depth = 22, maxMillis = 8_000) // side-line positions in explore mode
+        val FOCUS = SearchLimits(depth = 30, maxMillis = 20_000) // explicit "analyse deeper" on one position
     }
 }
 
@@ -53,10 +55,16 @@ class StockfishEngine(
     /**
      * Top [n] moves (1..256), best first, White POV. Same serialisation, timeout and crash rules as [analyse].
      * Lines can differ by one depth when movetime stops the search early: callers must check [EngineEval.depth] per line.
+     * [onUpdate], if given, is called on the engine dispatcher once per completed depth with the lines so far (White POV).
      */
-    suspend fun analyseLines(fen: String, n: Int, limits: SearchLimits = SearchLimits.REVIEW): List<EngineEval> {
+    suspend fun analyseLines(
+        fen: String,
+        n: Int,
+        limits: SearchLimits = SearchLimits.REVIEW,
+        onUpdate: ((List<EngineEval>) -> Unit)? = null,
+    ): List<EngineEval> {
         require(n in 1..256) { "n must be in 1..256" }
-        return mutex.withLock { withContext(dispatcher) { guarded(stopOnCancel = true) { search(it, fen, limits, n) } } }
+        return mutex.withLock { withContext(dispatcher) { guarded(stopOnCancel = true) { search(it, fen, limits, n, onUpdate) } } }
     }
 
     suspend fun newGame() {
@@ -125,7 +133,7 @@ class StockfishEngine(
         return p
     }
 
-    private suspend fun search(p: UciProcess, fen: String, limits: SearchLimits, n: Int): List<EngineEval> {
+    private suspend fun search(p: UciProcess, fen: String, limits: SearchLimits, n: Int, onUpdate: ((List<EngineEval>) -> Unit)? = null): List<EngineEval> {
         if (n != multiPv) {
             p.send("setoption name MultiPV value $n")
             multiPv = n
@@ -134,10 +142,19 @@ class StockfishEngine(
         p.send("go depth ${limits.depth} movetime ${limits.maxMillis}")
         val last = HashMap<Int, UciInfo>() // latest info per multipv index
         var best: UciBestMove? = null
+        var emittedDepth = 0
         bestSeen = false
         val finished = withTimeoutOrNull(limits.maxMillis + SEARCH_GRACE_MS) {
             waitFor { line ->
-                UciParser.parseInfo(line)?.let { last[it.multipv ?: 1] = it }
+                UciParser.parseInfo(line)?.let { info ->
+                    val idx = info.multipv ?: 1
+                    last[idx] = info
+                    // The last requested line completing a depth means lines 1..n are all at that depth.
+                    if (onUpdate != null && idx == n && info.depth > emittedDepth) {
+                        emittedDepth = info.depth
+                        onUpdate((1..n).mapNotNull { i -> last[i]?.let { toWhitePov(fen, it, it.pv.firstOrNull()) } })
+                    }
+                }
                 best = UciParser.parseBestMove(line)
                 bestSeen = best != null
                 best != null
