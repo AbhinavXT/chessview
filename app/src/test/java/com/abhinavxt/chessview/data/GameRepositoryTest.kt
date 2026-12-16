@@ -47,6 +47,7 @@ private class FakeDao(val failSave: Exception? = null) : GameDao {
     override suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = emptyList<com.abhinavxt.chessview.data.database.ExplorerRow>()
     override fun observeSignature(username: String): Flow<String> = flowOf(games.size.toString())
     override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
+    override suspend fun unanalysedSince(username: String, since: Long, importedFrom: Long, limit: Int): List<GameEntity> = emptyList()
     override suspend fun archives() = archives.values.toList()
     override suspend fun saveMonth(archive: ArchiveEntity, games: List<GameEntity>): Int {
         failSave?.let { throw it }

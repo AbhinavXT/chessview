@@ -3,7 +3,11 @@ package com.abhinavxt.chessview
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.content.Intent
 import android.os.Bundle
+import androidx.compose.runtime.mutableStateOf
+import com.abhinavxt.chessview.data.learn.FocusNotifier
+import com.abhinavxt.chessview.ui.screens.Route
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -34,7 +38,7 @@ class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
     private val viewModel: GamesViewModel by viewModels {
         viewModelFactory { initializer { GamesViewModel(container.gameRepository, container.playerRepository, container.analysisHost,
-            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }, openingBook = { container.openingBook }, lessonDao = container.lessonDao) } }
+            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }, openingBook = { container.openingBook }, lessonDao = container.lessonDao, onImported = container::autoAnalyse) } }
     }
 
     private val puzzlesViewModel: PuzzlesViewModel by viewModels {
@@ -62,8 +66,24 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { OpeningExplorerViewModel(container.gameRepository, container.playerRepository.active) } }
     }
 
+    /** The review a tapped focus notification asks for; AppShell opens it and clears it. */
+    private val openRequest = mutableStateOf<Route.Game?>(null)
+
+    private fun readIntent(i: Intent?) {
+        if (i == null || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return // a recents relaunch replays old extras
+        val url = i.getStringExtra(FocusNotifier.EXTRA_URL) ?: return
+        openRequest.value = Route.Game(url, i.getIntExtra(FocusNotifier.EXTRA_PLY, -1).takeIf { it >= 0 })
+        i.removeExtra(FocusNotifier.EXTRA_URL)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) readIntent(intent)
         enableEdgeToEdge()
         if (container.claimAutoImport()) viewModel.import(quiet = true, onComplete = container::autoImportCompleted)
         askNotificationsOnFirstAnalysis()
@@ -79,7 +99,7 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
                 )
             }
-            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, settings) }
+            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, settings, openRequest.value) { openRequest.value = null } }
         }
     }
 

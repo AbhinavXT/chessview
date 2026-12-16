@@ -271,6 +271,8 @@ class GamesViewModel(
     /** The opening book; the first call loads it, so call off the main thread. */
     val openingBook: () -> com.abhinavxt.chessview.data.analysis.OpeningBook? = { null },
     private val lessonDao: com.abhinavxt.chessview.data.database.LessonDao? = null,
+    /** Called with the player's name and the import's start time (ms) after an import that added games. */
+    private val onImported: (String, Long) -> Unit = { _, _ -> },
     private val onError: (Throwable) -> Unit = { Log.w("GamesViewModel", "Import failed", it) },
 ) : ViewModel() {
     private val active = players.active
@@ -552,9 +554,11 @@ class GamesViewModel(
         _importState.value = ImportUiState.Running(username, null)
         importUser = username
         importJob = viewModelScope.launch {
+            val started = System.currentTimeMillis()
             _importState.value = try {
                 val n = repo.importGames(username) { _importState.value = ImportUiState.Running(username, it) }
                 onComplete()
+                if (n > 0) onImported(username, started)
                 if (quietImport && n == 0) ImportUiState.Idle else ImportUiState.Done(n)
             } catch (e: IOException) {
                 onError(e)
