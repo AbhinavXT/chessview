@@ -66,7 +66,7 @@ fun newPins(pos: Position, uci: String): List<Pin> {
     if (uci !in pos.legalMoves()) return emptyList()
     val next = pos.play(uci)
     val to = uci.substring(2, 4)
-    if (isHanging(next, to)) return emptyList()
+    if (isHanging(next, to) || next.isCheck()) return emptyList() // a check must be answered, so nothing is pinned in practice
     val old = absolutePins(pos, !pos.whiteToMove).map { it.pinned }
     return absolutePins(next, !pos.whiteToMove).filter { it.pinner == to && it.pinned !in old && value(next.pieceAt(it.pinned)!!) >= 3 }
 }
@@ -86,7 +86,7 @@ fun forkTargets(pos: Position, uci: String): List<String> {
     val white = mover.isUpperCase()
     return squares().filter { sq ->
         val p = next.pieceAt(sq)
-        p != null && p.isUpperCase() != white && to in next.attackersOf(sq, white) &&
+        p != null && p.isUpperCase() != white && to in legalAttackers(next, sq, white) &&
             (p.uppercaseChar() == 'K' || value(p) > value(mover) || isHanging(next, sq))
     }.sortedBy { next.pieceAt(it)!!.uppercaseChar() != 'K' } // king first
 }

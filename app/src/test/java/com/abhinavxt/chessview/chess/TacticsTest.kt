@@ -69,7 +69,7 @@ class TacticsTest {
         assertEquals(listOf("d2<a5"), pins("4k3/8/8/q7/8/8/3B4/4K3 w - - 0 1", true)) // queen
         assertEquals(listOf("e6<e1"), pins("4k3/8/4n3/8/8/8/8/4R1K1 b - - 0 1", false)) // black piece pinned
         assertEquals(emptyList<String>(), pins("4r1k1/8/8/8/4N3/4B3/8/4K3 w - - 0 1", true)) // two pieces in between
-        assertEquals(emptyList<String>(), pins("4r1k1/8/8/8/4n3/4B3/8/4K3 w - - 0 1", true)) // only one own piece, rook blocked by enemy
+        assertEquals(emptyList<String>(), pins("4r1k1/8/8/8/4n3/4B3/8/4K3 w - - 0 1", true)) // only one own piece, rook blocked by an enemy knight
         assertEquals(emptyList<String>(), pins("4k3/8/8/8/1r6/8/3N4/4K3 w - - 0 1", true)) // rook does not pin diagonally
     }
 
@@ -85,6 +85,15 @@ class TacticsTest {
 
     @Test fun pinnedPieceMayCaptureAlongThePin() {
         assertEquals(true, isHanging(pos("4r1k1/8/8/8/8/8/4R3/4K3 w - - 0 1"), "e8")) // pinned Re2 can take the pinner
+    }
+
+    @Test fun pinnedForkerDoesNotAttackOffLine() {
+        // Re4-e5 stays on the pin line, so it no longer attacks the queens on b5 and h5.
+        assertEquals(emptyList<String>(), forkTargets(pos("4rk2/8/8/1q5q/3PR3/8/8/4K3 w - - 0 1"), "e4e5"))
+    }
+
+    @Test fun newPinWithDiscoveredCheckIgnored() {
+        assertEquals(emptyList<Pin>(), newPins(pos("4k3/8/2n5/8/8/8/4B3/4R1K1 w - - 0 1"), "e2b5"))
     }
 
     @Test fun newPinsFound() {

@@ -206,5 +206,16 @@ class ExplainTest {
         // No pin (d7 also occupied) means no pin explanation.
         val fen = "4k3/3n4/2n5/8/8/8/8/4KB2 w - - 0 1"
         assertNull(case(fen, "e1d1", best = "f1b5", pv = "f1b5 e8f8 b5c6", afterBest = "c6e5").explain(BLUNDER)?.takeIf { it.kind == MISSED_PIN })
+        // Line gain below the threshold: no pin text.
+        assertNull(case(pinW, "e1d1", best = "f1b5", pv = "f1b5 e8f8", afterBest = "c6e5").explain(BLUNDER)?.takeIf { it.kind == MISSED_PIN })
+    }
+
+    @Test fun pinUnrelatedToGainIsMissedMaterial() {
+        // Bxe5 wins a free rook and pins Ng7, but the line never takes the knight.
+        val e = case("7k/6n1/8/4r3/8/8/1B6/4K3 w - - 0 1", "e1d1", best = "b2e5", pv = "b2e5 h8g8 e1d1", afterBest = "g7e6").explain(BLUNDER)!!
+        assertEquals(MISSED_MATERIAL, e.kind)
+        // Same position, but the line wins the pinned knight: genuine pin.
+        val p = case("7k/6n1/8/4r3/8/8/1B6/4K3 w - - 0 1", "e1d1", best = "b2e5", pv = "b2e5 h8g8 e5g7", afterBest = "g7e6").explain(BLUNDER)!!
+        assertEquals(MISSED_PIN, p.kind)
     }
 }

@@ -137,8 +137,9 @@ private fun missedFork(before: PlyAnalysisEntity): Explanation? {
 private fun missedPin(before: PlyAnalysisEntity, after: PlyAnalysisEntity, played: String): Explanation? {
     val best = before.bestMove ?: return null
     val pos = Position.fromFen(before.fen)
-    val pin = newPins(pos, best).firstOrNull() ?: return null
     val bestLine = pv(before)
+    // The gain must come from taking the pinned piece on the line's third ply, else the pin is not the reason.
+    val pin = newPins(pos, best).firstOrNull { bestLine.getOrNull(2)?.substring(2, 4) == it.pinned } ?: return null
     val gain = materialSwing(before.fen, bestLine, 3) ?: return null
     if (gain < MIN_MATERIAL_SWING) return null
     val got = materialSwing(before.fen, listOf(played) + pv(after), 3) ?: return null
