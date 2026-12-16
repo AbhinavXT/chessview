@@ -101,3 +101,36 @@ internal val NAMES = mapOf(
 /** `hangingPiece` -> "Hanging piece", `mateIn2` -> "Mate in 2". */
 fun themeName(tag: String): String = NAMES[tag]
     ?: tag.replace(Regex("(?<=[a-z])(?=[A-Z0-9])|(?<=[0-9])(?=[A-Za-z])"), " ").lowercase().replaceFirstChar { it.uppercase() }
+
+data class ThemeLine(val tag: String, val name: String, val attempts: Int, val failures: Int) {
+    /** Success percentage, null while untried. */
+    val successPct get() = if (attempts == 0) null else 100 * (attempts - failures) / attempts
+}
+
+/** [attempts] counts every attempt, so retries of reviews are included. */
+data class TacticsStats(val attempts: Int, val failures: Int, val themes: List<ThemeLine>)
+
+/** Tried themes weakest first (highest [weight], the ones the picker favours), then untried ones alphabetically. */
+fun tacticsStats(rows: List<Triple<String, Int, Int>>): TacticsStats {
+    val st = themeStats(rows)
+    val lines = NAMES.keys.map { ThemeLine(it, themeName(it), st[it]?.attempts ?: 0, st[it]?.failures ?: 0) }
+    val (tried, new) = lines.partition { it.attempts > 0 }
+    return TacticsStats(
+        rows.sumOf { it.second }, rows.sumOf { it.third },
+        tried.sortedWith(compareByDescending<ThemeLine> { weight(ThemeStat(it.attempts, it.failures)) }.thenBy { it.name }) + new.sortedBy { it.name },
+    )
+}
+
+/** What the Tactics card on the Puzzles tab shows. */
+sealed interface TacticsCardState {
+    data class Importing(val read: Int, val total: Int) : TacticsCardState
+    data class Error(val message: String) : TacticsCardState
+    data object Ready : TacticsCardState
+}
+
+/** Idle and Done are both Ready: a session starts the import itself when the table is empty. */
+fun cardState(s: TacticsImportState): TacticsCardState = when (s) {
+    is TacticsImportState.Importing -> TacticsCardState.Importing(s.read, s.total)
+    is TacticsImportState.Error -> TacticsCardState.Error(s.message)
+    else -> TacticsCardState.Ready
+}

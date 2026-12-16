@@ -45,3 +45,24 @@ class ThemesTest {
         assertNull(pickTheme(stats, listOf("short", "opening"), rnd))
     }
 }
+
+class TacticsStatsTest {
+    @Test fun weakestFirstThenUntriedAlphabetical() {
+        val s = tacticsStats(listOf(Triple(" fork ", 10, 2), Triple(" pin ", 10, 8), Triple(" skewer ", 4, 0)))
+        val names = s.themes.map { it.tag }
+        assertEquals(listOf("pin", "fork", "skewer"), names.take(3))
+        val rest = s.themes.drop(3)
+        assertTrue(rest.all { it.attempts == 0 })
+        assertEquals(rest.map { it.name }.sorted(), rest.map { it.name })
+        assertEquals(24, s.attempts); assertEquals(10, s.failures)
+        assertEquals(80, s.themes.first { it.tag == "fork" }.successPct)
+        assertNull(rest.first().successPct)
+    }
+
+    @Test fun cardStates() {
+        assertEquals(TacticsCardState.Importing(3, 10), cardState(TacticsImportState.Importing(3, 10)))
+        assertEquals(TacticsCardState.Error("x"), cardState(TacticsImportState.Error("x")))
+        assertEquals(TacticsCardState.Ready, cardState(TacticsImportState.Idle))
+        assertEquals(TacticsCardState.Ready, cardState(TacticsImportState.Done))
+    }
+}

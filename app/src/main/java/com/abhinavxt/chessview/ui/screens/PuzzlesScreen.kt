@@ -28,7 +28,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.data.database.PuzzleStats
-import com.abhinavxt.chessview.ui.components.EmptyState
+import com.abhinavxt.chessview.data.puzzles.PuzzleRating
+import com.abhinavxt.chessview.data.puzzles.TacticsCardState
+import com.abhinavxt.chessview.data.puzzles.TacticsStats
+import com.abhinavxt.chessview.data.puzzles.cardState
+import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 import com.abhinavxt.chessview.ui.components.plural
 import com.abhinavxt.chessview.ui.theme.Numeric
 import com.abhinavxt.chessview.ui.theme.Spacing
@@ -41,11 +45,17 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PuzzlesScreen(vm: PuzzlesViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit, onStartSession: () -> Unit) {
+fun PuzzlesScreen(
+    vm: PuzzlesViewModel, tactics: TacticsViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit,
+    onStartSession: () -> Unit, onTactics: () -> Unit, onThemes: () -> Unit,
+) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val batch by vm.batch.collectAsStateWithLifecycle()
     val pending by vm.pending.collectAsStateWithLifecycle()
     val newPuzzles by vm.newPuzzles.collectAsStateWithLifecycle()
+    val importState by tactics.importProgress.collectAsStateWithLifecycle()
+    val tStats by tactics.stats.collectAsStateWithLifecycle(null)
+    val tRating by tactics.ratingFlow.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.onTabShown() }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Puzzles", style = MaterialTheme.typography.titleLarge) }, actions = playerMenu) }) { padding ->
@@ -54,31 +64,66 @@ fun PuzzlesScreen(vm: PuzzlesViewModel, player: String, playerMenu: @Composable 
             Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }
             return@Scaffold
         }
-        if (s.total == 0 && batch == null) {
-            EmptyState(
-                "No puzzles for $player yet",
-                if (pending > 0) "Analyse some of your games and your mistakes become puzzles. Keep the app open while it runs."
-                else "Your analysed games have no puzzle-worthy mistakes yet. Import more games to analyse.",
-                Modifier.padding(padding),
-                if (pending > 0) batchLabel(pending) to vm::startBatch else null,
-            )
-            return@Scaffold
-        }
+        val noMistakes = s.total == 0 && batch == null
         LazyColumn(
             Modifier.padding(padding),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.l),
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
+            item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, tactics::retryImport) }
+            if (noMistakes) item {
+                CardBox {
+                    Text("No puzzles from $player's games yet", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (pending > 0) "Analyse some of your games and your mistakes become puzzles. Keep the app open while it runs."
+                        else "Your analysed games have no puzzle-worthy mistakes yet. Import more games to analyse.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (pending > 0) Button(vm::startBatch) { Text(batchLabel(pending)) }
+                }
+            } else {
             if (s.total > 0) {
                 item { StatsCard(s) }
                 item { StartCard(s, onStart = { vm.startSession(false, onStartSession) }, onPractise = { vm.startSession(true, onStartSession) }) }
             }
             item { BatchCard(batch, pending, newPuzzles, vm::startBatch, vm::cancelBatch) }
+            }
         }
     }
 }
 
 private fun batchLabel(n: Int) = "Analyse next $n games (~${minutes(n)} min)"
+
+@Composable
+private fun TacticsCard(
+    state: TacticsCardState, stats: TacticsStats?, rating: PuzzleRating,
+    onStart: () -> Unit, onThemes: () -> Unit, onRetry: () -> Unit,
+) {
+    CardBox {
+        Text("Tactics", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Rating ${rating.display}${if (rating.provisional) " ±" else ""}" +
+                (stats?.let { " · ${it.attempts - it.failures} of ${it.attempts} solved" } ?: ""),
+            style = MaterialTheme.typography.bodyMedium.merge(Numeric),
+        )
+        when (state) {
+            is TacticsCardState.Importing -> {
+                if (state.total > 0) LinearProgressIndicator(progress = { state.read / state.total.toFloat() }, Modifier.fillMaxWidth())
+                else LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Preparing puzzles…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            is TacticsCardState.Error -> {
+                Text(state.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                Button(onRetry) { Text("Retry") }
+            }
+            TacticsCardState.Ready -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                Button(onStart) { Text("Start") }
+                OutlinedButton(onThemes) { Text("By theme") }
+            }
+        }
+        Text("Puzzles from the Lichess open database (CC0).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 @Composable
 private fun StatsCard(s: PuzzleStats) {

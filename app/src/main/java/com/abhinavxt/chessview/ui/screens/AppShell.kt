@@ -123,12 +123,13 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lichess.org/training/$id")))
                     }, onBack = { nav.back() })
                 }
+                Route.Themes -> ThemesScreen(tactics, onPick = { nav.push(Route.TacticsSession(it)) }, onBack = { nav.back() })
                 is Route.OpeningGames -> OpeningGamesScreen(vm, r.family, r.side, openGame, onBack = { nav.back() })
                 null -> holder.SaveableStateProvider(nav.tab.name) {
                     when (nav.tab) {
                         Tab.Games -> GamesScreen(vm, playerMenu, openGame)
                         Tab.Stats -> StatsScreen(vm, playerMenu, openGame)
-                        Tab.Puzzles -> PuzzlesScreen(puzzles, active, playerMenu) { nav.push(Route.PuzzleSession) }
+                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) })
                         Tab.Openings -> OpeningsScreen(vm, playerMenu) { family, side -> nav.push(Route.OpeningGames(family, side)) }
                     }
                 }

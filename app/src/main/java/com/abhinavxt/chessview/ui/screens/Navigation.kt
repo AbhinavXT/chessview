@@ -26,12 +26,14 @@ sealed interface Route {
     data object PuzzleSession : Route
     /** A Lichess tactics session; [theme] null = weighted to the weakest themes. */
     data class TacticsSession(val theme: String? = null) : Route
+    data object Themes : Route
     data class OpeningGames(val family: String, val side: Side) : Route
 }
 
 internal fun Route.encode(): String = when (this) {
     is Route.Game -> if (ply == null) "game|$url" else "gameat|$ply|$url"
     Route.PuzzleSession -> "puzzles"
+    Route.Themes -> "themes"
     is Route.TacticsSession -> "tactics|${theme.orEmpty()}"
     is Route.OpeningGames -> "opening|${side.name}|$family"
 }
@@ -42,6 +44,7 @@ internal fun decodeRoute(s: String): Route? {
         "game" -> if (p.size >= 2) Route.Game(p.drop(1).joinToString("|")) else null
         "gameat" -> if (p.size == 3) p[1].toIntOrNull()?.let { Route.Game(p[2], it) } else null
         "puzzles" -> Route.PuzzleSession
+        "themes" -> Route.Themes
         "tactics" -> Route.TacticsSession(p.getOrNull(1)?.ifEmpty { null })
         "opening" -> if (p.size == 3) Side.entries.firstOrNull { it.name == p[1] }?.let { Route.OpeningGames(p[2], it) } else null
         else -> null
