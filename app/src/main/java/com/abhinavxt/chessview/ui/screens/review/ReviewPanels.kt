@@ -144,7 +144,8 @@ internal fun TryCard(label: String, rating: TryRating?, status: String?, scoreCh
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
             val shown = rating?.takeIf { !it.provisional }
             shown?.let { ClassificationBadge(it.cls, size = 28.dp) }
-            Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+            // Announce only a final rating: partial depths change too often for a screen reader.
+            Column(Modifier.weight(1f).then(if (shown != null) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)) {
                 Text(label, style = MaterialTheme.typography.titleMedium)
                 val text = if (shown != null) verdictName(shown.cls) + (scoreChange?.let { " · $it" } ?: "") else status ?: "Checking…"
                 Text(text, style = MaterialTheme.typography.bodyMedium, color = shown?.let { classificationColour(it.cls) } ?: MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
@@ -159,12 +160,12 @@ internal fun TryCard(label: String, rating: TryRating?, status: String?, scoreCh
 
 /** Retry prompt, then the verdict ([verdict] null = prompt only) with Try again / Show best / Back to game. */
 @Composable
-internal fun RetryCard(prompt: String, verdict: String?, good: Boolean, onTryAgain: (() -> Unit)?, onShowBest: () -> Unit, onBack: () -> Unit) {
+internal fun RetryCard(prompt: String, verdict: String?, good: Boolean, announce: Boolean, onTryAgain: (() -> Unit)?, onShowBest: () -> Unit, onBack: () -> Unit) {
     ReviewCard {
         Text(prompt, style = MaterialTheme.typography.titleMedium)
         if (verdict == null) Text("Tap a piece, then a square.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else Text(
-            verdict, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+            verdict, if (announce) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
             color = if (good) classificationColour(Classification.BEST) else MaterialTheme.colorScheme.onSurface,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -214,7 +215,7 @@ internal fun LinesPanel(
     ReviewCard {
         EngineLines(lines, expanded, onToggle, depth = depth.takeIf { ready == null }, loading = loading, message = message, onLineClick = onLine)
         if (expanded && ready != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(depthFooter(ready.depth, ready.searching), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(depthFooter(ready.depth, ready.searching), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (ready.searching) TextButton(onStop) { Text("Stop") } else TextButton(onDeeper) { Text("Analyse deeper") }
         }
     }

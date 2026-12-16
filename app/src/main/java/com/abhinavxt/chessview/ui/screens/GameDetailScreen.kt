@@ -3,7 +3,9 @@ package com.abhinavxt.chessview.ui.screens
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import com.abhinavxt.chessview.chess.Position
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.saveable.Saver
 import com.abhinavxt.chessview.chess.LineSource
@@ -254,10 +256,11 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val vFens = remember(v, baseFen) { v?.fens(baseFen).orEmpty() }
     val showFen = if (v == null) rs.fen else if (v.idx < 0) baseFen else vFens.getOrNull(v.idx) ?: baseFen
     val retryWaiting = retryBase != null && v == null
+    val retryAtBase = retryBase != null && (v == null || v.idx < 0) // lines and eval here would give the answer away
     var linesFor by remember { mutableStateOf<String?>(null) } // the position the lines state belongs to
-    LaunchedEffect(showFen, row?.pv, g.entity.id, rs.plies.isNotEmpty(), v != null, retryWaiting) {
+    LaunchedEffect(showFen, row?.pv, g.entity.id, rs.plies.isNotEmpty(), v != null, retryAtBase) {
         if (rs.plies.isEmpty()) return@LaunchedEffect
-        if (retryWaiting) { vm.cancelLines(); linesFor = null; return@LaunchedEffect } // do not give the answer away
+        if (retryAtBase) { vm.cancelLines(); linesFor = null; return@LaunchedEffect } // do not give the answer away
         if (v != null) { vm.requestLines(showFen, null, g.entity.id, live = true); linesFor = showFen; return@LaunchedEffect }
         val seed = row?.takeIf { it.pv.isNotEmpty() }?.let {
             EngineLine(evalText(it.cp, it.mate, true, it.fen.split(' ').getOrNull(1) != "b"), bestLine(it.fen, it.pv, 8))
@@ -266,7 +269,8 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
         linesFor = rs.fen
     }
     val ready = (linesState as? LinesUi.Ready)?.takeIf { linesFor == showFen }
-    var evalHold by remember { mutableStateOf<Pair<Int?, Int?>?>(null) }
+    var evalHold by remember(v?.basePly, v?.source) { mutableStateOf<Pair<Int?, Int?>?>(null) } // a new line starts without the old line's eval
+    val shownLines = if (linesFor == showFen) linesState else LinesUi.Idle
     LaunchedEffect(ready) { if (v != null) ready?.let { evalHold = it.cp to it.mate } }
 
     // Rating of the move at index [i] of the open variation; the last move uses the live search, earlier ones the cached final score.
@@ -279,10 +283,16 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
         val baseRow = if (i == 0) byPly[vv.basePly] else null
         val score = vm.scoreOf(before) ?: baseRow?.takeIf { it.cp != null || it.mate != null }?.let { it.cp to it.mate }
         val live = ready.takeIf { i == vv.idx }
-        return rateTry(before, score, baseRow?.bestMove, vv.ucis[i], afterScore(i), live?.depth ?: TRY_MIN_DEPTH,
+        val mated = vFens.getOrNull(i)?.let { f -> runCatching { Position.fromFen(f).let { it.legalMoves().isEmpty() && it.isCheck() } }.getOrDefault(false) } == true
+        if (mated) return rateTry(before, score, null, vv.ucis[i], null to 0, TRY_MIN_DEPTH, true) // mate 0: the side to move is mated
+        return rateTry(before, score, baseRow?.bestMove ?: vm.bestOf(before), vv.ucis[i], afterScore(i), live?.depth ?: TRY_MIN_DEPTH,
             if (live != null) !live.searching && live.note == null else true)
     }
-    fun open(base: Int, line: Variation?) { retryBase = null; sel = base; variation = line }
+    val context = LocalContext.current
+    fun open(base: Int, line: Variation?) {
+        if (line == null) { Toast.makeText(context, "No line available for this position", Toast.LENGTH_SHORT).show(); return }
+        retryBase = null; sel = base; variation = line
+    }
     fun pvOf(r: com.abhinavxt.chessview.data.database.PlyAnalysisEntity?) = r?.let { it.pv.split(' ').filter { u -> u.isNotEmpty() }.ifEmpty { listOfNotNull(it.bestMove) } }.orEmpty()
     val onBoardMove: (String) -> Unit = { uci ->
         val (ply, line) = reviewMove(rs.plies, rs.cur, variation, retryBase != null, uci)
@@ -306,7 +316,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val boardHighlight = if (v == null) rs.highlight else v.ucis.getOrNull(v.idx)?.let(::squaresOf)
     @Composable fun board(side: Dp) {
         Row(Modifier.height(side), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            val live = v != null && !retryWaiting
+            val live = v != null && !retryAtBase
             val bar = if (live) ready?.let { it.cp to it.mate } ?: evalHold ?: (row?.cp to row?.mate) else row?.cp to row?.mate
             EvalBar(bar.first, bar.second, whiteToMove, flipped, Modifier.width(EvalBarWidth).fillMaxHeight())
             ChessBoard(showFen, flipped, Modifier.size(side), boardHighlight, selected = input.selected, targets = input.targets, onSquareTap = input.onTap, arrows = arrows)
@@ -345,10 +355,16 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                 val score = afterFirst?.let { evalText(it.first, it.second, white, !white) }
                 val reply = if (v.idx == 0) ready?.lines?.firstOrNull()?.san?.split(' ')?.firstOrNull() else null
                 val bestSan = rr?.bestMove?.let { bestLine(baseFen, it, 1) }?.ifEmpty { null }
-                val text = if (verdict == null && v.idx > 0) "Step back to your first move to see its rating." else retryText(verdict, bestSan, triedSan, score, reply)
+                val text = when {
+                    verdict != null -> retryText(verdict, bestSan, triedSan, score, reply)
+                    v.idx > 0 && afterFirst == null -> "Step back to your first move to see its rating."
+                    linesState is LinesUi.Off -> "Turn on engine lines to judge your move."
+                    linesState is LinesUi.Error -> (linesState as LinesUi.Error).message
+                    else -> retryText(null, null, triedSan, null, null)
+                }
                 RetryCard(
                     "Find a better move than ${moveLabel(v.basePly, sans.getOrNull(v.basePly) ?: "")}${labelGlyph(labels.getOrNull(v.basePly)) ?: ""}", text,
-                    verdict == RetryVerdict.BEST || verdict == RetryVerdict.GOOD_TOO,
+                    verdict == RetryVerdict.BEST || verdict == RetryVerdict.GOOD_TOO, announce = verdict != null,
                     onTryAgain = { variation = null },
                     onShowBest = { open(v.basePly, rr?.let { engineVariation(v.basePly, baseFen, pvOf(it), LineSource.ENGINE_BEST) }) },
                     onBack = { rs.onSelect(v.basePly + 1) },
@@ -381,7 +397,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
             item {
                 val b = retryBase ?: 0
                 RetryCard(
-                    "Find a better move than ${moveLabel(b, sans.getOrNull(b) ?: "")}${labelGlyph(labels.getOrNull(b)) ?: ""}", null, false, null,
+                    "Find a better move than ${moveLabel(b, sans.getOrNull(b) ?: "")}${labelGlyph(labels.getOrNull(b)) ?: ""}", null, false, false, null,
                     onShowBest = { open(b, engineVariation(b, rs.fen, pvOf(byPly[b]), LineSource.ENGINE_BEST)) }, onBack = { rs.onSelect(b + 1) },
                 )
             }
@@ -394,10 +410,10 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
             )
         }
         if (summary == null) analyseItem() // not yet analysed: the call to action comes before the live lines
-        if (rs.plies.isNotEmpty() && !retryWaiting) item {
+        if (rs.plies.isNotEmpty() && !(retryAtBase && showLines)) item {
             LinesPanel(
-                linesState, showLines, { vm.setShowLines(!showLines) },
-                onLine = { i -> (linesState as? LinesUi.Ready)?.lines?.getOrNull(i)?.pv?.let { pv -> lineVariation(v, rs.cur, baseFen, pv)?.let { line -> variation = line } } },
+                shownLines, showLines, { vm.setShowLines(!showLines) },
+                onLine = { i -> ready?.lines?.getOrNull(i)?.pv?.let { pv -> lineVariation(v, rs.cur, baseFen, pv)?.let { line -> variation = line } } },
                 onDeeper = vm::deeper, onStop = vm::stopSearch,
             )
         }

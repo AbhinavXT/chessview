@@ -127,7 +127,8 @@ internal fun decodeVariation(s: String): Variation? {
 
 /** VariationBar text; [from] is the move that led to the base position, e.g. "23. Rd3" (null at the start). */
 internal fun variationTitle(v: Variation, from: String?): String {
-    val pos = if (v.idx < 0) "start" else "move ${v.idx + 1} of ${v.ucis.size}"
+    val step = "${v.idx + 1} of ${v.ucis.size}"
+    val pos = if (v.idx < 0) "start" else if (v.source == LineSource.USER) "move $step" else step
     return when (v.source) {
         LineSource.USER -> "Your line from ${from ?: "the start"} · $pos"
         LineSource.ENGINE_REFUTATION -> "What ${from ?: "the start"} allowed · $pos"

@@ -411,6 +411,9 @@ class GamesViewModel(
     /** Final cached line-1 score (cp, mate) for [fen], White POV; null if none. */
     fun scoreOf(fen: String): Pair<Int?, Int?>? = linesCache[fen]?.takeIf { it.cp != null || it.mate != null }?.let { it.cp to it.mate }
 
+    /** First move (UCI) of the final cached line 1 for [fen]; null if none. */
+    fun bestOf(fen: String): String? = linesCache[fen]?.lines?.firstOrNull()?.pv?.firstOrNull()
+
     private fun toReady(fen: String, evals: List<EngineEval>, searching: Boolean): LinesUi.Ready {
         val whiteToMove = fen.split(' ').getOrNull(1) != "b"
         return LinesUi.Ready(

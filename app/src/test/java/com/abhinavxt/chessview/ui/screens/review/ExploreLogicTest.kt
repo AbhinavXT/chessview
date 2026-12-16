@@ -6,7 +6,6 @@ import com.abhinavxt.chessview.chess.Variation
 import com.abhinavxt.chessview.chess.replay
 import com.abhinavxt.chessview.data.analysis.RetryVerdict
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -46,13 +45,13 @@ class ExploreLogicTest {
         val w = lineVariation(user, 0, START_FEN, listOf("e7e5", "g1f3"))!!
         assertEquals(listOf("e2e4", "e7e5", "g1f3"), w.ucis)
         assertEquals(1, w.idx)
-        assertNotNull(w)
     }
 
     @Test fun titlesAndFooters() {
         assertEquals("Your line from 23. Rd3 · move 2 of 4", variationTitle(Variation(45, listOf("a", "b", "c", "d"), 1, LineSource.USER), "23. Rd3"))
-        assertEquals("What 23. Rd3 allowed · move 1 of 6", variationTitle(Variation(46, List(6) { "x" }, 0, LineSource.ENGINE_REFUTATION), "23. Rd3"))
+        assertEquals("What 23. Rd3 allowed · 1 of 6", variationTitle(Variation(46, List(6) { "x" }, 0, LineSource.ENGINE_REFUTATION), "23. Rd3"))
         assertEquals("Best line from the start · start", variationTitle(Variation(0, listOf("e2e4"), -1, LineSource.ENGINE_BEST), null))
+        assertEquals("Best line from 22… Nf6 · 3 of 8", variationTitle(Variation(44, List(8) { "x" }, 2, LineSource.ENGINE_BEST), "22… Nf6"))
         assertEquals("Depth 18", depthFooter(18, false))
         assertEquals("Depth 24…", depthFooter(24, true))
         assertEquals("Depth 28 · deep check", depthFooter(28, false))
