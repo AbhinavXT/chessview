@@ -79,6 +79,16 @@ class ReclassifierTest {
         assertEquals(snapshot.second, puzzles.rows)
     }
 
+    @Test fun relabelNotifiesOnlyWhenLabelsChange() = runTest {
+        val relabelled = mutableListOf<Long>()
+        val stale = Analysis(old, GameAnalysisEntity(1, "Stockfish", 12, 5, 1))
+        Reclassifier(stale, Puzzles(emptyList()), { false }, onRelabel = { relabelled += it }).run()
+        assertEquals(listOf(1L), relabelled)
+        val current = Analysis(stale.rows, GameAnalysisEntity(1, "Stockfish", 12, 5, 1))
+        Reclassifier(current, Puzzles(emptyList()), { false }, onRelabel = { relabelled += it }).run()
+        assertEquals(listOf(1L), relabelled) // same labels again: nothing to clear
+    }
+
     @Test fun currentLabelsAreNotRewrittenOnlyCausesAre() = runTest {
         val current = old.mapIndexed { i, r -> r.copy(classification = classifyGame(old) { false }[i]?.name) }
         val noPuzzles = Analysis(current, GameAnalysisEntity(1, "Stockfish", 12, 5, 2))

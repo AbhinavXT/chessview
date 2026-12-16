@@ -21,6 +21,11 @@ class LessonEvaluatorTest {
         override suspend fun upsertFocus(focus: LessonFocusEntity) { this.focus.removeAll { it.username == focus.username && it.lessonId == focus.lessonId }; this.focus += focus }
         override fun observeFocus(u: String): Flow<List<LessonFocusEntity>> = emptyFlow()
         override suspend fun focusOf(u: String) = focus.filter { it.username == u.lowercase() }
+        override suspend fun markLearned(u: String, lessonId: String, at: Long): Int {
+            val f = focus.firstOrNull { it.username == u && it.lessonId == lessonId && it.learnedAt == null } ?: return 0
+            focus[focus.indexOf(f)] = f.copy(active = false, learnedAt = at); return 1
+        }
+        override suspend fun setActive(u: String, lessonId: String, active: Boolean) = TODO()
         override suspend fun deleteFocusOf(u: String) = TODO()
         override suspend fun upsertResults(results: List<LessonResultEntity>) {
             for (r in results) { this.results.removeAll { it.gameId == r.gameId && it.lessonId == r.lessonId && it.white == r.white }; this.results += r }
@@ -34,9 +39,14 @@ class LessonEvaluatorTest {
             val g = games.first { it.id == r.gameId }
             r.lessonId == lessonId && (if (r.white) g.whiteUsername else g.blackUsername).lowercase() == u.lowercase()
         }
-        override suspend fun gamesToEvaluate(version: Int, afterTime: Long, afterId: Long, limit: Int) = games
+        val completedAt = mutableMapOf<Long, Long>()
+        override suspend fun gamesToEvaluate(version: Int, before: Long, perSide: Int, afterTime: Long, afterId: Long, limit: Int) = games
+            .filter { (completedAt[it.id] ?: 0L) < before }
             .filter { it.endTime > afterTime || (it.endTime == afterTime && it.id > afterId) }
-            .filter { g -> results.none { it.gameId == g.id && it.version >= version } }
+            .filter { g ->
+                val cur = results.filter { it.gameId == g.id && it.version >= version }
+                cur.isEmpty() || cur.groupBy { it.white }.values.any { it.size < perSide }
+            }
             .sortedWith(compareBy({ it.endTime }, { it.id })).take(limit)
     }
 
@@ -91,18 +101,21 @@ class LessonEvaluatorTest {
         assertEquals(1, logs.size)
     }
 
-    @Test fun backfillIsResumableAndVersionDriven() = runTest {
+    @Test fun backfillIsResumableVersionDrivenAndRetriesAPartialGame() = runTest {
         val dao = FakeDao(MutableList(5) { game(it + 1L) })
         var calls = 0
-        val checks = mapOf(LessonId.DEVELOP_CASTLE to LessonCheck { calls++; if (calls == 3) error("boom") else ok.check(it) })
-        val e = evaluator(dao, setOf("me"), checks)
-        val b = LessonBackfill(dao, e, batch = 2)
+        var failGame3 = true
+        val checks = mapOf(
+            LessonId.DEVELOP_CASTLE to ok,
+            LessonId.NO_HANGING to LessonCheck { calls++; if (failGame3 && calls == 3) error("boom") else ok.check(it) },
+        )
+        val b = LessonBackfill(dao, evaluator(dao, setOf("me"), checks), batch = 2, perSide = checks.size)
         b.run()
-        assertEquals(4, dao.results.size) // game 3's checker threw: no row, retried next time
-        assertEquals(listOf(1L, 2L, 4L, 5L), dao.results.map { it.gameId })
-        calls = 100
-        b.run()
-        assertEquals(5, dao.results.size)
+        assertEquals(9, dao.results.size) // game 3 has only one of its two rows
+        assertEquals(1, dao.results.count { it.gameId == 3L })
+        failGame3 = false
+        b.run() // picks up just the partial game
+        assertEquals(10, dao.results.size)
         val before = calls
         b.run()
         assertEquals(before, calls) // nothing left
@@ -110,6 +123,28 @@ class LessonEvaluatorTest {
         b.run()
         assertEquals(before + 5, calls)
         assertTrue(dao.results.all { it.version == LESSONS_VERSION })
+    }
+
+    @Test fun backfillLeavesGamesAnalysedDuringTheRunToTheHook() = runTest {
+        val dao = FakeDao(mutableListOf(game(1), game(2)))
+        dao.completedAt[1] = 5; dao.completedAt[2] = 10
+        LessonBackfill(dao, evaluator(dao, setOf("me"), mapOf(LessonId.DEVELOP_CASTLE to ok)), now = { 10 }).run()
+        assertEquals(listOf(1L), dao.results.map { it.gameId })
+    }
+
+    @Test fun hookReportsAFailureWithoutThrowingAndALearnedLessonKeepsItsVerdict() = runTest {
+        val dao = FakeDao(mutableListOf(game(1, 100)))
+        val boom = LessonEvaluator(dao, { error("no rows") }, { setOf("me") }, checks = mapOf(LessonId.DEVELOP_CASTLE to ok))
+        assertNull(boom.afterAnalysis(dao.games[0]))
+        val id = LessonId.DEVELOP_CASTLE
+        dao.focus += LessonFocusEntity("me", id.name, 50, true, null)
+        val e = evaluator(dao, setOf("me"), mapOf(id to ok))
+        // Pre-learn four more wins so this game completes the streak.
+        for (i in 2..lesson(id).learnAfter) dao.games += game(i.toLong(), 100L + i)
+        for (g in dao.games.dropLast(1)) e.afterAnalysis(g)
+        val out = e.afterAnalysis(dao.games.last())!!
+        assertEquals(listOf(id), out.newlyLearned)
+        assertEquals(listOf(id), out.verdicts.map { it.lesson })
     }
 
     @Test fun backfillNeverDeletesFocus() = runTest {

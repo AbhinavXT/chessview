@@ -127,6 +127,7 @@ class AppContainer(context: Context) {
     suspend fun backfillPuzzles(games: List<GameEntity>) {
         reclassifier.run()
         puzzleGenerator.backfill(games)
+        try { lessonBackfill.run() } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("LessonBackfill", "Run failed", e) }
     }
 
     init {
@@ -143,9 +144,7 @@ class AppContainer(context: Context) {
                 try { puzzleGenerator.generate(g) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     Log.w("PuzzleGenerator", "Generation failed for game ${g.id}", e)
                 }
-                try { lessonEvaluator.evaluate(g) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                    Log.w("LessonEvaluator", "Evaluation failed for game ${g.id}", e)
-                }
+                lessonEvaluator.afterAnalysis(g)
             }
         }, appScope, ::defaultLimits).also { h ->
             appScope.launch { h.notice.map { it != null }.distinctUntilChanged().collect { if (it) AnalysisService.start(context) } }

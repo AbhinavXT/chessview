@@ -49,24 +49,26 @@ class LessonEvaluator(
                 verdicts[me to id] = v
             }
         }
-        val learned = mutableListOf<LessonId>()
+        val learned = mutableListOf<Pair<String, LessonId>>()
+        val active = mutableSetOf<Pair<String, String>>() // focus lessons active before this game, so a lesson learned now is still reported
         inTransaction {
             dao.upsertResults(results)
             for (me in on) for (f in dao.focusOf(me)) {
                 if (!f.active || f.learnedAt != null) continue
+                active += me to f.lessonId
                 val id = LessonId.entries.firstOrNull { it.name == f.lessonId } ?: continue
                 val lesson = lessons.firstOrNull { it.id == id } ?: continue
-                if (progress(dao.resultsFor(me, f.lessonId), f, lesson.learnAfter).learned) {
-                    dao.upsertFocus(f.copy(active = false, learnedAt = now()))
-                    learned += id
-                }
+                if (progress(dao.resultsFor(me, f.lessonId), f, lesson.learnAfter).learned && dao.markLearned(me, f.lessonId, now()) > 0) learned += me to id
             }
         }
-        val active = on.flatMap { me -> dao.focusOf(me).filter { it.active }.map { me to it.lessonId } }.toSet()
         return EvalOutcome(
             firstTime,
             verdicts.filter { (k, _) -> (k.first to k.second.name) in active }.map { (k, v) -> ActiveVerdict(k.first, k.second, v) },
-            learned,
+            learned.map { it.second },
         )
     }
+
+    /** The post-analysis hook: a failure is logged, never thrown (the backfill retries). */
+    suspend fun afterAnalysis(game: GameEntity): EvalOutcome? =
+        try { evaluate(game) } catch (e: CancellationException) { throw e } catch (e: Exception) { log("game ${game.id}: evaluation failed: $e"); null }
 }

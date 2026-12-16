@@ -10,6 +10,13 @@ import kotlinx.coroutines.flow.Flow
 interface LessonDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertFocus(focus: LessonFocusEntity)
 
+    // Targeted edits: a stale entity copy must never overwrite learnedAt.
+    @Query("UPDATE lesson_focus SET active = 0, learnedAt = :at WHERE username = lower(:u) AND lessonId = :lessonId AND learnedAt IS NULL")
+    suspend fun markLearned(u: String, lessonId: String, at: Long): Int
+
+    @Query("UPDATE lesson_focus SET active = :active WHERE username = lower(:u) AND lessonId = :lessonId AND learnedAt IS NULL")
+    suspend fun setActive(u: String, lessonId: String, active: Boolean): Int
+
     @Query("SELECT * FROM lesson_focus WHERE username = lower(:u) ORDER BY activatedAt") fun observeFocus(u: String): Flow<List<LessonFocusEntity>>
 
     @Query("SELECT * FROM lesson_focus WHERE username = lower(:u)") suspend fun focusOf(u: String): List<LessonFocusEntity>
@@ -45,12 +52,16 @@ interface LessonDao {
     )
     suspend fun resultsFor(u: String, lessonId: String): List<LessonResultEntity>
 
-    /** Next batch for the backfill: analysed standard games after the cursor (endTime, id) with no result at [version] or newer. */
+    /**
+     * Next batch for the backfill: standard games analysed before [before] (later ones belong to the post-analysis hook), after the
+     * cursor (endTime, id), with no result at [version] or newer, or a side with fewer than [perSide] such results (a checker threw).
+     */
     @Query(
-        "SELECT g.* FROM games g JOIN game_analysis a ON a.gameId = g.id WHERE a.completedAt IS NOT NULL AND g.rules = 'chess' " +
+        "SELECT g.* FROM games g JOIN game_analysis a ON a.gameId = g.id WHERE a.completedAt IS NOT NULL AND a.completedAt < :before AND g.rules = 'chess' " +
             "AND (g.endTime > :afterTime OR (g.endTime = :afterTime AND g.id > :afterId)) " +
-            "AND NOT EXISTS (SELECT 1 FROM lesson_results r WHERE r.gameId = g.id AND r.version >= :version) " +
+            "AND (NOT EXISTS (SELECT 1 FROM lesson_results r WHERE r.gameId = g.id AND r.version >= :version) " +
+            "OR EXISTS (SELECT 1 FROM lesson_results r WHERE r.gameId = g.id AND r.version >= :version GROUP BY r.white HAVING COUNT(*) < :perSide)) " +
             "ORDER BY g.endTime, g.id LIMIT :limit",
     )
-    suspend fun gamesToEvaluate(version: Int, afterTime: Long, afterId: Long, limit: Int): List<GameEntity>
+    suspend fun gamesToEvaluate(version: Int, before: Long, perSide: Int, afterTime: Long, afterId: Long, limit: Int): List<GameEntity>
 }
