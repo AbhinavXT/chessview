@@ -413,7 +413,7 @@ class StockfishEngineTest {
         engine(p).first.analyseLines(ONE_REPLY, 3) { updates += it }
         assertEquals(listOf(1, 2), updates.map { it[0].depth })
         assertEquals(listOf(1, 1), updates.map { it.size })
-        assertEquals(1, updates[0][0].mateWhite)
+        assertEquals(-1, updates[0][0].mateWhite)
     }
 }
 
