@@ -23,6 +23,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import com.abhinavxt.chessview.data.analysis.TryRating
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -68,7 +72,9 @@ internal fun ReviewCard(modifier: Modifier = Modifier, content: @Composable () -
  * the engine preferred, the score change and, when there is one, the plain-language explanation.
  */
 @Composable
-internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, explanation: Explanation?, analysed: Boolean, spent: Spent? = null, bookText: String? = null) {
+internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, after: PlyAnalysisEntity?, explanation: Explanation?, analysed: Boolean, spent: Spent? = null, bookText: String? = null,
+    onShowBest: (() -> Unit)? = null, onAllowed: (() -> Unit)? = null, onRetry: (() -> Unit)? = null,
+) {
     ReviewCard {
         val c = parseClassification(before?.classification)
         if (index < 0) {
@@ -112,6 +118,60 @@ internal fun MoveCard(index: Int, san: String?, before: PlyAnalysisEntity?, afte
         }
         extra()
         explanation?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium) }
+        if (c.isFlaw) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            onShowBest?.let { OutlinedButton(it) { Text("Show best") } }
+            onAllowed?.let { OutlinedButton(it) { Text("What it allowed") } }
+            onRetry?.let { Button(it) { Text("Retry") } }
+        }
+    }
+}
+
+/** Banner while a side line is open: where it started, the step, and the way back. */
+@Composable
+internal fun VariationBar(title: String, onClose: () -> Unit) {
+    ReviewCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Text(title, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.titleSmall)
+            TextButton(onClose, Modifier.semantics { contentDescription = "Back to the game" }) { Text("\u2715 Back to game") }
+        }
+    }
+}
+
+/** The move just tried in a side line: badge and verdict, or [status] while there is no rating; [bestText] with "Play it". */
+@Composable
+internal fun TryCard(label: String, rating: TryRating?, status: String?, scoreChange: String?, bestText: String?, onPlayBest: (() -> Unit)?) {
+    ReviewCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            val shown = rating?.takeIf { !it.provisional }
+            shown?.let { ClassificationBadge(it.cls, size = 28.dp) }
+            Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
+                Text(label, style = MaterialTheme.typography.titleMedium)
+                val text = if (shown != null) verdictName(shown.cls) + (scoreChange?.let { " · $it" } ?: "") else status ?: "Checking…"
+                Text(text, style = MaterialTheme.typography.bodyMedium, color = shown?.let { classificationColour(it.cls) } ?: MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (bestText != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Text(bestText, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            onPlayBest?.let { OutlinedButton(it) { Text("Play it") } }
+        }
+    }
+}
+
+/** Retry prompt, then the verdict ([verdict] null = prompt only) with Try again / Show best / Back to game. */
+@Composable
+internal fun RetryCard(prompt: String, verdict: String?, good: Boolean, onTryAgain: (() -> Unit)?, onShowBest: () -> Unit, onBack: () -> Unit) {
+    ReviewCard {
+        Text(prompt, style = MaterialTheme.typography.titleMedium)
+        if (verdict == null) Text("Tap a piece, then a square.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Text(
+            verdict, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
+            color = if (good) classificationColour(Classification.BEST) else MaterialTheme.colorScheme.onSurface,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            onTryAgain?.let { Button(it) { Text("Try again") } }
+            OutlinedButton(onShowBest) { Text("Show best") }
+            OutlinedButton(onBack) { Text("Back to game") }
+        }
     }
 }
 
@@ -132,7 +192,10 @@ private fun verdictName(c: Classification) = when (c) {
 
 /** Maps the view model's lines state onto the collapsible panel. */
 @Composable
-internal fun LinesPanel(state: LinesUi, expanded: Boolean, onToggle: () -> Unit) {
+internal fun LinesPanel(
+    state: LinesUi, expanded: Boolean, onToggle: () -> Unit,
+    onLine: ((Int) -> Unit)? = null, onDeeper: () -> Unit = {}, onStop: () -> Unit = {},
+) {
     val lines: List<EngineLine>; val depth: Int?; val loading: Boolean; val message: String?
     when (state) {
         is LinesUi.Off, is LinesUi.Idle -> { lines = emptyList(); depth = null; loading = state is LinesUi.Idle; message = null }
@@ -147,7 +210,14 @@ internal fun LinesPanel(state: LinesUi, expanded: Boolean, onToggle: () -> Unit)
         }
         is LinesUi.Error -> { lines = emptyList(); depth = null; loading = false; message = state.message }
     }
-    ReviewCard { EngineLines(lines, expanded, onToggle, depth = depth, loading = loading, message = message) }
+    val ready = (state as? LinesUi.Ready)?.takeIf { it.note == null && it.lines.isNotEmpty() && it.depth > 0 }
+    ReviewCard {
+        EngineLines(lines, expanded, onToggle, depth = depth.takeIf { ready == null }, loading = loading, message = message, onLineClick = onLine)
+        if (expanded && ready != null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(depthFooter(ready.depth, ready.searching), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge.merge(Numeric), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (ready.searching) TextButton(onStop) { Text("Stop") } else TextButton(onDeeper) { Text("Analyse deeper") }
+        }
+    }
 }
 
 private val PHASE_NAMES = mapOf(Phase.OPENING to "Opening", Phase.MIDDLEGAME to "Middlegame", Phase.ENDGAME to "Endgame")

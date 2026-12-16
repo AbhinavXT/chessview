@@ -1,5 +1,12 @@
 package com.abhinavxt.chessview.ui.screens.review
 
+import com.abhinavxt.chessview.chess.LineSource
+import com.abhinavxt.chessview.chess.MAX_ENGINE_PLIES
+import com.abhinavxt.chessview.chess.Ply
+import com.abhinavxt.chessview.chess.START_FEN
+import com.abhinavxt.chessview.chess.Variation
+import com.abhinavxt.chessview.chess.mainlineOrVariation
+import com.abhinavxt.chessview.data.analysis.RetryVerdict
 import com.abhinavxt.chessview.data.analysis.Classification
 import com.abhinavxt.chessview.data.analysis.GameSummary
 import com.abhinavxt.chessview.data.analysis.isFlaw
@@ -84,3 +91,62 @@ internal fun className(c: Classification) = c.name.lowercase().replaceFirstChar 
 internal fun bookLine(exitPly: Int, san: String, name: String?, games: Int): String =
     "Book until ${moveLabel(exitPly - 1, san)}" + (name?.let { " · $it" } ?: "") +
         if (name != null && games > 0) " · your ${com.abhinavxt.chessview.data.analysis.ordinal(games)} game in this opening" else ""
+
+// ---- Explore mode (side lines) ----
+
+/** A board move at main-line ply [cur] (or inside [v]). While [retrying] at the base position, even the game move opens a line so it can be judged. */
+internal fun reviewMove(plies: List<Ply>, cur: Int, v: Variation?, retrying: Boolean, uci: String): Pair<Int?, Variation?> {
+    if (!retrying || v != null) return mainlineOrVariation(plies, cur, v, uci)
+    val fen = plies.getOrNull(cur)?.fenBefore ?: plies.lastOrNull()?.fenAfter ?: START_FEN
+    return null to Variation(cur, emptyList(), -1, LineSource.USER).play(uci, fen).takeIf { it.ucis.isNotEmpty() }
+}
+
+/**
+ * Plays [pv] from the position shown (inside [v] at its idx, else main-line ply [cur]) as an ENGINE_PV line, showing its
+ * first new move. Null when the first move is illegal. [baseFen] is the FEN of the variation's (or [cur]'s) base ply.
+ */
+internal fun lineVariation(v: Variation?, cur: Int, baseFen: String, pv: List<String>): Variation? {
+    var w = v ?: Variation(cur, emptyList(), -1, LineSource.USER)
+    val start = w.idx
+    pv.take(MAX_ENGINE_PLIES).forEach { w = w.play(it, baseFen) }
+    return if (w.idx > start) w.copy(idx = start + 1, source = LineSource.ENGINE_PV) else null
+}
+
+/** Survives rotation: "basePly|ucis|idx|SOURCE", or "" for no variation. */
+internal fun Variation?.encode(): String = this?.let { "$basePly|${ucis.joinToString(" ")}|$idx|${source.name}" } ?: ""
+
+internal fun decodeVariation(s: String): Variation? {
+    val p = s.split('|')
+    if (p.size != 4) return null
+    val base = p[0].toIntOrNull() ?: return null
+    val idx = p[2].toIntOrNull() ?: return null
+    val src = LineSource.entries.firstOrNull { it.name == p[3] } ?: return null
+    val ucis = p[1].split(' ').filter { it.isNotEmpty() }
+    return Variation(base, ucis, idx.coerceIn(-1, ucis.lastIndex), src)
+}
+
+/** VariationBar text; [from] is the move that led to the base position, e.g. "23. Rd3" (null at the start). */
+internal fun variationTitle(v: Variation, from: String?): String {
+    val pos = if (v.idx < 0) "start" else "move ${v.idx + 1} of ${v.ucis.size}"
+    return when (v.source) {
+        LineSource.USER -> "Your line from ${from ?: "the start"} · $pos"
+        LineSource.ENGINE_REFUTATION -> "What ${from ?: "the start"} allowed · $pos"
+        LineSource.ENGINE_BEST, LineSource.ENGINE_PV -> "${if (v.source == LineSource.ENGINE_BEST) "Best line" else "Engine line"} from ${from ?: "the start"} · $pos"
+    }
+}
+
+/** Footer of the lines panel; "deep check" once a FOCUS search has reached its depth. */
+internal fun depthFooter(depth: Int, searching: Boolean): String = when {
+    searching -> "Depth $depth…"
+    depth >= SearchLimits.FOCUS.depth - 2 -> "Depth $depth · deep check"
+    else -> "Depth $depth"
+}
+
+/** Verdict line of the retry card; null verdict means the engine has not settled yet. */
+internal fun retryText(v: RetryVerdict?, bestSan: String?, triedSan: String, score: String?, reply: String?): String = when (v) {
+    null -> "Checking…"
+    RetryVerdict.BEST -> "Correct! ${bestSan ?: triedSan} is the best move."
+    RetryVerdict.GOOD_TOO -> "Good too." + (bestSan?.let { " Best was $it." } ?: "")
+    RetryVerdict.PLAYED -> "That's the move you played."
+    RetryVerdict.WRONG -> "Not quite: $triedSan" + (score?.let { " is $it" } ?: "") + (reply?.let { " after …$it" } ?: "")
+}

@@ -3,7 +3,30 @@ package com.abhinavxt.chessview.ui.screens
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.saveable.Saver
+import com.abhinavxt.chessview.chess.LineSource
+import com.abhinavxt.chessview.chess.Variation
+import com.abhinavxt.chessview.chess.engineVariation
+import com.abhinavxt.chessview.data.analysis.RetryVerdict
+import com.abhinavxt.chessview.data.analysis.TRY_MIN_DEPTH
+import com.abhinavxt.chessview.data.analysis.TryRating
+import com.abhinavxt.chessview.data.analysis.isFlaw
+import com.abhinavxt.chessview.data.analysis.judgeRetry
+import com.abhinavxt.chessview.data.analysis.rateTry
+import com.abhinavxt.chessview.ui.components.rememberBoardInput
+import com.abhinavxt.chessview.ui.screens.review.RetryCard
+import com.abhinavxt.chessview.ui.screens.review.TryCard
+import com.abhinavxt.chessview.ui.screens.review.VariationBar
+import com.abhinavxt.chessview.ui.screens.review.decodeVariation
+import com.abhinavxt.chessview.ui.screens.review.encode
+import com.abhinavxt.chessview.ui.screens.review.lineVariation
+import com.abhinavxt.chessview.ui.screens.review.retryText
+import com.abhinavxt.chessview.ui.screens.review.reviewMove
+import com.abhinavxt.chessview.ui.screens.review.scoreChangeText
+import com.abhinavxt.chessview.ui.screens.review.variationTitle
+import com.abhinavxt.chessview.ui.viewmodel.LinesUi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -177,15 +200,26 @@ private class ReviewState(
         cur < plies.size -> plies[cur].fenBefore
         else -> plies.last().fenAfter
     }
-    val highlight get() = plies.getOrNull(cur - 1)?.uci?.takeIf { it.length >= 4 }?.let { sqIndex(it.substring(0, 2)) to sqIndex(it.substring(2, 4)) }
+    val highlight get() = plies.getOrNull(cur - 1)?.uci?.let(::squaresOf)
+    fun fenAt(i: Int) = plies.getOrNull(i)?.fenBefore ?: plies.lastOrNull()?.fenAfter ?: game.entity.finalFen
 }
+
+private fun squaresOf(uci: String): Pair<Int, Int>? = uci.takeIf { it.length >= 4 }?.let { sqIndex(it.substring(0, 2)) to sqIndex(it.substring(2, 4)) }
+
+/** The variation is UI state only: it survives rotation and is never saved. */
+private val VariationSaver = Saver<Variation?, String>(save = { it.encode() }, restore = { decodeVariation(it) })
 
 @Composable
 private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Review?, initialPly: Int?, onAnalyse: (Boolean) -> Unit, vm: GamesViewModel, settings: AppSettings, modifier: Modifier) {
     val me = if (g.side == Side.White) g.entity.whiteUsername else g.entity.blackUsername
     var sel by rememberSaveable(g.url) { mutableStateOf(initialPly) } // null = final position
     val n = review?.plies?.size ?: 0
-    val rs = ReviewState(g, review, (sel ?: n).coerceIn(0, n), { sel = it.coerceIn(0, n) }, onAnalyse)
+    var variation by rememberSaveable(g.url, stateSaver = VariationSaver) { mutableStateOf<Variation?>(null) }
+    var retryBase by rememberSaveable(g.url) { mutableStateOf<Int?>(null) } // set while a Retry is open
+    // Any main-line choice (strip, list, graph, steps, key moments) leaves the side line.
+    val rs = ReviewState(g, review, (sel ?: n).coerceIn(0, n), { variation = null; retryBase = null; sel = it.coerceIn(0, n) }, onAnalyse)
+    val v = variation
+    BackHandler(enabled = v != null || retryBase != null) { variation = null; retryBase = null }
     val byPly = remember(rs.rows) { rs.rows.associateBy { it.ply } }
     val summary = remember(rs.rows) { summarise(rs.rows) }
     val labels = remember(rs.rows, n) { (0 until n).map { i -> byPly[i]?.classification?.let { parseClassification(it) } } }
@@ -216,13 +250,45 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val linesState by vm.linesState.collectAsStateWithLifecycle()
     val showLines by vm.showLines.collectAsStateWithLifecycle()
     DisposableEffect(Unit) { onDispose { vm.cancelLines() } }
-    LaunchedEffect(rs.fen, row?.pv, g.entity.id, rs.plies.isNotEmpty()) {
+    val baseFen = v?.let { rs.fenAt(it.basePly) } ?: rs.fen
+    val vFens = remember(v, baseFen) { v?.fens(baseFen).orEmpty() }
+    val showFen = if (v == null) rs.fen else if (v.idx < 0) baseFen else vFens.getOrNull(v.idx) ?: baseFen
+    val retryWaiting = retryBase != null && v == null
+    var linesFor by remember { mutableStateOf<String?>(null) } // the position the lines state belongs to
+    LaunchedEffect(showFen, row?.pv, g.entity.id, rs.plies.isNotEmpty(), v != null, retryWaiting) {
         if (rs.plies.isEmpty()) return@LaunchedEffect
+        if (retryWaiting) { vm.cancelLines(); linesFor = null; return@LaunchedEffect } // do not give the answer away
+        if (v != null) { vm.requestLines(showFen, null, g.entity.id, live = true); linesFor = showFen; return@LaunchedEffect }
         val seed = row?.takeIf { it.pv.isNotEmpty() }?.let {
             EngineLine(evalText(it.cp, it.mate, true, it.fen.split(' ').getOrNull(1) != "b"), bestLine(it.fen, it.pv, 8))
         }
         vm.requestLines(rs.fen, seed, g.entity.id)
+        linesFor = rs.fen
     }
+    val ready = (linesState as? LinesUi.Ready)?.takeIf { linesFor == showFen }
+    var evalHold by remember { mutableStateOf<Pair<Int?, Int?>?>(null) }
+    LaunchedEffect(ready) { if (v != null) ready?.let { evalHold = it.cp to it.mate } }
+
+    // Rating of the move at index [i] of the open variation; the last move uses the live search, earlier ones the cached final score.
+    fun fenBeforeMove(i: Int) = if (i == 0) baseFen else vFens.getOrNull(i - 1)
+    fun afterScore(i: Int): Pair<Int?, Int?>? =
+        if (i == v?.idx) ready?.let { it.cp to it.mate } else vFens.getOrNull(i)?.let { vm.scoreOf(it) }
+    fun rate(i: Int): TryRating? {
+        val vv = v ?: return null
+        val before = fenBeforeMove(i) ?: return null
+        val baseRow = if (i == 0) byPly[vv.basePly] else null
+        val score = vm.scoreOf(before) ?: baseRow?.takeIf { it.cp != null || it.mate != null }?.let { it.cp to it.mate }
+        val live = ready.takeIf { i == vv.idx }
+        return rateTry(before, score, baseRow?.bestMove, vv.ucis[i], afterScore(i), live?.depth ?: TRY_MIN_DEPTH,
+            if (live != null) !live.searching && live.note == null else true)
+    }
+    fun open(base: Int, line: Variation?) { retryBase = null; sel = base; variation = line }
+    fun pvOf(r: com.abhinavxt.chessview.data.database.PlyAnalysisEntity?) = r?.let { it.pv.split(' ').filter { u -> u.isNotEmpty() }.ifEmpty { listOfNotNull(it.bestMove) } }.orEmpty()
+    val onBoardMove: (String) -> Unit = { uci ->
+        val (ply, line) = reviewMove(rs.plies, rs.cur, variation, retryBase != null, uci)
+        if (ply != null) rs.onSelect(ply) else variation = line
+    }
+    val input = rememberBoardInput(showFen, rs.plies.isNotEmpty(), onBoardMove)
 
     val explanation = remember(byPly, rs.cur, lastClass) {
         val b = byPly[rs.cur - 1]; val a = byPly[rs.cur]
@@ -230,17 +296,20 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     }
     val green = classificationColour(Classification.BEST)
     val red = classificationColour(Classification.BLUNDER)
-    val arrows = arrowsFor(rs.plies.getOrNull(rs.cur - 1)?.uci, byPly[rs.cur - 1]?.bestMove, row?.bestMove, lastClass)
+    val arrows = if (v != null || retryWaiting) emptyList() else arrowsFor(rs.plies.getOrNull(rs.cur - 1)?.uci, byPly[rs.cur - 1]?.bestMove, row?.bestMove, lastClass)
         .map { it.first to if (it.second == ArrowKind.Played) red else green }
-    val whiteToMove = rs.fen.split(' ').getOrNull(1) != "b"
+    val whiteToMove = showFen.split(' ').getOrNull(1) != "b"
     val flipped = g.side == Side.Black
     val myAcc = summary?.let { if (g.side == Side.White) it.white.accuracy else it.black.accuracy } ?: g.myAccuracy
     val oppAcc = summary?.let { if (g.side == Side.White) it.black.accuracy else it.white.accuracy } ?: g.opponentAccuracy
 
+    val boardHighlight = if (v == null) rs.highlight else v.ucis.getOrNull(v.idx)?.let(::squaresOf)
     @Composable fun board(side: Dp) {
         Row(Modifier.height(side), horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            EvalBar(row?.cp, row?.mate, whiteToMove, flipped, Modifier.width(EvalBarWidth).fillMaxHeight())
-            ChessBoard(rs.fen, flipped, Modifier.size(side), rs.highlight, arrows = arrows)
+            val live = v != null && !retryWaiting
+            val bar = if (live) ready?.let { it.cp to it.mate } ?: evalHold ?: (row?.cp to row?.mate) else row?.cp to row?.mate
+            EvalBar(bar.first, bar.second, whiteToMove, flipped, Modifier.width(EvalBarWidth).fillMaxHeight())
+            ChessBoard(showFen, flipped, Modifier.size(side), boardHighlight, selected = input.selected, targets = input.targets, onSquareTap = input.onTap, arrows = arrows)
         }
     }
     val analyseItem: LazyListScope.() -> Unit = {
@@ -253,10 +322,85 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
             )
         }
     }
+    val vSans = remember(v, baseFen) { v?.sans(baseFen).orEmpty() }
+    val onVariationStep: (Int) -> Unit = { d ->
+        val cv = variation
+        if (cv != null) { if (d < 0 && cv.idx < 0) { variation = null; retryBase = null } else variation = cv.step(d) }
+    }
     val cards: LazyListScope.(Boolean) -> Unit = { landscape ->
-        item { MoveCard(rs.cur - 1, sans.getOrNull(rs.cur - 1), byPly[rs.cur - 1], row, explanation, rs.rows.isNotEmpty(), spent.getOrNull(rs.cur - 1), bookText.takeIf { exit?.ply == rs.cur }) }
+        val prevRow = byPly[rs.cur - 1]
+        val flaw = lastClass?.isFlaw == true && prevRow != null
+        val mine = (rs.cur - 1) % 2 == 0 == (g.side == Side.White)
+        if (v != null) {
+            val from = if (v.basePly > 0) moveLabel(v.basePly - 1, sans.getOrNull(v.basePly - 1) ?: "") else null
+            item { VariationBar(variationTitle(v, from)) { val b = v.basePly; rs.onSelect(b) } }
+            val first = v.ucis.firstOrNull()
+            if (retryBase != null && first != null) item {
+                val rr = byPly[v.basePly]
+                val rating = rate(0)
+                val verdict = rr?.let { judgeRetry(it, first, rating) }
+                val triedSan = vSans.firstOrNull() ?: first
+                val afterFirst = afterScore(0)
+                val white = baseFen.split(' ').getOrNull(1) != "b"
+                val score = afterFirst?.let { evalText(it.first, it.second, white, !white) }
+                val reply = if (v.idx == 0) ready?.lines?.firstOrNull()?.san?.split(' ')?.firstOrNull() else null
+                val bestSan = rr?.bestMove?.let { bestLine(baseFen, it, 1) }?.ifEmpty { null }
+                val text = if (verdict == null && v.idx > 0) "Step back to your first move to see its rating." else retryText(verdict, bestSan, triedSan, score, reply)
+                RetryCard(
+                    "Find a better move than ${moveLabel(v.basePly, sans.getOrNull(v.basePly) ?: "")}${labelGlyph(labels.getOrNull(v.basePly)) ?: ""}", text,
+                    verdict == RetryVerdict.BEST || verdict == RetryVerdict.GOOD_TOO,
+                    onTryAgain = { variation = null },
+                    onShowBest = { open(v.basePly, rr?.let { engineVariation(v.basePly, baseFen, pvOf(it), LineSource.ENGINE_BEST) }) },
+                    onBack = { rs.onSelect(v.basePly + 1) },
+                )
+            } else if (v.source == LineSource.USER && v.idx >= 0) item {
+                val i = v.idx
+                val rating = rate(i)
+                val before = fenBeforeMove(i)
+                val white = before?.split(' ')?.getOrNull(1) != "b"
+                val row0 = if (i == 0) byPly[v.basePly] else null
+                val status = when {
+                    ready?.note != null -> ready.note
+                    linesState is LinesUi.Off -> "Turn on engine lines to rate your moves."
+                    before != null && vm.scoreOf(before) == null && row0 == null -> "Rating needs the engine's view of the position before; step back once."
+                    rating?.provisional == true -> "Checking… depth ${ready?.depth ?: 0}"
+                    else -> "Checking…"
+                }
+                val change = before?.let { b ->
+                    val bs = vm.scoreOf(b) ?: row0?.let { it.cp to it.mate }; val a = afterScore(i)
+                    if (bs != null && a != null) scoreChangeText(bs.first, bs.second, a.first, a.second, white) else null
+                }
+                val best = row0?.bestMove?.takeIf { rating != null && !rating.provisional && rating.cls != Classification.BEST && it != v.ucis[i] }
+                TryCard(
+                    moveLabel(v.basePly + i, vSans.getOrNull(i) ?: v.ucis[i]), rating, status, change,
+                    best?.let { "Best here was ${bestLine(baseFen, it, 1)} (${evalText(row0.cp, row0.mate, white, white)})" },
+                    best?.let { b -> { variation = v.copy(idx = -1).play(b, baseFen) } },
+                )
+            }
+        } else if (retryWaiting) {
+            item {
+                val b = retryBase ?: 0
+                RetryCard(
+                    "Find a better move than ${moveLabel(b, sans.getOrNull(b) ?: "")}${labelGlyph(labels.getOrNull(b)) ?: ""}", null, false, null,
+                    onShowBest = { open(b, engineVariation(b, rs.fen, pvOf(byPly[b]), LineSource.ENGINE_BEST)) }, onBack = { rs.onSelect(b + 1) },
+                )
+            }
+        } else item {
+            MoveCard(
+                rs.cur - 1, sans.getOrNull(rs.cur - 1), byPly[rs.cur - 1], row, explanation, rs.rows.isNotEmpty(), spent.getOrNull(rs.cur - 1), bookText.takeIf { exit?.ply == rs.cur },
+                onShowBest = { open(rs.cur - 1, engineVariation(rs.cur - 1, rs.fenAt(rs.cur - 1), pvOf(prevRow), LineSource.ENGINE_BEST)) }.takeIf { flaw && pvOf(prevRow).isNotEmpty() },
+                onAllowed = { open(rs.cur, engineVariation(rs.cur, rs.fen, pvOf(row), LineSource.ENGINE_REFUTATION)) }.takeIf { flaw && pvOf(row).isNotEmpty() },
+                onRetry = { rs.onSelect(rs.cur - 1); retryBase = rs.cur - 1 }.takeIf { flaw && mine && lastClass in RETRYABLE },
+            )
+        }
         if (summary == null) analyseItem() // not yet analysed: the call to action comes before the live lines
-        if (rs.plies.isNotEmpty()) item { LinesPanel(linesState, showLines) { vm.setShowLines(!showLines) } }
+        if (rs.plies.isNotEmpty() && !retryWaiting) item {
+            LinesPanel(
+                linesState, showLines, { vm.setShowLines(!showLines) },
+                onLine = { i -> (linesState as? LinesUi.Ready)?.lines?.getOrNull(i)?.pv?.let { pv -> lineVariation(v, rs.cur, baseFen, pv)?.let { line -> variation = line } } },
+                onDeeper = vm::deeper, onStop = vm::stopSearch,
+            )
+        }
         if (rs.rows.isNotEmpty()) item {
             ReviewCard {
                 Text("Evaluation", style = MaterialTheme.typography.titleMedium)
@@ -299,7 +443,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = Spacing.s)) {
                     PlayerStrip(g.side.other(), g.opponent, g.opponentRating, oppAcc)
                     PlayerStrip(g.side, me, g.myRating, myAcc)
-                    StepControls(rs, keys, filter, settings::setKeyFilter, noteText)
+                    StepControls(rs, keys, filter, settings::setKeyFilter, noteText, v, onVariationStep)
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) { cards(true) }
                 }
             }
@@ -313,7 +457,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                     PlayerStrip(g.side, me, g.myRating, myAcc)
                 }
                 if (sans.isNotEmpty()) MoveStrip(sans, rs.cur - 1, Modifier.padding(vertical = Spacing.xs), labels) { rs.onSelect(it + 1) }
-                StepControls(rs, keys, filter, settings::setKeyFilter, noteText)
+                StepControls(rs, keys, filter, settings::setKeyFilter, noteText, v, onVariationStep)
                 LazyColumn(Modifier.weight(1f), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(Spacing.m)) { cards(false) }
             }
         }
@@ -322,7 +466,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, onFilter: (String) -> Unit, note: String?) {
+private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, onFilter: (String) -> Unit, note: String?, v: Variation?, onVariationStep: (Int) -> Unit) {
     val n = rs.plies.size
     if (n == 0) return
     note?.let { Text(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
@@ -330,8 +474,8 @@ private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, on
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         StepButton("\u23EE", "First move", rs.cur > 0) { rs.onSelect(0) }
         StepButton("\u2605\u25C0", "Previous key moment", prevKey != null) { prevKey?.let(rs.onSelect) }
-        StepButton("\u25C0", "Previous move", rs.cur > 0) { rs.onSelect(rs.cur - 1) }
-        StepButton("\u25B6", "Next move", rs.cur < n) { rs.onSelect(rs.cur + 1) }
+        StepButton("\u25C0", "Previous move", rs.cur > 0 || v != null) { if (v != null) onVariationStep(-1) else rs.onSelect(rs.cur - 1) }
+        StepButton("\u25B6", "Next move", if (v != null) v.idx < v.ucis.lastIndex else rs.cur < n) { if (v != null) onVariationStep(1) else rs.onSelect(rs.cur + 1) }
         StepButton("\u25B6\u2605", "Next key moment", nextKey != null) { nextKey?.let(rs.onSelect) }
         StepButton("\u23ED", "Last move", rs.cur < n) { rs.onSelect(n) }
     }
@@ -348,6 +492,8 @@ private fun StepButton(glyph: String, desc: String, enabled: Boolean, onClick: (
         Text(glyph, Modifier.clearAndSetSemantics {}, style = if (glyph.length > 1) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleLarge, maxLines = 1, softWrap = false)
     }
 }
+
+private val RETRYABLE = setOf(Classification.MISTAKE, Classification.BLUNDER, Classification.MISS)
 
 private fun Side.other() = if (this == Side.White) Side.Black else Side.White
 
