@@ -56,6 +56,7 @@ class Position private constructor(
         }
     }
 
+    /** FEN with the en-passant square after every double pawn step (Stockfish/Lichess style, even if no capture exists); all stored FENs come from here, so string compares are safe. */
     val fen: String
         get() {
             val sb = StringBuilder()

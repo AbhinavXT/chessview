@@ -11,14 +11,64 @@ fun material(pos: Position, white: Boolean): Int =
 /** A king can only capture an undefended piece, so as an attacker it counts as the most expensive one. */
 private fun attackerValue(pos: Position, sq: String) = pos.pieceAt(sq)!!.let { if (it.uppercaseChar() == 'K') 100 else value(it) }
 
-/** [sq] holds a non-king piece that is attacked and either undefended or attacked by something cheaper. */
+/** [pinned] cannot leave the line between [king] and [pinner] (inclusive of the pinner) without exposing the king. */
+data class Pin(val pinned: String, val pinner: String, val king: String)
+
+private val RAYS = listOf(-1 to -1, -1 to 1, 1 to -1, 1 to 1, -1 to 0, 1 to 0, 0 to -1, 0 to 1)
+
+/** Absolute pins against [white]'s king: one own piece between the king and an enemy bishop, rook or queen that x-rays it. */
+fun absolutePins(pos: Position, white: Boolean): List<Pin> {
+    val king = squares().firstOrNull { pos.pieceAt(it) == if (white) 'K' else 'k' } ?: return emptyList()
+    val out = ArrayList<Pin>()
+    for ((dr, dc) in RAYS) {
+        val kinds = if (dr != 0 && dc != 0) "BQ" else "RQ"
+        var mine: String? = null
+        var c = king[0] + dc; var r = king[1] + dr * -1 // rank grows upwards, dr is in board rows
+        while (c in 'a'..'h' && r in '1'..'8') {
+            val sq = "$c$r"
+            val p = pos.pieceAt(sq)
+            if (p != null) {
+                if (p.isUpperCase() == white) { if (mine != null) break; mine = sq }
+                else { if (mine != null && p.uppercaseChar() in kinds) out.add(Pin(mine, sq, king)); break }
+            }
+            c += dc; r += dr * -1
+        }
+    }
+    return out
+}
+
+private fun onPinLine(pin: Pin, sq: String): Boolean {
+    val (kf, kr) = pin.king[0] to pin.king[1]
+    val (pf, pr) = pin.pinner[0] to pin.pinner[1]
+    val df = (pf - kf).coerceIn(-1, 1); val dr = (pr - kr).coerceIn(-1, 1)
+    var c = kf + df; var r = kr + dr
+    while (true) { if ("$c$r" == sq) return true; if ("$c$r" == pin.pinner) return false; c += df; r += dr }
+}
+
+/** [Position.attackersOf] minus pieces that are absolutely pinned and could not legally capture on [sq]. */
+private fun legalAttackers(pos: Position, sq: String, byWhite: Boolean): List<String> {
+    val pins = absolutePins(pos, byWhite)
+    return pos.attackersOf(sq, byWhite).filter { a -> pins.none { it.pinned == a && !onPinLine(it, sq) } }
+}
+
+/** [sq] holds a non-king piece that is attacked and either undefended or attacked by something cheaper. Pinned pieces neither capture nor defend. */
 fun isHanging(pos: Position, sq: String): Boolean {
     val p = pos.pieceAt(sq) ?: return false
     if (p.uppercaseChar() == 'K') return false
     val white = p.isUpperCase()
-    val attackers = pos.attackersOf(sq, !white)
+    val attackers = legalAttackers(pos, sq, !white)
     if (attackers.isEmpty()) return false
-    return pos.attackersOf(sq, white).isEmpty() || attackers.minOf { attackerValue(pos, it) } < value(p)
+    return legalAttackers(pos, sq, white).isEmpty() || attackers.minOf { attackerValue(pos, it) } < value(p)
+}
+
+/** Enemy pieces (worth at least a knight) that [uci] newly pins to their king with the moved piece, or empty. */
+fun newPins(pos: Position, uci: String): List<Pin> {
+    if (uci !in pos.legalMoves()) return emptyList()
+    val next = pos.play(uci)
+    val to = uci.substring(2, 4)
+    if (isHanging(next, to) || next.isCheck()) return emptyList() // a check must be answered, so nothing is pinned in practice
+    val old = absolutePins(pos, !pos.whiteToMove).map { it.pinned }
+    return absolutePins(next, !pos.whiteToMove).filter { it.pinner == to && it.pinned !in old && value(next.pieceAt(it.pinned)!!) >= 3 }
 }
 
 /**
@@ -36,7 +86,7 @@ fun forkTargets(pos: Position, uci: String): List<String> {
     val white = mover.isUpperCase()
     return squares().filter { sq ->
         val p = next.pieceAt(sq)
-        p != null && p.isUpperCase() != white && to in next.attackersOf(sq, white) &&
+        p != null && p.isUpperCase() != white && to in legalAttackers(next, sq, white) &&
             (p.uppercaseChar() == 'K' || value(p) > value(mover) || isHanging(next, sq))
     }.sortedBy { next.pieceAt(it)!!.uppercaseChar() != 'K' } // king first
 }
