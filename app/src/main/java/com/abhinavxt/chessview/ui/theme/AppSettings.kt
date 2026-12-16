@@ -29,6 +29,11 @@ class AppSettings(private val store: KeyValueStore) {
     /** Whose key moments the review's star buttons step through: "Me", "Opponent" or "Both". */
     val keyFilter: StateFlow<String> = _keyFilter
 
+    private val _autoAnalyse = MutableStateFlow(store.getBoolean("analysis.auto", true))
+    /** Analyse newly imported games on their own while a focus lesson is active. */
+    val autoAnalyse: StateFlow<Boolean> = _autoAnalyse
+
+    fun setAutoAnalyse(v: Boolean) { _autoAnalyse.value = v; store.putBoolean("analysis.auto", v) }
     fun setTheme(t: ThemeChoice) { _theme.value = t; store.putString("theme", t.key) }
     fun setAppearance(a: Appearance) { _appearance.value = a; store.putString("appearance", a.name) }
     fun setKeyFilter(v: String) { _keyFilter.value = v; store.putString("review.keyFilter", v) }

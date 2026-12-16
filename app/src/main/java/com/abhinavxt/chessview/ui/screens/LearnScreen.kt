@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -18,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +53,7 @@ fun LearnScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
     val open = rememberOpenResult(vm, openGameAt)
+    DisposableEffect(Unit) { onDispose { vm.clearMessage() } }
     Scaffold(topBar = { TopAppBar(title = { Text("Learn", style = MaterialTheme.typography.titleLarge) }, actions = playerMenu) }) { padding ->
         val s = state
         if (s == null) { Box(Modifier.fillMaxSize().padding(padding), Alignment.Center) { CircularProgressIndicator() }; return@Scaffold }
@@ -60,7 +64,7 @@ fun LearnScreen(
                     s.focus.forEach { r ->
                         Column(Modifier.fillMaxWidth()) {
                             Text(r.lesson.title, Modifier.clickable(role = Role.Button) { onLesson(r.lesson.id) }.padding(vertical = Spacing.xs), style = MaterialTheme.typography.titleSmall)
-                            ResultDots(r.progress.recent, open)
+                            ResultDots(r.progress.recent, s.opponents, open)
                             Text("Streak ${r.progress.streak} of ${r.lesson.learnAfter} to learned", style = MaterialTheme.typography.bodySmall.merge(Numeric))
                             r.results.firstOrNull()?.let { Text(it.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         }
@@ -76,7 +80,10 @@ fun LearnScreen(
                                 Text(r.lesson.title, style = MaterialTheme.typography.titleSmall)
                                 Text(sg.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Button({ vm.setFocus(r.lesson.id, true) }, enabled = !s.full) { Text("Focus on this") }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Button({ vm.setFocus(r.lesson.id, true) }, enabled = !s.full) { Text("Focus on this") }
+                                if (s.full) Text("You have $MAX_FOCUS focus lessons; remove one first.", Modifier.widthIn(max = 160.dp), style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                 }

@@ -17,6 +17,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -45,19 +46,24 @@ internal fun rememberOpenResult(vm: LearnViewModel, openGameAt: (String, Int?) -
     val scope = rememberCoroutineScope()
     return { r ->
         scope.launch {
-            val ply = decodeEvidence(r.evidence).firstOrNull { !it.good }?.ply?.plus(1)
+            val ply = decodeEvidence(r.evidence).let { e -> e.firstOrNull { !it.good } ?: e.firstOrNull() }?.ply?.plus(1)
             vm.gameUrl(r.gameId)?.let { openGameAt(it, ply) }
         }
     }
 }
 
 /** Right / wrong marks, newest first; the symbol and the description carry the meaning, not colour. */
+internal fun resultDescription(r: LessonResultEntity, opponents: Map<Long, String>): String {
+    val date = java.time.Instant.ofEpochSecond(r.endTime).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))
+    return (if (r.success) "Right" else "Wrong") + (opponents[r.gameId]?.let { ", vs $it" } ?: "") + ", $date."
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun ResultDots(results: List<LessonResultEntity>, onOpen: (LessonResultEntity) -> Unit) {
+internal fun ResultDots(results: List<LessonResultEntity>, opponents: Map<Long, String>, onOpen: (LessonResultEntity) -> Unit) {
     FlowRow {
         results.forEach { r ->
-            val d = if (r.success) "Right. Open the game." else "Wrong. Open the game."
+            val d = resultDescription(r, opponents) + " Open the game."
             Text(
                 if (r.success) "✓" else "✗",
                 Modifier.minimumInteractiveComponentSize().width(32.dp).semantics { contentDescription = d }.clickable(role = Role.Button) { onOpen(r) },
@@ -77,6 +83,7 @@ fun LessonScreen(
     val message by vm.message.collectAsStateWithLifecycle()
     val open = rememberOpenResult(vm, openGameAt)
     val row = state?.row(id)
+    DisposableEffect(Unit) { onDispose { vm.clearMessage() } }
     Scaffold(topBar = { BackTopBar(row?.lesson?.title ?: "Lesson", onBack) }) { padding ->
         if (row == null) return@Scaffold
         val l = row.lesson
@@ -97,12 +104,12 @@ fun LessonScreen(
                     if (row.focus != null && !p.learned) Text("Streak ${p.streak} of ${l.learnAfter} to learned", style = MaterialTheme.typography.bodyMedium.merge(Numeric))
                     if (row.results.isEmpty()) Text("No games checked yet. Results appear after your next analysed game.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     else {
-                        ResultDots(p.recent, open)
+                        ResultDots(p.recent, state!!.opponents, open)
                         row.results.take(5).forEach { r ->
                             val verdict = if (r.success) "Right" else "Wrong"
                             Text(
                                 "$verdict · ${r.message}",
-                                Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "$verdict. ${r.message}. Open the game." }
+                                Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${resultDescription(r, state!!.opponents)} ${r.message} Open the game." }
                                     .clickable(role = Role.Button) { open(r) }.minimumInteractiveComponentSize(),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
@@ -130,7 +137,7 @@ fun LessonScreen(
                         LessonStatus.LEARNED, LessonStatus.SLIPPING -> Text("You've learned this. We keep checking it in your games.", style = MaterialTheme.typography.bodyMedium)
                         LessonStatus.NONE -> Button({ vm.setFocus(id, true) }, Modifier.fillMaxWidth(), enabled = !state!!.full) { Text("Focus on this") }
                     }
-                    if (row.status == LessonStatus.NONE && state!!.full) Text("You can focus on $MAX_FOCUS lessons at a time. Stop one first.", style = MaterialTheme.typography.bodySmall)
+                    if (row.status == LessonStatus.NONE && state!!.full) Text("You have $MAX_FOCUS focus lessons; remove one first.", style = MaterialTheme.typography.bodySmall)
                     message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
             }

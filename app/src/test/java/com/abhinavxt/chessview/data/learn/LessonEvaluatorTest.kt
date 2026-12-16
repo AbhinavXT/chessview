@@ -19,6 +19,8 @@ class LessonEvaluatorTest {
         val results = mutableListOf<LessonResultEntity>()
         val focus = mutableListOf<LessonFocusEntity>()
         override suspend fun upsertFocus(focus: LessonFocusEntity) { this.focus.removeAll { it.username == focus.username && it.lessonId == focus.lessonId }; this.focus += focus }
+        override suspend fun activate(u: String, lessonId: String, at: Long) = TODO()
+        override suspend fun players(ids: List<Long>) = TODO()
         override suspend fun gameUrl(gameId: Long) = games.firstOrNull { it.id == gameId }?.url
         override fun observeFocus(u: String): Flow<List<LessonFocusEntity>> = emptyFlow()
         override suspend fun focusOf(u: String) = focus.filter { it.username == u.lowercase() }

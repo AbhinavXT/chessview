@@ -10,6 +10,9 @@ import com.abhinavxt.chessview.data.analysis.OpeningBook
 import com.abhinavxt.chessview.data.analysis.PuzzleRules
 import com.abhinavxt.chessview.data.analysis.Reclassifier
 import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.learn.FocusNotifier
+import com.abhinavxt.chessview.data.learn.gamesToAutoAnalyse
+import com.abhinavxt.chessview.data.learn.shouldNotify
 import com.abhinavxt.chessview.data.learn.LessonBackfill
 import com.abhinavxt.chessview.data.learn.LessonEvaluator
 import androidx.room.withTransaction
@@ -122,6 +125,20 @@ class AppContainer(context: Context) {
         )
     }
 
+    private val focusNotifier by lazy { FocusNotifier(context.applicationContext) }
+
+    /** After an import added games: with a focus lesson active (and the switch on), analyse up to 5 new ones. */
+    fun autoAnalyse(username: String, importStarted: Long) {
+        appScope.launch {
+            try {
+                val games = gamesToAutoAnalyse(settings.autoAnalyse.value, database.lessonDao().focusOf(username), { since, n -> gameDao.unanalysedSince(username, since, importStarted, n) })
+                // shortcut: a running batch is not joined; its games are skipped, not queued.
+                if (games.isNotEmpty() && analysisHost.batch.value != null) Log.i("AutoAnalyse", "Batch already running; skipped ${games.size} new games")
+                else if (games.isNotEmpty()) analysisHost.startBatch(games) // the batch skips a game that is already running manually
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("AutoAnalyse", "Failed", e) }
+        }
+    }
+
     val lessonBackfill by lazy { LessonBackfill(database.lessonDao(), lessonEvaluator, { Log.i("LessonBackfill", it) }) }
 
     /** Relabel old games first, then fill in missing puzzles (the generator reads the new labels). */
@@ -145,7 +162,11 @@ class AppContainer(context: Context) {
                 try { puzzleGenerator.generate(g) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     Log.w("PuzzleGenerator", "Generation failed for game ${g.id}", e)
                 }
-                lessonEvaluator.afterAnalysis(g)
+                lessonEvaluator.afterAnalysis(g)?.takeIf { it.firstTime }?.let { o ->
+                    val user = o.verdicts.firstOrNull()?.username ?: return@let
+                    // Only games played since the focus was chosen; an old game analysed by hand stays quiet.
+                    if (shouldNotify(g.endTime, database.lessonDao().focusOf(user), o.verdicts)) focusNotifier.notify(g, user, o.verdicts, o.newlyLearned)
+                }
             }
         }, appScope, ::defaultLimits).also { h ->
             appScope.launch { h.notice.map { it != null }.distinctUntilChanged().collect { if (it) AnalysisService.start(context) } }

@@ -20,6 +20,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +50,8 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit) {
     val theme by settings.theme.collectAsStateWithLifecycle()
     val appearance by settings.appearance.collectAsStateWithLifecycle()
     val deep by settings.deepAnalysis.collectAsStateWithLifecycle()
+    val auto by settings.autoAnalyse.collectAsStateWithLifecycle()
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val context = LocalContext.current
     val version = remember(context) { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
     Scaffold(topBar = { BackTopBar("Settings", onBack) }) { padding ->
@@ -70,6 +77,16 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit) {
             Column(Modifier.selectableGroup()) {
                 DepthRow("Quick", "about 3 minutes per game", !deep) { settings.setDeepAnalysis(false) }
                 DepthRow("Deep", "about 10 minutes per game", deep) { settings.setDeepAnalysis(true) }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Analyse new games automatically", style = MaterialTheme.typography.bodyLarge)
+                    Text("Only while a focus lesson is active. Uses battery.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(auto, onCheckedChange = {
+                    settings.setAutoAnalyse(it)
+                    if (it && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                })
             }
             Section("About")
             Text("ChessView ${version}".trim(), style = MaterialTheme.typography.bodyMedium)

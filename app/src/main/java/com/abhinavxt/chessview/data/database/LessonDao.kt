@@ -6,6 +6,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+data class GamePlayers(val id: Long, val white: String, val black: String)
+
 @Dao
 interface LessonDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertFocus(focus: LessonFocusEntity)
@@ -18,6 +20,13 @@ interface LessonDao {
     suspend fun setActive(u: String, lessonId: String, active: Boolean): Int
 
     @Query("SELECT * FROM lesson_focus WHERE username = lower(:u) ORDER BY activatedAt") fun observeFocus(u: String): Flow<List<LessonFocusEntity>>
+
+    // Re-focus: restarts the streak window but never touches learnedAt (the WHERE keeps learned rows out).
+    @Query("UPDATE lesson_focus SET active = 1, activatedAt = :at WHERE username = lower(:u) AND lessonId = :lessonId AND learnedAt IS NULL")
+    suspend fun activate(u: String, lessonId: String, at: Long): Int
+
+    @Query("SELECT id, whiteUsername AS white, blackUsername AS black FROM games WHERE id IN (:ids)")
+    suspend fun players(ids: List<Long>): List<GamePlayers>
 
     @Query("SELECT url FROM games WHERE id = :gameId") suspend fun gameUrl(gameId: Long): String?
 

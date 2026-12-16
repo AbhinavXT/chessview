@@ -1,6 +1,7 @@
 package com.abhinavxt.chessview.ui.viewmodel
 
 import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.database.GamePlayers
 import com.abhinavxt.chessview.data.database.LessonDao
 import com.abhinavxt.chessview.data.database.LessonFocusEntity
 import com.abhinavxt.chessview.data.database.LessonResultEntity
@@ -39,6 +40,10 @@ class LearnViewModelTest {
         override suspend fun setActive(u: String, lessonId: String, active: Boolean): Int {
             focus.value = focus.value.map { if (it.lessonId == lessonId && it.learnedAt == null) it.copy(active = active) else it }; return 1
         }
+        override suspend fun activate(u: String, lessonId: String, at: Long): Int {
+            focus.value = focus.value.map { if (it.lessonId == lessonId && it.learnedAt == null) it.copy(active = true, activatedAt = at) else it }; return 1
+        }
+        override suspend fun players(ids: List<Long>) = ids.map { GamePlayers(it, "me", "opp$it") }
         override suspend fun gameUrl(gameId: Long) = "url$gameId"
         override fun observeFocus(u: String): Flow<List<LessonFocusEntity>> = focus
         override suspend fun focusOf(u: String) = focus.value
@@ -56,7 +61,8 @@ class LearnViewModelTest {
     private fun res(game: Long, id: LessonId, ok: Boolean, applicable: Boolean = true) =
         LessonResultEntity(game, id.name, true, applicable, ok, "5|0|note", "msg", 1, game * 100)
 
-    private fun vm(dao: FakeDao, activated: () -> Unit = {}) = LearnViewModel(dao, MutableStateFlow("me"), now = { 500 }, onFocusActivated = activated)
+    private var clock = 500L
+    private fun vm(dao: FakeDao, activated: () -> Unit = {}) = LearnViewModel(dao, MutableStateFlow("me"), now = { clock }, onFocusActivated = activated, compute = dispatcher)
 
     @Test fun focusCapIsThree() = runTest(dispatcher) {
         val dao = FakeDao(); var activated = 0
@@ -71,6 +77,13 @@ class LearnViewModelTest {
         job.cancel()
     }
 
+    @Test fun quickTogglesNeverExceedCap() = runTest(dispatcher) {
+        val dao = FakeDao(); val v = vm(dao)
+        LessonId.entries.take(6).forEach { v.setFocus(it, true) } // no idle between calls
+        advanceUntilIdle()
+        assertEquals(3, dao.focus.value.count { it.active })
+    }
+
     @Test fun toggleOffAndOnKeepsRowAndFreesSlot() = runTest(dispatcher) {
         val dao = FakeDao()
         val v = vm(dao)
@@ -78,7 +91,9 @@ class LearnViewModelTest {
         v.setFocus(LessonId.NO_HANGING, false); advanceUntilIdle()
         assertEquals(1, dao.focus.value.size); assertEquals(false, dao.focus.value[0].active)
         v.setFocus(LessonId.NO_HANGING, true); advanceUntilIdle()
-        assertEquals(true, dao.focus.value[0].active); assertEquals(500L, dao.focus.value[0].activatedAt)
+        clock = 900
+        v.setFocus(LessonId.NO_HANGING, false); advanceUntilIdle(); v.setFocus(LessonId.NO_HANGING, true); advanceUntilIdle()
+        assertEquals(true, dao.focus.value[0].active); assertEquals(900L, dao.focus.value[0].activatedAt)
         assertNull(v.message.value)
     }
 

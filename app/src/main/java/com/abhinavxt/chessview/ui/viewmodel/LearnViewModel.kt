@@ -18,7 +18,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,7 +35,7 @@ class LessonRow(
     val focus: LessonFocusEntity?, val results: List<LessonResultEntity>, // applicable only, newest first
 )
 
-class LearnState(val rows: List<LessonRow>, val suggestions: List<Pair<LessonRow, Suggestion>>) {
+class LearnState(val rows: List<LessonRow>, val suggestions: List<Pair<LessonRow, Suggestion>>, val opponents: Map<Long, String> = emptyMap()) {
     val focus get() = rows.filter { it.status == LessonStatus.FOCUS }
     val full get() = focus.size >= MAX_FOCUS
     fun row(id: LessonId) = rows.first { it.lesson.id == id }
@@ -45,9 +49,11 @@ class LearnViewModel(
     private val now: () -> Long = { System.currentTimeMillis() / 1000 },
     /** Called after a lesson becomes a focus; a hook for the notification permission request. */
     private val onFocusActivated: () -> Unit = {},
+    private val compute: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
-    val state: StateFlow<LearnState?> = player.flatMapLatest { u -> combine(dao.observeFocus(u), dao.observeResultsOf(u)) { f, r -> build(f, r) } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val state: StateFlow<LearnState?> = player.flatMapLatest { u ->
+        combine(dao.observeFocus(u), dao.observeResultsOf(u)) { f, r -> build(f, r) }.flowOn(compute).map { withOpponents(it) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
@@ -71,23 +77,35 @@ class LearnViewModel(
         return LearnState(rows, suggestions)
     }
 
+    // Opponent of each recent result, for the dots' spoken description.
+    private suspend fun withOpponents(s: LearnState): LearnState {
+        val rs = s.rows.flatMap { it.progress.recent + it.results.take(5) }.distinctBy { it.gameId }
+        if (rs.isEmpty()) return s
+        val byId = dao.players(rs.map { it.gameId }).associateBy { it.id }
+        return LearnState(s.rows, s.suggestions, rs.mapNotNull { r -> byId[r.gameId]?.let { r.gameId to if (r.white) it.black else it.white } }.toMap())
+    }
+
+    private val focusLock = Mutex()
+
+    fun clearMessage() { _message.value = null }
+
     fun setFocus(id: LessonId, on: Boolean) {
         _message.value = null
-        viewModelScope.launch {
+        viewModelScope.launch { focusLock.withLock {
             val u = player.value
             val rows = dao.focusOf(u)
             val cur = rows.firstOrNull { it.lessonId == id.name }
-            if (!on) { dao.setActive(u, id.name, false); return@launch }
+            if (!on) { dao.setActive(u, id.name, false); return@withLock }
             when {
-                cur?.learnedAt != null || cur?.active == true -> return@launch
+                cur?.learnedAt != null || cur?.active == true -> return@withLock
                 rows.count { it.active } >= MAX_FOCUS -> _message.value = "You can focus on $MAX_FOCUS lessons at a time. Stop one first."
                 else -> {
                     // A row is only ever created here when none exists; later edits are targeted updates, so learnedAt is never overwritten.
-                    if (cur == null) dao.upsertFocus(LessonFocusEntity(u.lowercase(), id.name, now(), true, null)) else dao.setActive(u, id.name, true)
+                    if (cur == null) dao.upsertFocus(LessonFocusEntity(u.lowercase(), id.name, now(), true, null)) else dao.activate(u, id.name, now())
                     onFocusActivated()
                 }
             }
-        }
+        } }
     }
 
     suspend fun gameUrl(gameId: Long): String? = dao.gameUrl(gameId)
