@@ -34,6 +34,7 @@ import com.abhinavxt.chessview.data.puzzles.nextReview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -91,7 +92,7 @@ fun hintIdea(fen: String, solution: String, pv: List<String>): String = try {
         (materialSwing(fen, line, 6) ?: 0) >= 2 -> "You can win material."
         else -> "Look for checks, captures and threats."
     }
-} catch (_: IllegalArgumentException) { "Look for checks, captures and threats." }
+} catch (_: RuntimeException) { "Look for checks, captures and threats." }
 
 /** Pure lesson for [p] from the stored rows of its game; no engine. */
 fun lessonOf(p: PuzzleEntity, plies: List<PlyAnalysisEntity>): Lesson {
@@ -344,8 +345,7 @@ class PuzzlesViewModel(
         val s = _session.value ?: return null
         val p = s.puzzles.getOrNull(index) ?: return null
         lessons[s.id to index]?.let { return it }
-        val rows = withContext(Dispatchers.Default) { host.dao.plies(p.gameId) }
-        return lessonOf(p, rows).also { lessons[s.id to index] = it }
+        return withContext(Dispatchers.Default) { lessonOf(p, host.dao.plies(p.gameId)) }.also { lessons[s.id to index] = it }
     }
 
     /** My saved reason for puzzle [index] (an edit made this session wins over the stored one). */
@@ -354,10 +354,13 @@ class PuzzlesViewModel(
 
     val reasons: StateFlow<Map<Int, MissReason?>> = _reasons
 
+    private var reasonJob: Job? = null
+
     fun setReason(index: Int, reason: MissReason?) {
         val p = _session.value?.puzzles?.getOrNull(index) ?: return
         _reasons.value += index to reason
-        viewModelScope.launch { puzzleDao.setReason(p.gameId, p.ply, reason?.name) }
+        reasonJob?.cancel()
+        reasonJob = viewModelScope.launch { puzzleDao.setReason(p.gameId, p.ply, reason?.name) }
     }
 
     fun tryAgain() { _cursor.value = _cursor.value.copy(phase = Phase.ASK, played = null) }

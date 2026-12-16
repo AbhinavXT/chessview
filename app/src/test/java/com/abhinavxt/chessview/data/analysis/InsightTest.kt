@@ -34,7 +34,8 @@ class InsightTest {
         assertEquals(Cause.HUNG_PIECE, i.cause)
         assertTrue("d5" in i.marks)
         assertEquals(listOf("b7d5", "a1a2", "d5e4"), i.refutation)
-        assertEquals("Moves the queen to d5, where it can be taken (…Bxd5).", i.lines[0])
+        assertEquals("After Qd5 your queen on d5 is attacked and not defended well enough.", i.lines[0]) // explain() repeats it, so it is dropped
+        assertTrue(i.lines.toString(), i.lines.none { it.startsWith("Moves the queen") })
         assertTrue(i.lines.toString(), i.lines.contains("After Qd5 your queen on d5 is attacked and not defended well enough."))
         assertTrue(i.lines.toString(), i.lines.contains("Their best reply …Bxd5 Ra2 Be4 wins a queen."))
         assertEquals("Before you let go of a move: which of my pieces are undefended or attacked more than defended?", i.tip)

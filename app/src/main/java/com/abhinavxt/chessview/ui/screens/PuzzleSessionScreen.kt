@@ -15,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.produceState
 import com.abhinavxt.chessview.chess.LineSource
@@ -44,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.ui.components.BackTopBar
@@ -165,10 +166,11 @@ private fun PuzzleBody(
             else if (!answer(uci).correct) tentative = uci
         },
         modifier = modifier,
+        underBoard = { if (lv != null) LineControls(lv, onStep = { d -> line = line?.let { it.first to it.second.step(d) } }, onClose = { line = null }) },
     ) {
         Panel(card, phase, outcome, missed, isLast, onTryAgain = onTryAgain, onShow = onShow, onNext = onNext, onOpenGame = onOpenGame, hint = hint, hints = hints, onHint = onHint)
         if (done) lesson?.let { l ->
-            LessonCard(l, reason, onReason, line = lv, onPlay = { base, ucis, src -> line = base to Variation(0, ucis, -1, src) }, onStep = { d -> line = line?.let { it.first to it.second.step(d) } }, onClose = { line = null })
+            LessonCard(l, reason, onReason, onPlay = { base, ucis, src -> line = base to Variation(0, ucis, -1, src) }, playing = lv != null)
         }
     }
 }
@@ -182,6 +184,7 @@ internal fun SessionBoard(
     inputEnabled: Boolean,
     onMove: (String) -> Unit,
     modifier: Modifier,
+    underBoard: @Composable () -> Unit = {},
     panel: @Composable () -> Unit,
 ) {
     val input = rememberBoardInput(fen, inputEnabled, onMove)
@@ -200,7 +203,9 @@ internal fun SessionBoard(
         if (maxWidth > maxHeight) {
             val side = (maxHeight - Spacing.l * 2).coerceIn(120.dp, maxWidth / 2)
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(side + Spacing.l * 2).fillMaxHeight().padding(Spacing.l)) { board(Modifier.size(side)) }
+                Column(Modifier.width(side + Spacing.l * 2).fillMaxHeight().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                    board(Modifier.size(side)); underBoard()
+                }
                 Column(
                     Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = Spacing.l, end = Spacing.l, bottom = Spacing.l),
                     verticalArrangement = Arrangement.spacedBy(Spacing.m),
@@ -209,6 +214,7 @@ internal fun SessionBoard(
         } else {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 Box(Modifier.fillMaxWidth(), Alignment.Center) { board(Modifier) }
+                underBoard()
                 panel()
             }
         }
@@ -250,7 +256,7 @@ private fun Panel(
         }
     }
     val hintButton: @Composable () -> Unit = {
-        if (hints < MAX_HINT) OutlinedButton(onHint) { Text(if (hints == 0) "Hint" else "Another hint") }
+        if (hints < MAX_HINT) OutlinedButton(onHint) { Text(if (hints == 0) "Hint" else "Another hint (counts as missed)") }
     }
     when (phase) {
         Phase.ASK -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -270,25 +276,33 @@ private fun Panel(
     }
 }
 
+@Composable
+private fun LineControls(line: Pair<String, Variation>, onStep: (Int) -> Unit, onClose: () -> Unit) {
+    val (base, v) = line
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Text(
+            "Move ${v.idx + 1} of ${v.ucis.size}: " + v.sans(base).take(v.idx + 1).lastOrNull().orEmpty().ifEmpty { "start" },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            OutlinedButton({ onStep(-1) }, enabled = v.idx >= 0) { Text("\u25C0", Modifier.semantics { contentDescription = "Previous move" }) }
+            OutlinedButton({ onStep(1) }, enabled = v.idx < v.ucis.lastIndex) { Text("\u25B6", Modifier.semantics { contentDescription = "Next move" }) }
+            OutlinedButton(onClose) { Text("\u2715", Modifier.semantics { contentDescription = "Close line" }) }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LessonCard(
-    l: Lesson, reason: MissReason?, onReason: (MissReason?) -> Unit, line: Pair<String, Variation>?,
-    onPlay: (String, List<String>, LineSource) -> Unit, onStep: (Int) -> Unit, onClose: () -> Unit,
+    l: Lesson, reason: MissReason?, onReason: (MissReason?) -> Unit,
+    onPlay: (String, List<String>, LineSource) -> Unit, playing: Boolean,
 ) {
     PanelCard {
         Text(l.title, style = MaterialTheme.typography.titleMedium)
-        causeLabel(l.cause)?.let { AssistChip({}, label = { Text(it) }) }
+        causeLabel(l.cause)?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary) }
         l.facts.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        if (line != null) {
-            val (base, v) = line
-            Text(v.sans(base).take(v.idx + 1).joinToString(" ").ifEmpty { "Start of the line" }, style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                OutlinedButton({ onStep(-1) }, enabled = v.idx >= 0) { Text("\u25C0") }
-                OutlinedButton({ onStep(1) }, enabled = v.idx < v.ucis.lastIndex) { Text("\u25B6") }
-                OutlinedButton(onClose) { Text("\u2715") }
-            }
-        } else FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        if (!playing) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             if (l.allowed.isNotEmpty()) OutlinedButton({ onPlay(l.allowedFen, l.allowed, LineSource.ENGINE_REFUTATION) }) { Text("Play what it allowed \u25B6") }
             if (l.better.isNotEmpty()) OutlinedButton({ onPlay(l.betterFen, l.better, LineSource.ENGINE_BEST) }) { Text("Play the better line \u25B6") }
         }

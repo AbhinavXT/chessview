@@ -124,7 +124,8 @@ private fun build(
     }
 
     val facts = ArrayList<String>()
-    expl?.let { facts += it.text + "." }
+    // The hung-piece sentence below says the same as explain()'s "Leaves the X on sq unprotected".
+    expl?.takeUnless { it.kind == ExplanationKind.HANGS_PIECE && (hungHit + looseHit).any { sq -> sq in it.text } }?.let { facts += it.text + "." }
     if (cause == Cause.IGNORED_THREAT && threat != null) safe {
         val flipped = Position.fromFen(passTurn(before.fen))
         val desc = when (threat.kind) {
