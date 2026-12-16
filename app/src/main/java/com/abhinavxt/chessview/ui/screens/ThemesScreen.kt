@@ -26,7 +26,7 @@ import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 @Composable
 fun ThemesScreen(vm: TacticsViewModel, onPick: (String) -> Unit, onBack: () -> Unit) {
     val stats by vm.stats.collectAsStateWithLifecycle(null)
-    Scaffold(topBar = { BackTopBar("Train a theme", onBack) }) { padding ->
+    Scaffold(topBar = { BackTopBar("Train by theme", onBack) }) { padding ->
         if (stats == null) LinearProgressIndicator(Modifier.padding(padding).fillMaxWidth())
         else LazyColumn(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             items(stats!!.themes, key = { it.tag }) { ThemeRow(it) { onPick(it.tag) } }
@@ -44,6 +44,6 @@ private fun ThemeRow(t: ThemeLine, onClick: () -> Unit) {
             summary,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (pct != null) LinearProgressIndicator(progress = { pct / 100f }, Modifier.fillMaxWidth())
+        if (pct != null) LinearProgressIndicator(progress = { pct / 100f }, Modifier.fillMaxWidth(), drawStopIndicator = {}) // no end dot: it read as an unexplained marker
     }
 }

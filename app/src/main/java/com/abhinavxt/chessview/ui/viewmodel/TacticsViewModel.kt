@@ -37,7 +37,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
-enum class TPhase { IDLE, LOADING, ASK, WRONG, SOLVED, SHOWN, EMPTY, COMPLETE }
+enum class TPhase { IDLE, LOADING, ASK, CORRECT, WRONG, SOLVED, SHOWN, EMPTY, COMPLETE }
 
 /** Everything the Lichess session screen draws; the screen never reads [LichessPuzzleEntity]. */
 data class TacticsUi(
@@ -56,6 +56,8 @@ data class TacticsUi(
     val sessionSolved: Int = 0,
     val sessionMissed: Int = 0,
     val ratingChange: Int = 0, // this session, in displayed rating points
+    val puzzleNo: Int = 0, // 1-based position in the session of [TACTICS_SESSION_SIZE]
+    val solution: String? = null, // remaining line in SAN once revealed
 )
 
 const val TACTICS_SESSION_SIZE = 10
@@ -65,6 +67,16 @@ private const val MAX_REVIEWS = 3
 private val WINDOWS = listOf(150, 400, 5000)
 
 private fun squares(uci: String) = sqIndex(uci.substring(0, 2)) to sqIndex(uci.substring(2, 4))
+
+/** [ucis] played from [fen] as SAN, e.g. "Rxc8 Kh7"; stops at the first move that does not apply. */
+internal fun sanLine(fen: String, ucis: List<String>): String {
+    var p = Position.fromFen(fen)
+    val out = ArrayList<String>()
+    for (u in ucis) {
+        try { out += p.uciToSan(u); p = p.play(u) } catch (_: IllegalArgumentException) { break }
+    }
+    return out.joinToString(" ")
+}
 
 class TacticsViewModel(
     private val dao: LichessPuzzleDao,
@@ -188,7 +200,7 @@ class TacticsViewModel(
         puzzle = p; moves = p.moves.split(' '); failed = false; recorded = false; idx = 1
         _ui.value = TacticsUi(
             phase = TPhase.LOADING, fen = p.fen, flipped = p.fen.split(' ')[1] == "w", // the solver is the side not to move in p.fen
-            rating = ratingText(p), puzzleId = p.id, locked = true, prompt = "Get ready…",
+            rating = ratingText(p), puzzleId = p.id, puzzleNo = solvedN + missedN + 1, locked = true, prompt = "Get ready…",
         )
         delay(replyDelayMs + 100)
         fen = startFen(p.fen, moves[0])
@@ -198,7 +210,7 @@ class TacticsViewModel(
     private fun prompt() = "Find the best move for ${if (fen.split(' ')[1] == "w") "White" else "Black"}"
 
     private fun ratingText(p: LichessPuzzleEntity? = puzzle) =
-        "Your rating ${rating.display}${if (rating.provisional) " ?" else ""}" + (p?.let { " · Puzzle ${it.rating}" } ?: "")
+        "Rating ${rating.display}${if (rating.provisional) " (provisional)" else ""}" + (p?.let { " · Puzzle ${it.rating}" } ?: "")
 
     private fun revealThemes() = puzzle?.let { p -> trainableThemes(p.themes).joinToString(", ") { themeName(it) } }
 
@@ -221,11 +233,11 @@ class TacticsViewModel(
                     _ui.value = cur.copy(phase = TPhase.SOLVED, fen = after, highlight = squares(uci), themes = revealThemes(), counted = !failed, rating = ratingText())
                 }
                 is LineStep.Continue -> {
-                    _ui.value = cur.copy(fen = after, highlight = squares(uci), locked = true)
+                    _ui.value = cur.copy(phase = TPhase.CORRECT, fen = after, highlight = squares(uci), locked = true)
                     delay(replyDelayMs)
                     fen = Position.fromFen(after).play(r.reply).fen
                     idx += 2
-                    _ui.value = _ui.value.copy(fen = fen, highlight = squares(r.reply), locked = false)
+                    _ui.value = _ui.value.copy(phase = TPhase.ASK, fen = fen, highlight = squares(r.reply), locked = false)
                 }
             }
         }
@@ -240,7 +252,7 @@ class TacticsViewModel(
         val p = puzzle ?: return
         val cur = _ui.value
         if (cur.locked || cur.phase !in setOf(TPhase.ASK, TPhase.WRONG)) return
-        _ui.value = cur.copy(phase = TPhase.SHOWN, fen = fen, locked = true, counted = false, themes = revealThemes())
+        _ui.value = cur.copy(phase = TPhase.SHOWN, fen = fen, locked = true, counted = false, themes = revealThemes(), solution = sanLine(fen, moves.drop(idx)))
         job = viewModelScope.launch {
             record(p, false)
             _ui.value = _ui.value.copy(rating = ratingText())
