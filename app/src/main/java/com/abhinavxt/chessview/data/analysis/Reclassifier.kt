@@ -40,12 +40,12 @@ class Reclassifier(
         // Unusable rows keep their old labels; the version is still stamped so they are not retried on every start.
         if (rows.size >= 2 && rows.indices.all { rows[it].ply == it && (rows[it].cp != null || rows[it].mate != null) }) {
             val updated = classifyGame(rows) { isBook(rows[it].fen) }.mapIndexed { i, c -> rows[i].copy(classification = c?.name) }
-            analysis.upsertPlies(updated)
+            if (updated != rows) analysis.upsertPlies(updated) // a v2 game keeps its labels: only puzzle causes get written
             val phases = summarise(updated)?.phases
             for (p in puzzles.forGame(id)) {
-                val (kind, phase) = puzzleTags(updated, p.ply, phases)
+                val (kind, phase, cause) = puzzleTags(updated, p.ply, phases)
                 val cls = updated.getOrNull(p.ply)?.classification ?: p.classification
-                puzzles.updateContent(id, p.ply, p.fen, p.played, cls, p.winDrop, p.solution, p.accepted, p.pv, kind, phase)
+                puzzles.updateContent(id, p.ply, p.fen, p.played, cls, p.winDrop, p.solution, p.accepted, p.pv, kind, phase, cause)
             }
         }
         analysis.setClassifierVersion(id, CLASSIFIER_VERSION)

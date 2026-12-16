@@ -57,6 +57,15 @@ class PuzzleDaoTest {
         assertEquals(50L, p.lastAttemptAt)
     }
 
+    @Test fun myReasonSurvivesRegenerationAndCauseIsRewritten() = runBlocking {
+        dao.replaceForGame(1, listOf(puzzle(3)))
+        dao.setReason(1, 3, "SHORT_OF_TIME")
+        dao.replaceForGame(1, listOf(puzzle(3).copy(cause = "HUNG_PIECE")))
+        val p = dao.forGame(1).single()
+        assertEquals("SHORT_OF_TIME", p.myReason)
+        assertEquals("HUNG_PIECE", p.cause)
+    }
+
     @Test fun staleUnattemptedDeletedAttemptedKept() = runBlocking {
         dao.replaceForGame(1, listOf(puzzle(3), puzzle(5), puzzle(7)))
         dao.recordResult(1, 5, failed = 0, result = "SOLVED", now = 10, box = 1, dueAt = 99)

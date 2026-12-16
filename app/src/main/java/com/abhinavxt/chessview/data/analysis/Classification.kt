@@ -11,7 +11,7 @@ import kotlin.math.exp
 enum class Classification { BRILLIANT, GREAT, BEST, EXCELLENT, GOOD, BOOK, INACCURACY, MISTAKE, MISS, BLUNDER }
 
 /** Bump when the rules change; the Reclassifier relabels stored games below this. */
-const val CLASSIFIER_VERSION = 2
+const val CLASSIFIER_VERSION = 3
 
 /** Null for a missing or unknown stored name (e.g. written by a newer version). */
 fun parseClassification(name: String?): Classification? = Classification.entries.firstOrNull { it.name == name }

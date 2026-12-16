@@ -39,8 +39,8 @@ class PuzzleGenerator(
                 if (acc.size > PuzzleRules.MAX_ACCEPTED) return@mapNotNull null
                 Triple(best, (listOf(best) + acc).distinct().joinToString(" "), ls.first().pv.joinToString(" "))
             }
-            val (kind, phase) = puzzleTags(plies, c.ply, phases)
-            PuzzleEntity(game.id, c.ply, c.fen, c.played, c.classification, c.winDrop, solution, accepted, pv, now(), kind = kind, phase = phase)
+            val (kind, phase, cause) = puzzleTags(plies, c.ply, phases)
+            PuzzleEntity(game.id, c.ply, c.fen, c.played, c.classification, c.winDrop, solution, accepted, pv, now(), kind = kind, phase = phase, cause = cause)
         }
         log("game ${game.id}: ${candidates.size} candidates, ${fresh.size} kept")
         puzzleDao.replaceForGame(game.id, fresh)

@@ -9,6 +9,8 @@ import com.abhinavxt.chessview.engine.EngineCrashedException
 import com.abhinavxt.chessview.engine.EngineEval
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -57,8 +59,9 @@ class PuzzleGeneratorTest {
         override suspend fun insertNew(puzzles: List<PuzzleEntity>) = TODO()
         override suspend fun updateContent(
             gameId: Long, ply: Int, fen: String, played: String, classification: String,
-            winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?,
+            winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?, cause: String?,
         ) = TODO()
+        override suspend fun setReason(gameId: Long, ply: Int, reason: String?) = TODO()
         override suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>) = TODO()
         override suspend fun replaceForGame(gameId: Long, fresh: List<PuzzleEntity>) { writes++; rows = fresh }
     }
@@ -98,7 +101,14 @@ class PuzzleGeneratorTest {
         assertEquals("g1f3", db.rows[0].solution)
         assertEquals("g1f3", db.rows[0].accepted)
         assertEquals("g1f3 x", db.rows[0].pv)
+        assertEquals(puzzleTags(plies, 0, null).third, db.rows[0].cause)
+        assertNotNull(db.rows[0].cause) // a flaw always gets a cause (UNKNOWN at worst)
         assertTrue(logs.single().contains("2 candidates, 1 kept"))
+    }
+
+    @Test fun nonFlawHasNoCause() {
+        assertNull(puzzleTags(plies, 1, null).third) // GOOD move
+        assertNull(puzzleTags(plies, 4, null).third) // no next row
     }
 
     @Test fun secondGenerateMakesNoLinesCalls() = runBlocking {

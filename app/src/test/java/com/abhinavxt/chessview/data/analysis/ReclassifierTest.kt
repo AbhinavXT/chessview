@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import com.abhinavxt.chessview.data.puzzles.puzzleTags
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 
 class ReclassifierTest {
@@ -36,8 +38,9 @@ class ReclassifierTest {
         override suspend fun insertNew(puzzles: List<PuzzleEntity>) = TODO()
         override suspend fun updateContent(
             gameId: Long, ply: Int, fen: String, played: String, classification: String,
-            winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?,
-        ) { rows = rows.map { if (it.ply == ply) it.copy(classification = classification, kind = kind, phase = phase) else it } }
+            winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?, cause: String?,
+        ) { rows = rows.map { if (it.ply == ply) it.copy(classification = classification, kind = kind, phase = phase, cause = cause) else it } }
+        override suspend fun setReason(gameId: Long, ply: Int, reason: String?) = TODO()
         override suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>) = TODO()
         override suspend fun replaceForGame(gameId: Long, fresh: List<PuzzleEntity>) = TODO()
     }
@@ -51,7 +54,7 @@ class ReclassifierTest {
 
     @Test fun relabelsRetagsAndIsIdempotent() = runTest {
         val puzzle = PuzzleEntity(1, 2, old[2].fen, "g1f3", "MISTAKE", 20.0, "d2d4", "d2d4", "d2d4", 5, attempts = 3, failures = 1,
-            lastResult = "FAILED", lastAttemptAt = 9, box = 2, dueAt = 77)
+            lastResult = "FAILED", lastAttemptAt = 9, box = 2, dueAt = 77, myReason = "SHORT_OF_TIME")
         val analysis = Analysis(old, GameAnalysisEntity(1, "Stockfish", 12, 5, 1))
         val puzzles = Puzzles(listOf(puzzle))
         val r = Reclassifier(analysis, puzzles, { false })
@@ -62,6 +65,9 @@ class ReclassifierTest {
         val p = puzzles.rows.single()
         assertEquals("BLUNDER", p.classification)
         assertEquals("OPENING", p.phase)
+        assertEquals(puzzleTags(analysis.rows, 2, null).third, p.cause)
+        assertNotNull(p.cause) // backfilled
+        assertEquals("SHORT_OF_TIME", p.myReason) // user input survives
         assertEquals(listOf(3, 1, "FAILED", 9L, 2, 77L), listOf(p.attempts, p.failures, p.lastResult, p.lastAttemptAt, p.box, p.dueAt))
 
         val snapshot = Triple(analysis.rows, puzzles.rows, analysis.writes)
@@ -71,6 +77,25 @@ class ReclassifierTest {
         r.run() // forced rerun gives the same labels
         assertEquals(snapshot.first, analysis.rows)
         assertEquals(snapshot.second, puzzles.rows)
+    }
+
+    @Test fun currentLabelsAreNotRewrittenOnlyCausesAre() = runTest {
+        val current = old.mapIndexed { i, r -> r.copy(classification = classifyGame(old) { false }[i]?.name) }
+        val noPuzzles = Analysis(current, GameAnalysisEntity(1, "Stockfish", 12, 5, 2))
+        Reclassifier(noPuzzles, Puzzles(emptyList()), { false }).run()
+        assertEquals(0, noPuzzles.writes)
+        assertEquals(CLASSIFIER_VERSION, noPuzzles.game.classifierVersion)
+
+        val withPuzzle = Analysis(current, GameAnalysisEntity(1, "Stockfish", 12, 5, 2))
+        val puzzles = Puzzles(listOf(PuzzleEntity(1, 2, current[2].fen, "g1f3", "BLUNDER", 20.0, "d2d4", "d2d4", "d2d4", 5)))
+        Reclassifier(withPuzzle, puzzles, { false }).run()
+        assertEquals(0, withPuzzle.writes)
+        assertNotNull(puzzles.rows.single().cause)
+    }
+
+    @Test fun badRowDoesNotFailTheTags() {
+        val bad = old.mapIndexed { i, r -> if (i == 2) r.copy(fen = "garbage") else r }
+        puzzleTags(bad, 2, null) // must not throw
     }
 
     @Test fun skipsAGameThatIsBeingReanalysed() = runTest {

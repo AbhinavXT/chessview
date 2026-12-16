@@ -26,4 +26,6 @@ data class PuzzleEntity(
     val dueAt: Long = 0,
     val kind: String? = null, // ExplanationKind name; content, retagged on regeneration
     val phase: String? = null, // Phase name
+    val cause: String? = null, // Cause name; content. Null: not computed. UNKNOWN: a flaw with no reply line
+    val myReason: String? = null, // the user's own pick (MissReason name); progress, never touched by regeneration
 )
