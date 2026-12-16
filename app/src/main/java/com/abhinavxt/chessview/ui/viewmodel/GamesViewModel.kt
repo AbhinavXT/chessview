@@ -139,6 +139,11 @@ class AnalysisHost(
         jobs.values.forEach { it.cancel() }
     }
 
+    /** Stops this game's analysis; if it is running as part of a batch, stops the batch. Saved rows stay. */
+    fun cancel(gameId: Long) {
+        jobs[gameId]?.cancel() ?: cancelBatch()
+    }
+
     /** Starts analysis unless this game is already running. Every failure becomes the error state; none crashes the process. */
     fun start(g: GameEntity, limits: SearchLimits = defaultLimits()) {
         synchronized(this) {
@@ -485,6 +490,12 @@ class GamesViewModel(
             val g = light.copy(pgn = repo.pgn(light.id) ?: return@launch) // the list rows only carry the headers
             if (deep == null) h.start(g) else h.start(g, if (deep) SearchLimits.DEEP else SearchLimits.REVIEW)
         }
+    }
+
+    /** Stops the analysis of this game (the Stop button on the review). */
+    fun cancelAnalysis(url: String) {
+        val id = game(url)?.entity?.id ?: return
+        analysisHost?.cancel(id)
     }
 
     /** The full PGN of one game, loaded by id. */

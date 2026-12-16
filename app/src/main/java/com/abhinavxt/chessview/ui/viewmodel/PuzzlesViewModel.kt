@@ -220,6 +220,7 @@ class PuzzlesViewModel(
         val recs = recommend(
             inRecent.mapNotNull { it.kind }.groupingBy { it }.eachCount(),
             inRecent.mapNotNull { it.phase }.groupingBy { it }.eachCount(),
+            inRecent.mapNotNull { it.cause }.groupingBy { it }.eachCount(),
         )
         Organised(GroupBy.entries.associateWith { groupPuzzles(mine, it, at) { id -> games[id]?.openingFamily } }, recs)
     }

@@ -121,6 +121,8 @@ fun ChessBoard(
     highlight: Pair<Int, Int>? = null,
     selected: Int? = null,
     targets: Set<Int> = emptySet(),
+    /** Squares to ring in amber (pieces a mistake left hanging); decorative, the move card says the same in text. */
+    marks: Set<Int> = emptySet(),
     onSquareTap: ((Int) -> Unit)? = null,
     /** UCI move and colour; drawn under the pieces, so they stay decorative (the move card says the same in text). */
     arrows: List<Pair<String, Color>> = emptyList(),
@@ -223,6 +225,7 @@ fun ChessBoard(
                         if (cells[idx] != null) drawCircle(dot, sq * 0.45f, c, style = Stroke(width = sq * 0.08f))
                         else drawCircle(dot, sq * 0.14f, c)
                     }
+                    for (idx in marks) drawCircle(Color(0xFFFFB300), sq * 0.44f, topLeftOf(idx) + Offset(sq / 2f, sq / 2f), style = Stroke(width = sq * 0.07f))
                     // Inset by half the stroke so the whole line stays inside the clipped board.
                     val half = sq * 0.015f
                     drawRoundRect(frame.copy(alpha = 0.55f), Offset(half, half), Size(size.width - half * 2, size.height - half * 2), CornerRadius(10.dp.toPx() - half), Stroke(width = sq * 0.03f))
