@@ -403,4 +403,19 @@ class StockfishEngineTest {
         assertEquals("d2d4", r[0].bestMove)
         assertEquals(1, starts.size)
     }
+
+    @Test
+    fun streamsWhenFewerLegalMovesThanN() = runTest {
+        val p = FakeProcess(script({
+            it.reply("info depth 1 multipv 1 score mate 1 pv h7h6", "info depth 2 multipv 1 score mate 1 pv h7h6", "bestmove h7h6")
+        }))
+        val updates = mutableListOf<List<EngineEval>>()
+        engine(p).first.analyseLines(ONE_REPLY, 3) { updates += it }
+        assertEquals(listOf(1, 2), updates.map { it[0].depth })
+        assertEquals(listOf(1, 1), updates.map { it.size })
+        assertEquals(1, updates[0][0].mateWhite)
+    }
 }
+
+// Black Ka8 is stalemated by Qb6, so h7h6 is the only legal move (h5 is blocked by the knight)
+private const val ONE_REPLY = "k7/7p/1Q6/7N/8/8/8/7K b - - 0 1"

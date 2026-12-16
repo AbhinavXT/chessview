@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.engine
 
+import com.abhinavxt.chessview.chess.Position
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -143,16 +144,17 @@ class StockfishEngine(
         val last = HashMap<Int, UciInfo>() // latest info per multipv index
         var best: UciBestMove? = null
         var emittedDepth = 0
+        val lineCount = if (onUpdate == null) n else minOf(n, runCatching { Position.fromFen(fen).legalMoves().size }.getOrDefault(n))
         bestSeen = false
         val finished = withTimeoutOrNull(limits.maxMillis + SEARCH_GRACE_MS) {
             waitFor { line ->
                 UciParser.parseInfo(line)?.let { info ->
                     val idx = info.multipv ?: 1
                     last[idx] = info
-                    // The last requested line completing a depth means lines 1..n are all at that depth.
-                    if (onUpdate != null && idx == n && info.depth > emittedDepth) {
+                    // The last line completing a depth means lines 1..lineCount are all at that depth.
+                    if (onUpdate != null && idx == lineCount && info.depth > emittedDepth) {
                         emittedDepth = info.depth
-                        onUpdate((1..n).mapNotNull { i -> last[i]?.let { toWhitePov(fen, it, it.pv.firstOrNull()) } })
+                        onUpdate((1..lineCount).mapNotNull { i -> last[i]?.let { toWhitePov(fen, it, it.pv.firstOrNull()) } })
                     }
                 }
                 best = UciParser.parseBestMove(line)
