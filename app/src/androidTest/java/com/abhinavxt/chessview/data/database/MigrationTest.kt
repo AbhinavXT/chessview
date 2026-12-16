@@ -118,4 +118,27 @@ class MigrationTest {
             assertEquals(true, it.isNull(7)); assertEquals(true, it.isNull(8))
         }
     }
+
+    @Test fun migrate7To8KeepsDataAndAddsLessonTables() {
+        helper.createDatabase("migration-test-8", 7).apply {
+            execSQL(
+                "INSERT INTO games VALUES (1,'https://www.chess.com/game/live/1','1. e4 e5',1700000000,'rapid','600','chess',1," +
+                    "'start','end','2im2im',1200,'win','opp',1180,'checkmated',NULL,NULL,'arch',1700000100)",
+            )
+            execSQL("INSERT INTO puzzles VALUES (1,1,'fen','e2e4','blunder',0.3,'d2d4','d2d4','d2d4 d7d5',1700000200,3,2,'FAILED',1700000250,2,1700000900,'FORK','MIDDLEGAME','HUNG_PIECE','CARELESS')")
+            execSQL("INSERT INTO players VALUES ('hikaru', 1)")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("migration-test-8", 8, true)
+        for (t in listOf("games", "puzzles", "players")) {
+            db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst(); assertEquals(t, 1, it.getInt(0)) }
+        }
+        for (t in listOf("lesson_focus", "lesson_results")) {
+            db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst(); assertEquals(t, 0, it.getInt(0)) }
+        }
+        db.execSQL("INSERT INTO lesson_focus VALUES ('2im2im','NO_HANGING',1700000000,1,NULL)")
+        db.execSQL("INSERT INTO lesson_results VALUES (1,'NO_HANGING',1,1,0,'23|0|Rd3 hung','msg',1,1700000000)")
+        db.execSQL("DELETE FROM games WHERE id = 1")
+        db.query("SELECT COUNT(*) FROM lesson_results").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+    }
 }
