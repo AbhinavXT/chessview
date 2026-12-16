@@ -4,6 +4,12 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.abhinavxt.chessview.chess.Position
+import com.abhinavxt.chessview.chess.forkTargets
+import com.abhinavxt.chessview.chess.materialSwing
+import com.abhinavxt.chessview.data.analysis.Cause
+import com.abhinavxt.chessview.data.analysis.insight
+import com.abhinavxt.chessview.data.analysis.parseClassification
+import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.chess.sqIndex
 import com.abhinavxt.chessview.data.database.GameDao
 import com.abhinavxt.chessview.data.database.GameEntity
@@ -28,6 +34,7 @@ import com.abhinavxt.chessview.data.puzzles.nextReview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,7 +54,58 @@ const val SESSION_SIZE = 10
 enum class Phase { ASK, CORRECT, WRONG, SHOWN }
 
 /** Where the user is in the session; lives here so it survives navigation and rotation. */
-data class Cursor(val index: Int = 0, val phase: Phase = Phase.ASK, val played: String? = null)
+data class Cursor(val index: Int = 0, val phase: Phase = Phase.ASK, val played: String? = null, val hints: Int = 0)
+
+/** One rung of the hint ladder: [text], and the squares to ring (from, from for the piece rung; from, to for the square rung). */
+data class Hint(val text: String, val highlight: Pair<Int, Int>?)
+
+const val MAX_HINT = 3 // 1 idea (free), 2 piece, 3 square; from 2 the puzzle counts as missed
+const val FREE_HINTS = 1
+
+/** Why I missed it; saved as [PuzzleEntity.myReason]. */
+enum class MissReason(val label: String) {
+    DIDNT_SEE_REPLY("Didn't see their reply"), MISJUDGED("Saw it, misjudged it"), SHORT_OF_TIME("Short of time"), DIDNT_KNOW_PATTERN("Didn't know the pattern"),
+}
+
+/** What the lesson card shows for one puzzle; lines are UCI from [allowedFen] and [betterFen]. */
+data class Lesson(
+    val title: String, val cause: Cause?, val facts: List<String>, val tip: String?,
+    val allowedFen: String, val allowed: List<String>, val betterFen: String, val better: List<String>,
+)
+
+private val CAUSE_LABEL = mapOf(
+    Cause.HUNG_PIECE to "Hung piece", Cause.IGNORED_THREAT to "Ignored a threat", Cause.LAST_MOVE_BLINDNESS to "Missed the last move",
+    Cause.ALLOWED_TACTIC to "Allowed a tactic", Cause.MISSED_TACTIC to "Missed a tactic", Cause.BAD_TRADE to "Bad trade", Cause.POSITIONAL to "Positional slip",
+)
+fun causeLabel(c: Cause?) = CAUSE_LABEL[c]
+
+private val PIECE = mapOf('P' to "pawn", 'N' to "knight", 'B' to "bishop", 'R' to "rook", 'Q' to "queen", 'K' to "king")
+
+/** The first, free hint: the kind of idea in [solution], from the position alone. */
+fun hintIdea(fen: String, solution: String, pv: List<String>): String = try {
+    val pos = Position.fromFen(fen)
+    val line = if (pv.firstOrNull() == solution) pv else listOf(solution) + pv
+    val end = line.fold(pos) { p, m -> p.play(m) }
+    when {
+        end.isCheck() && end.legalMoves().isEmpty() -> "There's a forced mate."
+        forkTargets(pos, solution).size >= 2 -> "There's a fork."
+        (materialSwing(fen, line, 6) ?: 0) >= 2 -> "You can win material."
+        else -> "Look for checks, captures and threats."
+    }
+} catch (_: RuntimeException) { "Look for checks, captures and threats." }
+
+/** Pure lesson for [p] from the stored rows of its game; no engine. */
+fun lessonOf(p: PuzzleEntity, plies: List<PlyAnalysisEntity>): Lesson {
+    val before = plies.getOrNull(p.ply)
+    val after = plies.getOrNull(p.ply + 1)
+    val ins = if (before == null || after == null) null
+    else try { insight(plies.getOrNull(p.ply - 1), before, after, parseClassification(p.classification), null, null) } catch (_: RuntimeException) { null }
+    val played = sanOrUci(p.fen, p.played)
+    return Lesson(
+        "Why $played${mark(p.classification)} was a mistake", ins?.cause?.takeIf { it != Cause.UNKNOWN }, ins?.lines.orEmpty(), ins?.tip,
+        playOrNull(p.fen, p.played), ins?.refutation.orEmpty(), p.fen, p.pv.split(' ').filter { it.isNotEmpty() },
+    )
+}
 
 /** Everything the session screen draws for one puzzle; the screen never reads [PuzzleEntity]. */
 data class PuzzleCard(
@@ -101,6 +159,19 @@ class PuzzleSession(val id: Int, val puzzles: List<PuzzleEntity>, val games: Map
             Verdict.WRONG -> "Not quite" to null
         }
         return PuzzleOutcome(v, ok, title, detail, playOrNull(p.fen, uci), squares(uci))
+    }
+
+    /** Pure: the hint at [level] (1..[MAX_HINT]) for puzzle [index]. */
+    fun hint(index: Int, level: Int): Hint? {
+        val p = puzzles[index]
+        val sq = squares(p.solution) ?: return null
+        val name = Position.fromFen(p.fen).pieceAt(p.solution.substring(0, 2))?.let { PIECE[it.uppercaseChar()] } ?: "piece"
+        return when (level) {
+            1 -> Hint(hintIdea(p.fen, p.solution, p.pv.split(' ').filter { it.isNotEmpty() }), null)
+            2 -> Hint("Use your $name.", sq.first to sq.first)
+            3 -> Hint("${name.replaceFirstChar { it.uppercase() }} to which square?", sq)
+            else -> null
+        }
     }
 
     private fun line(p: PuzzleEntity) = bestLine(p.fen, p.pv).takeIf { it.isNotEmpty() }
@@ -240,6 +311,7 @@ class PuzzlesViewModel(
             val queue = load()
             val games = gameDao.observeGames(active.value).first().filter { g -> queue.any { it.gameId == g.id } }.associateBy { it.id }
             _results.value = emptyMap()
+            _reasons.value = emptyMap()
             _cursor.value = Cursor()
             _session.value = PuzzleSession(++sessionCount, queue, games)
             onReady()
@@ -254,6 +326,41 @@ class PuzzlesViewModel(
         val out = answer(_cursor.value.index, uci)
         _cursor.value = _cursor.value.copy(phase = if (out.correct) Phase.CORRECT else Phase.WRONG, played = uci)
         return out
+    }
+
+    /** Reveals the next hint rung. From the piece rung on, the puzzle counts as missed (a first-try solve is the only thing that moves a box). */
+    fun hint() {
+        val s = _session.value ?: return
+        val c = _cursor.value
+        val level = (c.hints + 1).coerceAtMost(MAX_HINT)
+        _cursor.value = c.copy(hints = level)
+        if (level > FREE_HINTS) record(s, c.index, false)
+    }
+
+    private val lessons = HashMap<Pair<Int, Int>, Lesson>()
+    private val _reasons = MutableStateFlow<Map<Int, MissReason?>>(emptyMap())
+
+    /** The lesson for puzzle [index], read from the stored rows of its game (cached per session). */
+    suspend fun lesson(index: Int): Lesson? {
+        val s = _session.value ?: return null
+        val p = s.puzzles.getOrNull(index) ?: return null
+        lessons[s.id to index]?.let { return it }
+        return withContext(Dispatchers.Default) { lessonOf(p, host.dao.plies(p.gameId)) }.also { lessons[s.id to index] = it }
+    }
+
+    /** My saved reason for puzzle [index] (an edit made this session wins over the stored one). */
+    fun reasonFor(index: Int, reasons: Map<Int, MissReason?>): MissReason? =
+        if (index in reasons) reasons[index] else _session.value?.puzzles?.getOrNull(index)?.myReason?.let { n -> MissReason.entries.firstOrNull { it.name == n } }
+
+    val reasons: StateFlow<Map<Int, MissReason?>> = _reasons
+
+    private var reasonJob: Job? = null
+
+    fun setReason(index: Int, reason: MissReason?) {
+        val p = _session.value?.puzzles?.getOrNull(index) ?: return
+        _reasons.value += index to reason
+        reasonJob?.cancel()
+        reasonJob = viewModelScope.launch { puzzleDao.setReason(p.gameId, p.ply, reason?.name) }
     }
 
     fun tryAgain() { _cursor.value = _cursor.value.copy(phase = Phase.ASK, played = null) }

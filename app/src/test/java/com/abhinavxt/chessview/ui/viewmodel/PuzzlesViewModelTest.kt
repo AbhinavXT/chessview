@@ -1,9 +1,11 @@
 package com.abhinavxt.chessview.ui.viewmodel
 
+import com.abhinavxt.chessview.chess.sqIndex
 import com.abhinavxt.chessview.data.database.AnalysisDao
 import com.abhinavxt.chessview.data.database.GameDao
 import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.database.PuzzleDao
+import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.database.PuzzleEntity
 import com.abhinavxt.chessview.data.puzzles.Verdict
 import java.lang.reflect.Proxy
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -41,6 +44,7 @@ class PuzzlesViewModelTest {
 
     private class FakePuzzles(var rows: List<PuzzleEntity>) : PuzzleDao {
         val recorded = mutableListOf<Recorded>()
+        val reasons = mutableListOf<Pair<Int, String?>>()
         override suspend fun due(now: Long, limit: Int, username: String) = rows.take(limit)
         override suspend fun mine(username: String) = rows
         override suspend fun forGame(gameId: Long) = TODO()
@@ -53,7 +57,7 @@ class PuzzlesViewModelTest {
             gameId: Long, ply: Int, fen: String, played: String, classification: String,
             winDrop: Double, solution: String, accepted: String, pv: String, kind: String?, phase: String?, cause: String?,
         ) = TODO()
-        override suspend fun setReason(gameId: Long, ply: Int, reason: String?) = TODO()
+        override suspend fun setReason(gameId: Long, ply: Int, reason: String?) { reasons += ply to reason }
         override suspend fun deleteStaleUnattempted(gameId: Long, keep: List<Int>) = TODO()
     }
 
@@ -71,8 +75,11 @@ class PuzzlesViewModelTest {
         override suspend fun saveMonth(archive: com.abhinavxt.chessview.data.database.ArchiveEntity, games: List<GameEntity>) = TODO()
     }
 
-    private fun vm(dao: FakePuzzles, claim: (String) -> Boolean = { false }, active: MutableStateFlow<String> = MutableStateFlow("me")): PuzzlesViewModel {
-        val analysis = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, _, _ -> null } as AnalysisDao
+    private fun vm(
+        dao: FakePuzzles, claim: (String) -> Boolean = { false }, active: MutableStateFlow<String> = MutableStateFlow("me"),
+        rows: List<PlyAnalysisEntity> = emptyList(),
+    ): PuzzlesViewModel {
+        val analysis = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(AnalysisDao::class.java)) { _, m, _ -> if (m.name == "plies") rows else null } as AnalysisDao
         val host = AnalysisHost(analysis, { _, _ -> Result.success(Unit) }, CoroutineScope(Job()))
         return PuzzlesViewModel(dao, games, active, host, {}, claim, CoroutineScope(Job()), now = { 1_000L })
     }
@@ -90,6 +97,69 @@ class PuzzlesViewModelTest {
         assertEquals(setOf("me", "op"), claimed)
         assertEquals("op", askedUnanalysed.last())
         assertTrue("me" in askedUnanalysed)
+    }
+
+    @Test fun freeHintKeepsFirstTryButPieceHintCountsAsMissed() {
+        val dao = FakePuzzles(listOf(puzzle(0)))
+        val vm = vm(dao); vm.begin()
+        vm.hint(); dispatcher.scheduler.runCurrent()
+        assertEquals(1, vm.cursor.value.hints)
+        assertTrue(vm.results.value.isEmpty())
+        vm.hint(); dispatcher.scheduler.runCurrent()
+        assertEquals(2, vm.cursor.value.hints)
+        assertEquals(mapOf(0 to false), vm.results.value)
+        assertEquals("Correct", vm.submit("e2e4").title) // later solve is practice only
+        dispatcher.scheduler.runCurrent()
+        assertEquals(1, dao.recorded.size)
+        assertEquals("FAILED", dao.recorded[0].result)
+        vm.hint(); vm.hint(); vm.hint() // capped at the square rung
+        assertEquals(MAX_HINT, vm.cursor.value.hints)
+        vm.next(); assertEquals(0, vm.cursor.value.hints)
+    }
+
+    private fun row(ply: Int, fen: String, move: String?, best: String?, pv: String, cls: String?) =
+        PlyAnalysisEntity(1, ply, fen, move, null, 0, null, best, pv, 12, cls)
+
+    @Test fun lessonOfNamesTheMoveAndCarriesBothLines() {
+        val p = puzzle(0)
+        val afterFen = "rnbqkbnr/pppppppp/8/8/8/P7/1PPPPPPP/RNBQKBNR b KQkq - 0 1"
+        val rows = listOf(row(0, start, "a2a3", "e2e4", "e2e4 e7e5", "BLUNDER"), row(1, afterFen, null, "e7e5", "e7e5 e2e4", null))
+        val l = lessonOf(p, rows)
+        assertEquals("Why a3?? was a mistake", l.title)
+        assertEquals(listOf("e2e4", "e7e5"), l.better)
+        assertEquals(listOf("e7e5", "e2e4"), l.allowed)
+        assertEquals(afterFen, l.allowedFen)
+        assertEquals(start, l.betterFen)
+        // Without stored rows there is still a title and the better line, just no facts.
+        assertTrue(lessonOf(p, emptyList()).facts.isEmpty())
+    }
+
+    @Test fun lessonLoadsRowsAndReasonIsSavedEditedAndCleared() {
+        val dao = FakePuzzles(listOf(puzzle(0).copy(myReason = "MISJUDGED")))
+        val vm = vm(dao, rows = listOf(row(0, start, "a2a3", "e2e4", "e2e4", "BLUNDER"), row(1, start, null, "e7e5", "e7e5", null)))
+        vm.begin()
+        assertEquals("Why a3?? was a mistake", runBlocking { vm.lesson(0) }!!.title)
+        assertEquals(MissReason.MISJUDGED, vm.reasonFor(0, vm.reasons.value)) // stored value shows before any edit
+        vm.setReason(0, MissReason.SHORT_OF_TIME); dispatcher.scheduler.runCurrent()
+        assertEquals(MissReason.SHORT_OF_TIME, vm.reasonFor(0, vm.reasons.value))
+        vm.setReason(0, null); dispatcher.scheduler.runCurrent() // what the screen sends when the same chip is tapped again
+        assertEquals(null, vm.reasonFor(0, vm.reasons.value))
+        assertEquals(null, dao.reasons.last().second)
+    }
+
+    @Test fun hintLadderTextAndSquares() {
+        val s = PuzzleSession(1, listOf(puzzle(0)), emptyMap())
+        assertEquals("Look for checks, captures and threats.", s.hint(0, 1)!!.text)
+        assertEquals("Use your pawn.", s.hint(0, 2)!!.text)
+        assertEquals(sqIndex("e2") to sqIndex("e2"), s.hint(0, 2)!!.highlight)
+        assertEquals(sqIndex("e2") to sqIndex("e4"), s.hint(0, 3)!!.highlight)
+        assertEquals(null, s.hint(0, 4))
+    }
+
+    @Test fun hintIdeaSpotsForkAndMate() {
+        // Nc7+ forks Ke8 and Ra8; Ra8 is mate on the back rank.
+        assertEquals("There's a fork.", hintIdea("r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1", "d5c7", emptyList()))
+        assertEquals("There's a forced mate.", hintIdea("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8", emptyList()))
     }
 
     @Test fun firstAnswerRecordsOnceAndRetryDoesNot() {
