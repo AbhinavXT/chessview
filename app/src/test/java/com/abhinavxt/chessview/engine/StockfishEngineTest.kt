@@ -339,4 +339,101 @@ class StockfishEngineTest {
             }
         }
     }
+
+    @Test
+    fun onUpdateFiresOncePerDepthInOrderWithBothLinesWhitePov() = runTest {
+        val p = FakeProcess(script({
+            it.reply(
+                "info depth 1 multipv 1 score cp 10 pv e7e5",
+                "info depth 1 multipv 2 score cp 5 pv d7d5",
+                "info depth 2 multipv 1 score cp 20 pv e7e5",
+                "info depth 2 multipv 2 score cp 15 pv d7d5",
+                "info depth 2 multipv 2 score cp 16 pv d7d5", // same depth again: no second update
+                "bestmove e7e5",
+            )
+        }))
+        val updates = mutableListOf<List<EngineEval>>()
+        val r = engine(p).first.analyseLines(BLACK_TO_MOVE, 2, SearchLimits.EXPLORE) { updates += it }
+        assertEquals(listOf(1, 2), updates.map { it[0].depth })
+        assertEquals(listOf(2, 2), updates.map { it.size })
+        assertEquals(listOf(-10, -5), updates[0].map { it.cpWhite })
+        assertEquals(listOf(-20, -15), updates[1].map { it.cpWhite })
+        assertEquals(2, r.size)
+        assertTrue(p.commands.contains("go depth 22 movetime 8000"))
+    }
+
+    @Test
+    fun noCallbackKeepsOldBehaviourAndFocusLimitsAreSent() = runTest {
+        val p = FakeProcess(script({ it.reply("info depth 5 score cp 1 pv e2e4", "bestmove e2e4") }))
+        assertEquals(1, engine(p).first.analyseLines(START, 1, SearchLimits.FOCUS).size)
+        assertTrue(p.commands.contains("go depth 30 movetime 20000"))
+    }
+
+    @Test
+    fun timeCapStopsAStreamingSearchThatNeverFinishes() = runTest {
+        val p = FakeProcess(script({ it.reply("info depth 3 score cp 1 pv e2e4") }, stop = { it.reply("bestmove e2e4") }))
+        val updates = mutableListOf<List<EngineEval>>()
+        try {
+            engine(p).first.analyseLines(START, 1, SearchLimits.EXPLORE) { updates += it }
+            fail("expected timeout")
+        } catch (_: EngineCrashedException) {
+        }
+        assertEquals(1, updates.size)
+        assertEquals("stop", p.commands.last())
+    }
+
+    @Test
+    fun cancelMidStreamThenNextSearchIsCleanWithNoStrayUpdates() = runTest {
+        var goes = 0
+        val p = FakeProcess(script({
+            if (++goes == 1) it.reply("info depth 1 score cp 10 pv e2e4")
+            else it.reply("info depth 1 score cp 99 pv d2d4", "bestmove d2d4")
+        }, stop = { it.reply("info depth 2 score cp 11 pv e2e4", "bestmove e2e4") }))
+        val (e, starts) = engine(p)
+        val first = mutableListOf<List<EngineEval>>()
+        val job = launch { e.analyseLines(START, 1, SearchLimits.EXPLORE) { first += it } }
+        runCurrent()
+        job.cancel()
+        advanceUntilIdle()
+        assertEquals(1, first.size) // the line emitted while stopping is drained, not delivered
+        val second = mutableListOf<List<EngineEval>>()
+        val r = e.analyseLines(START, 1, SearchLimits.EXPLORE) { second += it }
+        assertEquals(1, second.size)
+        assertEquals(99, second[0][0].cpWhite)
+        assertEquals("d2d4", r[0].bestMove)
+        assertEquals(1, starts.size)
+    }
+
+    @Test
+    fun streamsWhenFewerLegalMovesThanN() = runTest {
+        val p = FakeProcess(script({
+            it.reply("info depth 1 multipv 1 score mate 1 pv h7h6", "info depth 2 multipv 1 score mate 1 pv h7h6", "bestmove h7h6")
+        }))
+        val updates = mutableListOf<List<EngineEval>>()
+        engine(p).first.analyseLines(ONE_REPLY, 3) { updates += it }
+        assertEquals(listOf(1, 2), updates.map { it[0].depth })
+        assertEquals(listOf(1, 1), updates.map { it.size })
+        assertEquals(-1, updates[0][0].mateWhite)
+    }
+
+    @Test
+    fun throwingOnUpdateStopsSearchAndNextSearchIsClean() = runTest {
+        var goes = 0
+        val p = FakeProcess(script({
+            if (++goes == 1) it.reply("info depth 1 score cp 10 pv e2e4")
+            else it.reply("info depth 1 score cp 99 pv d2d4", "bestmove d2d4")
+        }, stop = { it.reply("info depth 2 score cp 11 pv e2e4", "bestmove e2e4") }))
+        val e = engine(p).first
+        try {
+            e.analyseLines(START, 1, SearchLimits.EXPLORE) { throw IllegalStateException("boom") }
+            fail("expected exception")
+        } catch (_: IllegalStateException) {
+        }
+        val r = e.analyse(START)
+        assertEquals(99, r.cpWhite)
+        assertEquals("d2d4", r.bestMove)
+    }
 }
+
+// Black Ka8 is stalemated by Qb6, so h7h6 is the only legal move (h5 is blocked by the knight)
+private const val ONE_REPLY = "k7/7p/1Q6/7N/8/8/8/7K b - - 0 1"
