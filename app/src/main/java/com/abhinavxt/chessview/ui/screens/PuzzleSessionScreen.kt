@@ -341,7 +341,7 @@ internal fun PanelCard(content: @Composable () -> Unit) {
 fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode, onOpenLichess: (id: String) -> Unit, onBack: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(theme, mode) { vm.ensureStarted(theme, mode) }
-    val head = ui.puzzleNo.takeIf { it > 0 && ui.phase != TPhase.COMPLETE }?.let { "Puzzle $it of $TACTICS_SESSION_SIZE" } ?: "Tactics"
+    val head = ui.puzzleNo.takeIf { it > 0 && ui.phase != TPhase.COMPLETE }?.let { "Puzzle $it of ${ui.puzzleOf}" } ?: "Tactics"
     Scaffold(topBar = { BackTopBar(theme?.takeIf { ui.puzzleNo > 0 }?.let { "${themeName(it)} \u00b7 $head" } ?: head, onBack) }) { padding ->
         when (ui.phase) {
             TPhase.IDLE, TPhase.LOADING -> if (ui.fen.isEmpty()) {
@@ -365,12 +365,13 @@ fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode
             TPhase.EMPTY -> EmptyState("No puzzle available", ui.title, Modifier.padding(padding), if (ui.retryable) "Retry" to vm::next else "Back" to onBack)
             TPhase.COMPLETE -> Column(Modifier.padding(padding).fillMaxSize().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 PanelCard {
-                    Text("Session complete", style = MaterialTheme.typography.titleLarge)
+                    Text(if (mode == TacticsMode.WOODPECKER) "Woodpecker" else "Session complete", style = MaterialTheme.typography.titleLarge)
+                    if (mode == TacticsMode.WOODPECKER) Text(ui.title, style = MaterialTheme.typography.titleMedium)
                     Text("${ui.sessionSolved} solved, ${ui.sessionMissed} missed", style = MaterialTheme.typography.headlineSmall)
                     Text(ui.rating + if (ui.ratingChange != 0) " (${if (ui.ratingChange > 0) "+" else ""}${ui.ratingChange})" else "", style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    Button(vm::another) { Text("Another $TACTICS_SESSION_SIZE") }
+                    if (mode != TacticsMode.WOODPECKER) Button(vm::another) { Text("Another $TACTICS_SESSION_SIZE") }
                     OutlinedButton(onBack) { Text("Done") }
                 }
             }

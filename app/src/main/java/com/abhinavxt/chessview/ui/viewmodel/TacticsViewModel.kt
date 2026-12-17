@@ -6,10 +6,13 @@ import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.chess.sqIndex
 import com.abhinavxt.chessview.data.database.LichessPuzzleDao
 import com.abhinavxt.chessview.data.database.LichessPuzzleEntity
+import com.abhinavxt.chessview.data.database.WoodpeckerCycleEntity
+import com.abhinavxt.chessview.data.database.WoodpeckerDao
 import com.abhinavxt.chessview.data.puzzles.LineStep
 import com.abhinavxt.chessview.data.puzzles.NAMES
 import com.abhinavxt.chessview.data.puzzles.PuzzleRating
 import com.abhinavxt.chessview.data.puzzles.TacticsImportState
+import com.abhinavxt.chessview.data.puzzles.mmss
 import com.abhinavxt.chessview.data.puzzles.nextReview
 import com.abhinavxt.chessview.data.puzzles.pickTheme
 import com.abhinavxt.chessview.data.puzzles.startFen
@@ -36,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -60,12 +64,15 @@ data class TacticsUi(
     val ratingChange: Int = 0, // this session, in displayed rating points
     val puzzleNo: Int = 0, // 1-based position in the session of [TACTICS_SESSION_SIZE]
     val solution: String? = null, // remaining line in SAN once revealed
+    val puzzleOf: Int = TACTICS_SESSION_SIZE, // session length shown in the title
 )
 
-/** REVIEW serves only tried puzzles that are due; WOODPECKER is not built yet. */
+/** REVIEW serves only tried puzzles that are due; WOODPECKER walks a fixed set of [WOODPECKER_SIZE] in cycles. */
 enum class TacticsMode { NORMAL, REVIEW, WOODPECKER }
 
 const val TACTICS_SESSION_SIZE = 10
+const val WOODPECKER_SIZE = 50
+private const val WOODPECKER_WINDOW = 200
 private const val DAY_MS = 86_400_000.0
 
 private const val MAX_REVIEWS = 3
@@ -95,6 +102,7 @@ class TacticsViewModel(
     private val loadLastPlayed: () -> Long = { 0L },
     private val saveLastPlayed: (Long) -> Unit = {},
     private val boost: suspend () -> Map<String, Int> = { emptyMap() },
+    private val woodpeckerDao: WoodpeckerDao? = null,
 ) : ViewModel() {
     /** First-run import progress, for the loading screen. */
     val importProgress: StateFlow<TacticsImportState> = importState
@@ -119,6 +127,9 @@ class TacticsViewModel(
     /** Tried puzzles due again, for the "Review due" card; read at subscription time. */
     val dueCount: Flow<Int> = flow { emitAll(dao.observeDueCount(now())) }
 
+    /** Cycles of the latest Woodpecker set, oldest first, for the Puzzles card. */
+    val woodpecker: Flow<List<WoodpeckerCycleEntity>> = woodpeckerDao?.observeLatestSet() ?: flowOf(emptyList())
+
     /** Retry after a failed first-run import. */
     fun retryImport() = startImport()
     private var theme: String? = null
@@ -138,13 +149,15 @@ class TacticsViewModel(
     private var idx = 1       // index of the solver's next expected move
     private var failed = false
     private var recorded = false
+    private var shownAt = 0L
+    private var cycle: WoodpeckerCycleEntity? = null // set only by a WOODPECKER session
 
     /** Starts a session unless one is running (rotation and process restore re-enter here). */
     fun ensureStarted(theme: String?, mode: TacticsMode = TacticsMode.NORMAL) {
         if (_ui.value.phase != TPhase.IDLE) return
         this.theme = theme
-        this.mode = if (mode == TacticsMode.WOODPECKER) TacticsMode.NORMAL else mode // G7a
-        served.clear(); reviews = 0; sessionBoost = null
+        this.mode = mode
+        cycle = null; served.clear(); reviews = 0; sessionBoost = null
         resetSession()
         next()
     }
@@ -166,7 +179,13 @@ class TacticsViewModel(
 
     fun next() {
         job?.cancel()
-        if (solvedN + missedN >= TACTICS_SESSION_SIZE) {
+        val c = cycle
+        if (c != null && c.done >= c.puzzleIds.split(' ').size) {
+            val n = c.puzzleIds.split(' ').size
+            _ui.value = TacticsUi(phase = TPhase.COMPLETE, sessionSolved = c.solved, sessionMissed = c.done - c.solved, rating = ratingText(), title = "Cycle ${c.cycle} done: ${c.solved}/$n in ${mmss(c.elapsedMs)}")
+            return
+        }
+        if (c == null && solvedN + missedN >= TACTICS_SESSION_SIZE) {
             _ui.value = TacticsUi(phase = TPhase.COMPLETE, sessionSolved = solvedN, sessionMissed = missedN, ratingChange = rating.display - startRating, rating = ratingText())
             return
         }
@@ -183,6 +202,7 @@ class TacticsViewModel(
 
     private suspend fun pick(): LichessPuzzleEntity? {
         val t = now()
+        if (mode == TacticsMode.WOODPECKER) return woodpeckerPick(t)
         if (mode == TacticsMode.REVIEW) {
             // The just-failed puzzle is due again at once, so skip what this session already served.
             return dao.dueReviews(t, served.size + 1).firstOrNull { it.id !in served }
@@ -207,6 +227,21 @@ class TacticsViewModel(
         return null
     }
 
+    /** Resumes the latest cycle at `done`, starts the next cycle on the same ids once it is finished, or builds a new set. */
+    private suspend fun woodpeckerPick(t: Long): LichessPuzzleEntity? {
+        val w = woodpeckerDao ?: return null
+        var c = w.latest()
+        if (c == null) {
+            val ids = dao.pickSet(rating.display - WOODPECKER_WINDOW, rating.display, WOODPECKER_SIZE).map { it.id }
+            if (ids.isEmpty()) return null
+            c = WoodpeckerCycleEntity(t, 1, ids.joinToString(" "), t, null, 0, 0, 0).also { w.insert(it) }
+        } else if (c.done >= c.puzzleIds.split(' ').size) {
+            c = c.copy(cycle = c.cycle + 1, startedAt = t, finishedAt = null, done = 0, solved = 0, elapsedMs = 0).also { w.insert(it) }
+        }
+        cycle = c
+        return dao.byId(c.puzzleIds.split(' ')[c.done])
+    }
+
     private suspend fun pickIn(theme: String, r: Int, exclude: List<String>): LichessPuzzleEntity? {
         for (w in WINDOWS) dao.pickNew(theme, r - w, r + w, exclude)?.let { return it }
         return null
@@ -217,10 +252,11 @@ class TacticsViewModel(
         puzzle = p; moves = p.moves.split(' '); failed = false; recorded = false; idx = 1
         _ui.value = TacticsUi(
             phase = TPhase.LOADING, fen = p.fen, flipped = p.fen.split(' ')[1] == "w", // the solver is the side not to move in p.fen
-            rating = ratingText(p), puzzleId = p.id, puzzleNo = solvedN + missedN + 1, locked = true, prompt = "Get ready…",
+            rating = ratingText(p), puzzleId = p.id, puzzleNo = cycle?.let { it.done + 1 } ?: (solvedN + missedN + 1), puzzleOf = cycle?.puzzleIds?.split(' ')?.size ?: TACTICS_SESSION_SIZE, locked = true, prompt = "Get ready…",
         )
         delay(replyDelayMs + 100)
         fen = startFen(p.fen, moves[0])
+        shownAt = now()
         _ui.value = _ui.value.copy(phase = TPhase.ASK, fen = fen, highlight = squares(moves[0]), locked = false, prompt = prompt())
     }
 
@@ -301,6 +337,11 @@ class TacticsViewModel(
                 rating = idle.update(p.rating, solved)
                 saveRating(rating)
                 saveLastPlayed(t)
+            }
+            cycle?.let { c ->
+                val d = c.done + 1
+                val n = c.copy(done = d, solved = c.solved + if (solved) 1 else 0, elapsedMs = c.elapsedMs + (t - shownAt).coerceAtLeast(0), finishedAt = if (d >= c.puzzleIds.split(' ').size) t else null)
+                woodpeckerDao?.update(n); cycle = n
             }
         }
     }

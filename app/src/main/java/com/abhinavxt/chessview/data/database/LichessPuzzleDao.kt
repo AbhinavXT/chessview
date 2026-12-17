@@ -35,6 +35,10 @@ interface LichessPuzzleDao {
     )
     suspend fun pickNew(theme: String, lo: Int, hi: Int, exclude: List<String>): LichessPuzzleEntity?
 
+    /** A fresh Woodpecker set: [n] untried puzzles rated in [lo, hi], random order. */
+    @Query("SELECT * FROM lichess_puzzles WHERE attempts = 0 AND rating BETWEEN :lo AND :hi ORDER BY RANDOM() LIMIT :n")
+    suspend fun pickSet(lo: Int, hi: Int, n: Int): List<LichessPuzzleEntity>
+
     @Query("SELECT themes, attempts, failures FROM lichess_puzzles WHERE attempts > 0")
     fun observeAttempted(): Flow<List<ThemeRow>>
 

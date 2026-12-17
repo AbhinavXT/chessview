@@ -43,6 +43,9 @@ import com.abhinavxt.chessview.data.puzzles.PuzzleRating
 import com.abhinavxt.chessview.data.puzzles.TacticsCardState
 import com.abhinavxt.chessview.data.puzzles.TacticsStats
 import com.abhinavxt.chessview.data.puzzles.cardState
+import com.abhinavxt.chessview.data.database.WoodpeckerCycleEntity
+import com.abhinavxt.chessview.data.puzzles.woodpeckerSummary
+import com.abhinavxt.chessview.ui.viewmodel.WOODPECKER_SIZE
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 import com.abhinavxt.chessview.ui.components.plural
 import com.abhinavxt.chessview.ui.theme.Numeric
@@ -58,7 +61,7 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 @Composable
 fun PuzzlesScreen(
     vm: PuzzlesViewModel, tactics: TacticsViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit,
-    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
+    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onWoodpecker: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
 ) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val batch by vm.batch.collectAsStateWithLifecycle()
@@ -71,6 +74,7 @@ fun PuzzlesScreen(
     val myDue by vm.dueReviews.collectAsStateWithLifecycle()
     val tDue by tactics.dueCount.collectAsStateWithLifecycle(0)
     val tRating by tactics.ratingFlow.collectAsStateWithLifecycle()
+    val wpCycles by tactics.woodpecker.collectAsStateWithLifecycle(emptyList())
     LaunchedEffect(Unit) { vm.onTabShown() }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Puzzles", style = MaterialTheme.typography.titleLarge) }, actions = playerMenu) }) { padding ->
@@ -87,6 +91,7 @@ fun PuzzlesScreen(
         ) {
             if (myDue + tDue > 0) item { ReviewDueCard(myDue, tDue, { vm.startReview(onStartSession) }, onReviewTactics) }
             item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, tactics::retryImport) }
+            if (cardState(importState) == TacticsCardState.Ready) item { WoodpeckerCard(wpCycles, onWoodpecker) }
             item { RecommendedCard(organised?.recommendations.orEmpty(), onTrainTheme) }
             if (noMistakes) item {
                 CardBox {
@@ -123,6 +128,19 @@ private fun ReviewDueCard(mine: Int, tactics: Int, onMine: () -> Unit, onTactics
             if (mine > 0) Button(onMine) { Text("Your puzzles ($mine)") }
             if (tactics > 0) OutlinedButton(onTactics) { Text("Tactics ($tactics)") }
         }
+    }
+}
+
+@Composable
+private fun WoodpeckerCard(cycles: List<WoodpeckerCycleEntity>, onStart: () -> Unit) {
+    val last = cycles.lastOrNull()
+    CardBox {
+        Text("Woodpecker", style = MaterialTheme.typography.titleMedium)
+        Text(
+            woodpeckerSummary(cycles) ?: "$WOODPECKER_SIZE puzzles near your rating, solved again and again, faster each cycle.",
+            style = MaterialTheme.typography.bodyMedium.merge(Numeric),
+        )
+        Button(onStart) { Text(if (last == null) "Start" else if (last.done >= last.puzzleIds.split(' ').size) "Next cycle" else "Continue") }
     }
 }
 

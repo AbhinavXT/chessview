@@ -25,15 +25,24 @@ class WoodpeckerDaoTest {
 
     @After fun tearDown() = db.close()
 
-    private fun cycle(set: Long, n: Int, done: Int = 0) = WoodpeckerCycleEntity(set, n, "a b c", 1, null, done, 0, 0)
+    private fun c(set: Long, cycle: Int, done: Int = 0) = WoodpeckerCycleEntity(set, cycle, "a b c", 0, null, done, done, 0)
 
-    @Test fun latestIsNewestSetThenCycleAndUpdatePersists() = runBlocking {
+    @Test fun latestIsNewestSetThenNewestCycleAndUpdateKeepsOthers() = runBlocking {
         assertNull(dao.latest())
-        dao.insert(cycle(1, 1)); dao.insert(cycle(1, 2)); dao.insert(cycle(2, 1))
-        assertEquals(2L to 1, dao.latest()!!.let { it.setId to it.cycle })
-        dao.update(cycle(2, 1, done = 2).copy(solved = 2, elapsedMs = 900, finishedAt = 5))
-        val l = dao.latest()!!
-        assertEquals(2, l.done); assertEquals(2, l.solved); assertEquals(900L, l.elapsedMs); assertEquals(5L, l.finishedAt)
+        dao.insert(c(1, 1)); dao.insert(c(1, 2)); dao.insert(c(2, 1))
+        dao.insert(c(2, 1, done = 2)) // IGNORE: no overwrite
+        assertEquals(0, dao.latest()!!.done)
+        dao.update(c(2, 1, done = 3))
+        assertEquals(3, dao.latest()!!.done)
+        assertEquals(listOf(1), dao.observeLatestSet().first().map { it.cycle })
         assertEquals(listOf(1, 2), dao.observeSet(1).first().map { it.cycle })
+    }
+
+    @Test fun pickSetTakesUntriedPuzzlesInRatingRange() = runBlocking {
+        val p = { id: String, r: Int -> LichessPuzzleEntity(id, "fen", "e2e4 e7e5", r, " fork ") }
+        db.lichessPuzzleDao().insertNew(listOf(p("a", 1000), p("b", 1100), p("c", 1200), p("d", 2000)))
+        db.lichessPuzzleDao().recordResult("b", 0, "SOLVED", 1, 1, 2)
+        assertEquals(setOf("a", "c"), db.lichessPuzzleDao().pickSet(900, 1500, 50).map { it.id }.toSet())
+        assertEquals(1, db.lichessPuzzleDao().pickSet(900, 1500, 1).size)
     }
 }

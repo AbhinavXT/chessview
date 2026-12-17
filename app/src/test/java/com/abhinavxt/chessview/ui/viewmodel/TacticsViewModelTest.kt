@@ -3,6 +3,8 @@ package com.abhinavxt.chessview.ui.viewmodel
 import com.abhinavxt.chessview.data.database.LichessPuzzleDao
 import com.abhinavxt.chessview.data.database.LichessPuzzleEntity
 import com.abhinavxt.chessview.data.database.ThemeRow
+import com.abhinavxt.chessview.data.database.WoodpeckerCycleEntity
+import com.abhinavxt.chessview.data.database.WoodpeckerDao
 import com.abhinavxt.chessview.data.puzzles.PuzzleRating
 import com.abhinavxt.chessview.data.puzzles.idle
 import com.abhinavxt.chessview.data.puzzles.update
@@ -19,6 +21,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -53,11 +56,56 @@ class TacticsViewModelTest {
             rows.filter { it.failures > 0 && it.dueAt <= now && " $theme " in it.themes }.take(limit)
         override suspend fun pickNew(theme: String, lo: Int, hi: Int, exclude: List<String>) =
             rows.firstOrNull { it.attempts == 0 && " $theme " in it.themes && it.rating in lo..hi && it.id !in exclude }
+        override suspend fun pickSet(lo: Int, hi: Int, n: Int) = rows.filter { it.attempts == 0 && it.rating in lo..hi }.take(n)
         override fun observeAttempted(): Flow<List<ThemeRow>> = flowOf(attempted)
         override suspend fun byId(id: String) = rows.firstOrNull { it.id == id }
         override suspend fun recordResult(id: String, failed: Int, result: String, now: Long, box: Int, dueAt: Long) {
             recorded += Rec(id, failed, result, box)
         }
+    }
+
+    private class FakeWp(var cycles: MutableList<WoodpeckerCycleEntity> = mutableListOf()) : WoodpeckerDao {
+        override suspend fun latest() = cycles.maxWithOrNull(compareBy({ it.setId }, { it.cycle }))
+        override suspend fun insert(cycle: WoodpeckerCycleEntity) { cycles += cycle }
+        override suspend fun update(cycle: WoodpeckerCycleEntity) { cycles.replaceAll { if (it.setId == cycle.setId && it.cycle == cycle.cycle) cycle else it } }
+        override fun observeLatestSet(): Flow<List<WoodpeckerCycleEntity>> = flowOf(cycles)
+        override fun observeSet(setId: Long): Flow<List<WoodpeckerCycleEntity>> = flowOf(cycles.filter { it.setId == setId })
+    }
+
+    private val wpRows = listOf("W1", "W2", "W3").map { line.copy(id = it) }
+    private fun wpVm(dao: FakeDao, wp: FakeWp) = TacticsViewModel(dao, MutableStateFlow(TacticsImportState.Done), {}, { startRating }, { saved += it }, Random(1), now = { 1_000L + DAY * 100 }, replyDelayMs = 1, woodpeckerDao = wp)
+    private fun TacticsViewModel.solveLine() { play("e7e5"); play("b8c6") }
+
+    @Test fun woodpeckerBuildsSetResumesAndRepeatsTheSameIds() {
+        val dao = FakeDao(wpRows); val wp = FakeWp()
+        var v = wpVm(dao, wp)
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("W1 W2 W3", wp.cycles.single().puzzleIds)
+        assertEquals("W1", v.ui.value.puzzleId)
+        assertEquals(3, v.ui.value.puzzleOf)
+        v.solveLine()
+        assertEquals(1, wp.cycles.single().done); assertEquals(1, wp.cycles.single().solved)
+        // leave and come back: resumes at the next puzzle, not the first
+        v = wpVm(dao, wp)
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("W2", v.ui.value.puzzleId); assertEquals(2, v.ui.value.puzzleNo)
+        v.showSolution(); dispatcher.scheduler.advanceUntilIdle(); v.next(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, wp.cycles.single().done); assertEquals(1, wp.cycles.single().solved)
+        v.solveLine(); v.next(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.COMPLETE, v.ui.value.phase)
+        assertNotNull(wp.cycles.single().finishedAt)
+        // the next cycle reuses the ids
+        v = wpVm(dao, wp)
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf(1, 2), wp.cycles.map { it.cycle })
+        assertEquals("W1 W2 W3", wp.cycles[1].puzzleIds); assertEquals(0, wp.cycles[1].done)
+        assertEquals("W1", v.ui.value.puzzleId)
+    }
+
+    @Test fun woodpeckerWithNoUntriedPuzzlesIsEmpty() {
+        val v = wpVm(FakeDao(emptyList()), FakeWp())
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.EMPTY, v.ui.value.phase)
     }
 
     private var imports = 0
