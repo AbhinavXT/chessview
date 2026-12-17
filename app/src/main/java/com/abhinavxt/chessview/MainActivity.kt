@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             initializer {
                 TacticsViewModel(container.lichessPuzzleDao, container.tacticsImport.state, container.tacticsImport::start, container::loadPuzzleRating, container::savePuzzleRating,
                     loadLastPlayed = container::loadTacticsLastPlayed, saveLastPlayed = container::saveTacticsLastPlayed,
-                    boost = { puzzlesViewModel.boosts() })
+                    boost = { puzzlesViewModel.boosts() }, woodpeckerDao = container.woodpeckerDao)
             }
         }
     }

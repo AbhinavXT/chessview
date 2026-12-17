@@ -18,6 +18,9 @@ interface WoodpeckerDao {
     @Update
     suspend fun update(cycle: WoodpeckerCycleEntity)
 
+    @Query("SELECT * FROM woodpecker_cycles WHERE setId = (SELECT MAX(setId) FROM woodpecker_cycles) ORDER BY cycle")
+    fun observeLatestSet(): Flow<List<WoodpeckerCycleEntity>>
+
     @Query("SELECT * FROM woodpecker_cycles WHERE setId = :setId ORDER BY cycle")
     fun observeSet(setId: Long): Flow<List<WoodpeckerCycleEntity>>
 }

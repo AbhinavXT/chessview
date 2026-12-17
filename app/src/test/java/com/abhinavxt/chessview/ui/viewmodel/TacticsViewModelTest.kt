@@ -3,6 +3,8 @@ package com.abhinavxt.chessview.ui.viewmodel
 import com.abhinavxt.chessview.data.database.LichessPuzzleDao
 import com.abhinavxt.chessview.data.database.LichessPuzzleEntity
 import com.abhinavxt.chessview.data.database.ThemeRow
+import com.abhinavxt.chessview.data.database.WoodpeckerCycleEntity
+import com.abhinavxt.chessview.data.database.WoodpeckerDao
 import com.abhinavxt.chessview.data.puzzles.PuzzleRating
 import com.abhinavxt.chessview.data.puzzles.idle
 import com.abhinavxt.chessview.data.puzzles.update
@@ -19,6 +21,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -53,11 +56,120 @@ class TacticsViewModelTest {
             rows.filter { it.failures > 0 && it.dueAt <= now && " $theme " in it.themes }.take(limit)
         override suspend fun pickNew(theme: String, lo: Int, hi: Int, exclude: List<String>) =
             rows.firstOrNull { it.attempts == 0 && " $theme " in it.themes && it.rating in lo..hi && it.id !in exclude }
+        override suspend fun pickSet(lo: Int, hi: Int, n: Int) = rows.filter { it.attempts == 0 && it.rating in lo..hi }.take(n)
         override fun observeAttempted(): Flow<List<ThemeRow>> = flowOf(attempted)
         override suspend fun byId(id: String) = rows.firstOrNull { it.id == id }
         override suspend fun recordResult(id: String, failed: Int, result: String, now: Long, box: Int, dueAt: Long) {
             recorded += Rec(id, failed, result, box)
         }
+    }
+
+    private class FakeWp(var cycles: MutableList<WoodpeckerCycleEntity> = mutableListOf()) : WoodpeckerDao {
+        override suspend fun latest() = cycles.maxWithOrNull(compareBy({ it.setId }, { it.cycle }))
+        override suspend fun insert(cycle: WoodpeckerCycleEntity) { cycles += cycle }
+        override suspend fun update(cycle: WoodpeckerCycleEntity) { cycles.replaceAll { if (it.setId == cycle.setId && it.cycle == cycle.cycle) cycle else it } }
+        override fun observeLatestSet(): Flow<List<WoodpeckerCycleEntity>> = flowOf(cycles)
+        override fun observeSet(setId: Long): Flow<List<WoodpeckerCycleEntity>> = flowOf(cycles.filter { it.setId == setId })
+    }
+
+    private val wpRows = listOf("W1", "W2", "W3").map { line.copy(id = it) }
+    private fun wpVm(dao: FakeDao, wp: FakeWp) = TacticsViewModel(dao, MutableStateFlow(TacticsImportState.Done), {}, { startRating }, { saved += it }, Random(1), now = { 1_000L + DAY * 100 }, replyDelayMs = 1, woodpeckerDao = wp)
+    private fun TacticsViewModel.solveLine() { play("e7e5"); play("b8c6") }
+
+    @Test fun woodpeckerBuildsSetResumesAndRepeatsTheSameIds() {
+        val dao = FakeDao(wpRows); val wp = FakeWp()
+        var v = wpVm(dao, wp)
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("W1 W2 W3", wp.cycles.single().puzzleIds)
+        assertEquals("W1", v.ui.value.puzzleId)
+        assertEquals(3, v.ui.value.puzzleOf)
+        v.solveLine()
+        assertEquals(1, wp.cycles.single().done); assertEquals(1, wp.cycles.single().solved)
+        // leave and come back: resumes at the next puzzle, not the first
+        v = wpVm(dao, wp)
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("W2", v.ui.value.puzzleId); assertEquals(2, v.ui.value.puzzleNo)
+        v.showSolution(); dispatcher.scheduler.advanceUntilIdle(); v.next(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, wp.cycles.single().done); assertEquals(1, wp.cycles.single().solved)
+        v.solveLine(); v.next(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.COMPLETE, v.ui.value.phase)
+        assertNotNull(wp.cycles.single().finishedAt)
+        // the next cycle reuses the ids
+        v = wpVm(dao, wp)
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf(1, 2), wp.cycles.map { it.cycle })
+        assertEquals("W1 W2 W3", wp.cycles[1].puzzleIds); assertEquals(0, wp.cycles[1].done)
+        assertEquals("W1", v.ui.value.puzzleId)
+    }
+
+    @Test fun sanMoveIsJudgedLikeATapAndIllegalSanIsRejected() {
+        val dao = FakeDao(listOf(line)); val v = vm(dao)
+        v.begin("fork")
+        assertEquals("1. e4", v.ui.value.history)
+        assertEquals(false, v.vmSan("Qh5")) // not legal for Black
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+        assertTrue(dao.recorded.isEmpty()) // not counted
+        assertEquals(true, v.vmSan("e5"))
+        assertEquals("1. e4 e5 2. Nf3", v.ui.value.history)
+        v.vmSan("Nc6")
+        assertEquals(TPhase.SOLVED, v.ui.value.phase)
+        assertEquals("SOLVED", dao.recorded.single().result)
+    }
+
+    @Test fun peekCountsAsAMissAndALaterSolveStaysMissed() {
+        val dao = FakeDao(listOf(line)); val v = vm(dao)
+        v.begin("fork")
+        v.peek(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("FAILED", dao.recorded.single().result)
+        v.vmSan("e5"); v.vmSan("Nc6")
+        assertEquals(false, v.ui.value.counted)
+        assertEquals(1, dao.recorded.size)
+    }
+
+    private fun resolve(fen: String, typed: String): String? {
+        val pos = com.abhinavxt.chessview.chess.Position.fromFen(fen)
+        return sanCandidates(typed).firstNotNullOfOrNull { try { pos.sanToUci(it) } catch (_: IllegalArgumentException) { null } }
+    }
+
+    @Test fun forgivingSanInput() {
+        val start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        assertEquals("g1f3", resolve(start, " nf3 "))
+        assertEquals("g1f3", resolve(start, "N f 3"))
+        assertEquals(null, resolve(start, "xx9"))
+        // b stays a pawn: bxc3 is the pawn capture, Bxc3 the bishop capture
+        val f = "4k3/8/8/8/8/2n5/1P6/2B1K3 w - - 0 1"
+        assertEquals("b2c3", resolve(f, "bxc3"))
+        // a lower-case bishop letter is never promoted: with no b-pawn, "bxc3" is rejected
+        assertEquals(null, resolve("4k3/8/8/8/8/2n5/8/2B1K3 w - - 0 1", "bxc3"))
+        assertEquals("a1a8", resolve("7k/8/8/8/8/8/8/R3K3 w - - 0 1", "ra8"))
+        val promo = "8/4P1k1/8/8/8/8/8/4K3 w - - 0 1"
+        for (t in listOf("e8q", "e8Q", "e8=q", "e8=Q", "e8q+")) assertEquals(t, "e7e8q", resolve(promo, t))
+        assertEquals("e7e8n", resolve(promo, "e8n"))
+    }
+
+    @Test fun retryAfterWrongAnswerDoesNotAdvanceTheCycleTwice() {
+        val dao = FakeDao(wpRows); val wp = FakeWp()
+        val v = wpVm(dao, wp)
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        v.play("g8f6") // wrong
+        assertEquals(1, wp.cycles.single().done)
+        v.tryAgain(); v.solveLine()
+        assertEquals(1, wp.cycles.single().done); assertEquals(0, wp.cycles.single().solved)
+    }
+
+    @Test fun newSetStartsAtCycleOneWithFreshIds() {
+        val dao = FakeDao(wpRows); val wp = FakeWp(mutableListOf(WoodpeckerCycleEntity(5, 3, "x y", 0, 9, 2, 2, 100)))
+        wpVm(dao, wp).newWoodpeckerSet(); dispatcher.scheduler.advanceUntilIdle()
+        val l = wp.cycles.maxWith(compareBy({ it.setId }, { it.cycle }))
+        assertEquals(1, l.cycle); assertEquals("W1 W2 W3", l.puzzleIds); assertEquals(0, l.done)
+    }
+
+    private fun TacticsViewModel.vmSan(san: String) = submitSan(san).also { dispatcher.scheduler.advanceUntilIdle() }
+
+    @Test fun woodpeckerWithNoUntriedPuzzlesIsEmpty() {
+        val v = wpVm(FakeDao(emptyList()), FakeWp())
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.EMPTY, v.ui.value.phase)
     }
 
     private var imports = 0

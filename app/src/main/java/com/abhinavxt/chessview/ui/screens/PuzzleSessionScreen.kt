@@ -41,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.abhinavxt.chessview.ui.components.EMPTY_BOARD_FEN
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -338,10 +340,17 @@ internal fun PanelCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode, onOpenLichess: (id: String) -> Unit, onBack: () -> Unit) {
+fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode, blind: Boolean, onOpenLichess: (id: String) -> Unit, onBack: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     LaunchedEffect(theme, mode) { vm.ensureStarted(theme, mode) }
-    val head = ui.puzzleNo.takeIf { it > 0 && ui.phase != TPhase.COMPLETE }?.let { "Puzzle $it of $TACTICS_SESSION_SIZE" } ?: "Tactics"
+    // Blindfold: the pieces show for BLIND_SHOW_MS (or until "Hide now"), then the board is empty until the puzzle is answered.
+    var hiddenId by rememberSaveable { mutableStateOf("") }
+    var peekedId by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(blind, ui.puzzleId) { // keyed on the puzzle only, so a CORRECT to ASK step does not restart the view
+        if (blind && ui.puzzleId.isNotEmpty() && hiddenId != ui.puzzleId) { delay(BLIND_SHOW_MS); hiddenId = ui.puzzleId }
+    }
+    val hide = blind && hiddenId == ui.puzzleId && peekedId != ui.puzzleId && ui.phase in setOf(TPhase.ASK, TPhase.WRONG, TPhase.CORRECT)
+    val head = ui.puzzleNo.takeIf { it > 0 && ui.phase != TPhase.COMPLETE }?.let { "Puzzle $it of ${ui.puzzleOf}" } ?: "Tactics"
     Scaffold(topBar = { BackTopBar(theme?.takeIf { ui.puzzleNo > 0 }?.let { "${themeName(it)} \u00b7 $head" } ?: head, onBack) }) { padding ->
         when (ui.phase) {
             TPhase.IDLE, TPhase.LOADING -> if (ui.fen.isEmpty()) {
@@ -365,18 +374,19 @@ fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode
             TPhase.EMPTY -> EmptyState("No puzzle available", ui.title, Modifier.padding(padding), if (ui.retryable) "Retry" to vm::next else "Back" to onBack)
             TPhase.COMPLETE -> Column(Modifier.padding(padding).fillMaxSize().padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 PanelCard {
-                    Text("Session complete", style = MaterialTheme.typography.titleLarge)
+                    Text(if (mode == TacticsMode.WOODPECKER) "Woodpecker" else "Session complete", style = MaterialTheme.typography.titleLarge)
+                    if (mode == TacticsMode.WOODPECKER) Text(ui.title, style = MaterialTheme.typography.titleMedium)
                     Text("${ui.sessionSolved} solved, ${ui.sessionMissed} missed", style = MaterialTheme.typography.headlineSmall)
                     Text(ui.rating + if (ui.ratingChange != 0) " (${if (ui.ratingChange > 0) "+" else ""}${ui.ratingChange})" else "", style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    Button(vm::another) { Text("Another $TACTICS_SESSION_SIZE") }
+                    if (mode != TacticsMode.WOODPECKER) Button(vm::another) { Text("Another $TACTICS_SESSION_SIZE") }
                     OutlinedButton(onBack) { Text("Done") }
                 }
             }
             else -> SessionBoard(
-                fen = ui.fen, flipped = ui.flipped, highlight = ui.highlight,
-                inputEnabled = ui.phase == TPhase.ASK && !ui.locked,
+                fen = if (hide) EMPTY_BOARD_FEN else ui.fen, flipped = ui.flipped, highlight = if (hide) null else ui.highlight,
+                inputEnabled = !blind && ui.phase == TPhase.ASK && !ui.locked,
                 onMove = vm::submit, modifier = Modifier.padding(padding),
             ) {
                 PanelCard {
@@ -391,10 +401,15 @@ fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode
                             Text(if (moves.isEmpty()) "Solution" else "Best move: ${moves[0]}", style = MaterialTheme.typography.titleMedium)
                             if (moves.size > 1) Text("Line: ${moves.joinToString(" ")}", style = MaterialTheme.typography.bodyMedium)
                         }
-                        else -> Text("Tap a piece, then a square.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        else -> Text(if (blind) "Type your move in algebraic notation, e.g. Nf3." else "Tap a piece, then a square.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     ui.themes?.let { Text("Themes: $it", style = MaterialTheme.typography.bodyMedium) }
+                    if (blind && ui.history.isNotEmpty()) Text(ui.history, style = MaterialTheme.typography.bodyLarge)
                 }
+                if (blind && ui.phase == TPhase.ASK) BlindMoveInput(
+                    key = ui.fen, hidden = hide, enabled = !ui.locked, onSan = vm::submitSan,
+                    onHide = { hiddenId = ui.puzzleId }, onPeek = { peekedId = ui.puzzleId; vm.peek() },
+                )
                 when (ui.phase) {
                     TPhase.ASK -> OutlinedButton(vm::showSolution, enabled = !ui.locked) { Text("Show solution") }
                     TPhase.WRONG -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -408,6 +423,31 @@ fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode
                     else -> {}
                 }
             }
+        }
+    }
+}
+
+const val BLIND_SHOW_MS = 10_000L
+
+/** SAN entry for blindfold play; [onSan] returns false for a move that is not legal, which is not counted. */
+@Composable
+private fun BlindMoveInput(key: String, hidden: Boolean, enabled: Boolean, onSan: (String) -> Boolean, onHide: () -> Unit, onPeek: () -> Unit) {
+    var text by remember(key) { mutableStateOf("") }
+    var error by remember(key) { mutableStateOf(false) }
+    val send = { if (text.isNotBlank()) { error = !onSan(text); if (!error) text = "" } }
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        androidx.compose.material3.OutlinedTextField(
+            value = text, onValueChange = { text = it; error = false }, label = { Text("Your move (SAN)") },
+            singleLine = true, isError = error, enabled = enabled,
+            supportingText = if (error) ({ Text("Not a legal move") }) else null,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { send() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Button(send, enabled = enabled) { Text("Move") }
+            if (hidden) OutlinedButton(onPeek, enabled = enabled) { Text("Peek (counts as a miss)") }
+            else OutlinedButton(onHide) { Text("Hide now") }
         }
     }
 }

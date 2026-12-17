@@ -43,6 +43,9 @@ import com.abhinavxt.chessview.data.puzzles.PuzzleRating
 import com.abhinavxt.chessview.data.puzzles.TacticsCardState
 import com.abhinavxt.chessview.data.puzzles.TacticsStats
 import com.abhinavxt.chessview.data.puzzles.cardState
+import com.abhinavxt.chessview.data.database.WoodpeckerCycleEntity
+import com.abhinavxt.chessview.data.puzzles.woodpeckerSummary
+import com.abhinavxt.chessview.ui.viewmodel.WOODPECKER_SIZE
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 import com.abhinavxt.chessview.ui.components.plural
 import com.abhinavxt.chessview.ui.theme.Numeric
@@ -58,7 +61,7 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 @Composable
 fun PuzzlesScreen(
     vm: PuzzlesViewModel, tactics: TacticsViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit,
-    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit, onBlunderCheck: () -> Unit,
+    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onWoodpecker: () -> Unit, onBlindfold: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit, onBlunderCheck: () -> Unit,
     openingDue: Int = 0, onReviewOpenings: () -> Unit = {},
 ) {
     val stats by vm.stats.collectAsStateWithLifecycle()
@@ -72,6 +75,7 @@ fun PuzzlesScreen(
     val myDue by vm.dueReviews.collectAsStateWithLifecycle()
     val tDue by tactics.dueCount.collectAsStateWithLifecycle(0)
     val tRating by tactics.ratingFlow.collectAsStateWithLifecycle()
+    val wpCycles by tactics.woodpecker.collectAsStateWithLifecycle(emptyList())
     LaunchedEffect(Unit) { vm.onTabShown() }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Puzzles", style = MaterialTheme.typography.titleLarge) }, actions = playerMenu) }) { padding ->
@@ -87,7 +91,8 @@ fun PuzzlesScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
             if (myDue + tDue + openingDue > 0) item { ReviewDueCard(myDue, tDue, openingDue, { vm.startReview(onStartSession) }, onReviewTactics, onReviewOpenings) }
-            item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, tactics::retryImport) }
+            item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, onBlindfold, tactics::retryImport) }
+            if (cardState(importState) == TacticsCardState.Ready) item { WoodpeckerCard(wpCycles, onWoodpecker, tactics::newWoodpeckerSet) }
             item {
                 CardBox {
                     Text("Blunder check", style = MaterialTheme.typography.titleMedium)
@@ -136,9 +141,34 @@ private fun ReviewDueCard(mine: Int, tactics: Int, openings: Int, onMine: () -> 
 }
 
 @Composable
+private fun WoodpeckerCard(cycles: List<WoodpeckerCycleEntity>, onStart: () -> Unit, onNewSet: () -> Unit) {
+    val last = cycles.lastOrNull()
+    val finished = last != null && last.done >= last.puzzleIds.split(' ').size
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Start a new set?") },
+        text = { Text("This picks $WOODPECKER_SIZE new puzzles and starts again at cycle 1. Your cycle times stay in the old set only.") },
+        confirmButton = { Button({ confirm = false; onNewSet() }) { Text("New set") } },
+        dismissButton = { OutlinedButton({ confirm = false }) { Text("Cancel") } },
+    )
+    CardBox {
+        Text("Woodpecker", style = MaterialTheme.typography.titleMedium)
+        Text(
+            woodpeckerSummary(cycles) ?: "$WOODPECKER_SIZE puzzles near your rating, solved again and again, faster each cycle.",
+            style = MaterialTheme.typography.bodyMedium.merge(Numeric),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Button(onStart) { Text(if (last == null) "Start" else if (finished) "Next cycle" else "Continue") }
+            if (cycles.size > 1 || finished) OutlinedButton({ confirm = true }) { Text("New set") }
+        }
+    }
+}
+
+@Composable
 private fun TacticsCard(
     state: TacticsCardState, stats: TacticsStats?, rating: PuzzleRating,
-    onStart: () -> Unit, onThemes: () -> Unit, onRetry: () -> Unit,
+    onStart: () -> Unit, onThemes: () -> Unit, onBlindfold: () -> Unit, onRetry: () -> Unit,
 ) {
     CardBox {
         Text("Tactics", style = MaterialTheme.typography.titleMedium)
@@ -164,6 +194,7 @@ private fun TacticsCard(
             TacticsCardState.Ready -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 Button(onStart) { Text("Start") }
                 OutlinedButton(onThemes) { Text("Train by theme") }
+                OutlinedButton(onBlindfold) { Text("Blindfold") }
             }
         }
         Text("Puzzles from the Lichess open database (CC0).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
