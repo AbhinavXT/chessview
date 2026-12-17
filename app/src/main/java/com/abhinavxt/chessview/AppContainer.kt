@@ -55,6 +55,8 @@ class AppContainer(context: Context) {
     private val database = AppDatabase.create(context)
     val gameDao = database.gameDao()
     val lessonDao = database.lessonDao()
+    val openingCardDao = database.openingCardDao()
+    val woodpeckerDao = database.woodpeckerDao()
     val puzzleDao = database.puzzleDao()
     val lichessPuzzleDao = database.lichessPuzzleDao()
     private val chessCom = ChessComClient("ChessView/1 (personal Android app)")
