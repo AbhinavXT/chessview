@@ -32,10 +32,12 @@ sealed interface Route {
     data object Themes : Route
     data object Settings : Route
     data object OpeningExplorer : Route
+    data object OpeningReview : Route
     data class OpeningGames(val family: String, val side: Side) : Route
     data class Lesson(val id: LessonId) : Route
     data object Drills : Route
     data class Drill(val id: String) : Route
+    data object ThreatDrill : Route
 }
 
 internal fun Route.encode(): String = when (this) {
@@ -45,10 +47,12 @@ internal fun Route.encode(): String = when (this) {
     Route.Settings -> "settings"
     is Route.TacticsSession -> "tactics|${theme.orEmpty()}|${mode.name}|${if (blind) 1 else 0}"
     Route.OpeningExplorer -> "explorer"
+    Route.OpeningReview -> "openingreview"
     is Route.OpeningGames -> "opening|${side.name}|$family"
     is Route.Lesson -> "lesson|${id.name}"
     Route.Drills -> "drills"
     is Route.Drill -> "drill|$id"
+    Route.ThreatDrill -> "threat"
 }
 
 internal fun decodeRoute(s: String): Route? {
@@ -60,6 +64,7 @@ internal fun decodeRoute(s: String): Route? {
         "themes" -> Route.Themes
         "settings" -> Route.Settings
         "explorer" -> Route.OpeningExplorer
+        "openingreview" -> Route.OpeningReview
         "tactics" -> s.split('|').let { q ->
             Route.TacticsSession(
                 q.getOrNull(1)?.ifEmpty { null },
@@ -71,6 +76,7 @@ internal fun decodeRoute(s: String): Route? {
         "lesson" -> LessonId.entries.firstOrNull { it.name == p.getOrNull(1) }?.let { Route.Lesson(it) }
         "drills" -> Route.Drills
         "drill" -> p.getOrNull(1)?.let { Route.Drill(it) }
+        "threat" -> Route.ThreatDrill
         else -> null
     }
 }

@@ -21,9 +21,11 @@ class NavigationTest {
             Route.Themes,
             Route.Settings,
             Route.OpeningExplorer,
+            Route.OpeningReview,
             Route.OpeningGames("Sicilian Defense", Side.Black),
             Route.OpeningGames("a|b", Side.White),
             Route.Lesson(com.abhinavxt.chessview.data.learn.LessonId.CLOCK_RESERVE),
+            Route.ThreatDrill,
         )
         routes.forEach { assertEquals(it, decodeRoute(it.encode())) }
     }
