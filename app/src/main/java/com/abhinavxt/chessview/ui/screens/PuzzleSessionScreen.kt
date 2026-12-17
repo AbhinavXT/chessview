@@ -42,7 +42,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.abhinavxt.chessview.ui.components.EMPTY_BOARD_FEN
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -187,10 +186,11 @@ internal fun SessionBoard(
     inputEnabled: Boolean,
     onMove: (String) -> Unit,
     modifier: Modifier,
+    hidePieces: Boolean = false,
     underBoard: @Composable () -> Unit = {},
     panel: @Composable () -> Unit,
 ) {
-    val input = rememberBoardInput(fen, inputEnabled, onMove)
+    val input = rememberBoardInput(fen, inputEnabled && !hidePieces, onMove)
     val board: @Composable (Modifier) -> Unit = { m ->
         ChessBoard(
             fen = fen,
@@ -200,6 +200,8 @@ internal fun SessionBoard(
             selected = input.selected,
             targets = input.targets,
             onSquareTap = input.onTap,
+            hidePieces = hidePieces,
+            finalPosition = false,
         )
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -385,7 +387,7 @@ fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode
                 }
             }
             else -> SessionBoard(
-                fen = if (hide) EMPTY_BOARD_FEN else ui.fen, flipped = ui.flipped, highlight = if (hide) null else ui.highlight,
+                fen = ui.fen, hidePieces = hide, flipped = ui.flipped, highlight = if (hide) null else ui.highlight,
                 inputEnabled = !blind && ui.phase == TPhase.ASK && !ui.locked,
                 onMove = vm::submit, modifier = Modifier.padding(padding),
             ) {

@@ -275,6 +275,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val vFens = remember(v, baseFen) { v?.fens(baseFen).orEmpty() }
     val showFen = if (v == null) rs.fen else if (v.idx < 0) baseFen else vFens.getOrNull(v.idx) ?: baseFen
     val retryWaiting = retryBase != null && v == null
+    val stepNote = if (retryWaiting && guessAt == retryBase) "Your move: find a better move here." else noteText // visible without scrolling to the RetryCard
     val retryAtBase = retryBase != null && (v == null || v.idx < 0) // lines and eval here would give the answer away
     var linesFor by remember { mutableStateOf<String?>(null) } // the position the lines state belongs to
     LaunchedEffect(showFen, row?.pv, g.entity.id, rs.plies.isNotEmpty(), v != null, retryAtBase) {
@@ -506,7 +507,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = Spacing.s)) {
                     PlayerStrip(g.side.other(), g.opponent, g.opponentRating, oppAcc)
                     PlayerStrip(g.side, me, g.myRating, myAcc)
-                    StepControls(rs, keys, filter, settings::setKeyFilter, noteText, v, onVariationStep, stepTo, guessOn, settings::setGuessFirst)
+                    StepControls(rs, keys, filter, settings::setKeyFilter, stepNote, v, onVariationStep, stepTo, guessOn, settings::setGuessFirst)
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) { cards(true) }
                 }
             }
@@ -520,7 +521,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                     PlayerStrip(g.side, me, g.myRating, myAcc)
                 }
                 if (sans.isNotEmpty()) MoveStrip(sans, rs.cur - 1, Modifier.padding(vertical = Spacing.xs), labels) { rs.onSelect(it + 1) }
-                StepControls(rs, keys, filter, settings::setKeyFilter, noteText, v, onVariationStep, stepTo, guessOn, settings::setGuessFirst)
+                StepControls(rs, keys, filter, settings::setKeyFilter, stepNote, v, onVariationStep, stepTo, guessOn, settings::setGuessFirst)
                 LazyColumn(Modifier.weight(1f), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(Spacing.m)) { cards(false) }
             }
         }

@@ -91,7 +91,7 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit) {
             val guess by settings.guessFirst.collectAsStateWithLifecycle()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Guess before reveal", style = MaterialTheme.typography.bodyLarge)
+                    Text("Guess before reveal (game review)", style = MaterialTheme.typography.bodyLarge)
                     Text("Stepping through a game stops before your mistakes so you can find a better move first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(guess, onCheckedChange = settings::setGuessFirst)
