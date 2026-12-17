@@ -141,4 +141,23 @@ class MigrationTest {
         db.execSQL("DELETE FROM games WHERE id = 1")
         db.query("SELECT COUNT(*) FROM lesson_results").use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
     }
+
+    @Test fun migrate8To9KeepsPuzzleProgressAndAddsM16Tables() {
+        helper.createDatabase("migration-test-9", 8).apply {
+            execSQL(
+                "INSERT INTO games VALUES (1,'https://www.chess.com/game/live/1','1. e4 e5',1700000000,'rapid','600','chess',1," +
+                    "'start','end','2im2im',1200,'win','opp',1180,'checkmated',NULL,NULL,'arch',1700000100)",
+            )
+            execSQL("INSERT INTO puzzles VALUES (1,1,'fen','e2e4','blunder',0.3,'d2d4','d2d4','d2d4 d7d5',1700000200,3,2,'FAILED',1700000250,2,1700000900,'FORK','MIDDLEGAME','HUNG_PIECE','CARELESS')")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate("migration-test-9", 9, true)
+        db.query("SELECT attempts, failures, lastResult, box, dueAt FROM puzzles").use {
+            it.moveToFirst(); assertEquals(3, it.getInt(0)); assertEquals(2, it.getInt(1)); assertEquals("FAILED", it.getString(2))
+            assertEquals(2, it.getInt(3)); assertEquals(1700000900L, it.getLong(4))
+        }
+        for (t in listOf("opening_cards", "woodpecker_cycles")) {
+            db.query("SELECT COUNT(*) FROM $t").use { it.moveToFirst(); assertEquals(t, 0, it.getInt(0)) }
+        }
+    }
 }
