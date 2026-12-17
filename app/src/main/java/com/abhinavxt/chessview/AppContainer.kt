@@ -13,6 +13,8 @@ import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.learn.FocusNotifier
 import com.abhinavxt.chessview.data.learn.gamesToAutoAnalyse
 import com.abhinavxt.chessview.data.learn.shouldNotify
+import com.abhinavxt.chessview.data.insights.lossStreak
+import com.abhinavxt.chessview.data.insights.toMyGames
 import com.abhinavxt.chessview.data.learn.LessonBackfill
 import com.abhinavxt.chessview.data.learn.LessonEvaluator
 import androidx.room.withTransaction
@@ -139,6 +141,20 @@ class AppContainer(context: Context) {
                 if (games.isNotEmpty() && analysisHost.batch.value != null) Log.i("AutoAnalyse", "Batch already running; skipped ${games.size} new games")
                 else if (games.isNotEmpty()) analysisHost.startBatch(games) // the batch skips a game that is already running manually
             } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("AutoAnalyse", "Failed", e) }
+        }
+    }
+
+    /** After an import: auto-analyse, then remind the owner to rest after a losing run. */
+    fun afterImport(username: String, importStarted: Long) {
+        autoAnalyse(username, importStarted)
+        if (!username.equals(OWNER, true)) return
+        appScope.launch {
+            try {
+                val games = gameDao.observeGames(OWNER).first().take(20).toMyGames(OWNER) // shortcut: loads every game, then keeps 20; add a LIMIT query if imports feel slow
+                val n = lossStreak(games, System.currentTimeMillis() / 1000, prefs.getLong("stoploss.lastNudged", 0L)) ?: return@launch
+                prefs.edit().putLong("stoploss.lastNudged", games[n - 1].endTime).apply()
+                focusNotifier.stopLoss(n)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("StopLoss", "Failed", e) }
         }
     }
 
