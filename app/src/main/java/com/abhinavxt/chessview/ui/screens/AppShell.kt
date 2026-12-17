@@ -42,6 +42,9 @@ import com.abhinavxt.chessview.ui.viewmodel.DrillViewModel
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.LearnViewModel
 import com.abhinavxt.chessview.ui.viewmodel.OpeningExplorerViewModel
+import com.abhinavxt.chessview.ui.viewmodel.OpeningReviewViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.abhinavxt.chessview.ChessViewApp
 import com.abhinavxt.chessview.ui.viewmodel.ImportUiState
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.ThreatDrillViewModel
@@ -77,6 +80,11 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
         PlayerDialog.None -> {}
     }
 
+    val opening: OpeningReviewViewModel = viewModel(factory = (LocalContext.current.applicationContext as ChessViewApp).container.openingReviewFactory)
+    val openingDue by opening.dueCount.collectAsStateWithLifecycle()
+    val inOpening = nav.current is Route.OpeningReview
+    LaunchedEffect(nav.tab, nav.current == null) { opening.refresh() } // "due" is relative to now
+    LaunchedEffect(inOpening) { if (!inOpening) opening.end() } // leaving the session discards it
     val inTactics = nav.current is Route.TacticsSession
     LaunchedEffect(inTactics) { if (!inTactics) tactics.end() } // leaving the session discards it
 
@@ -122,6 +130,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                 is Route.Drill -> DrillScreen(drills, r.id, onBack = { nav.back() })
                 Route.ThreatDrill -> ThreatDrillScreen(threat, onBack = { nav.back() })
                 is Route.Game -> androidx.compose.runtime.key(r) { GameDetailScreen(vm, settings, r.url, r.ply, onBack = { nav.back() }) }
+                Route.OpeningReview -> OpeningReviewScreen(opening, openGameAt, onBack = { nav.back() })
                 Route.PuzzleSession -> PuzzleSessionScreen(puzzles, openGameAt, onBack = { nav.back() })
                 is Route.TacticsSession -> {
                     val context = LocalContext.current
@@ -140,9 +149,9 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                     when (nav.tab) {
                         Tab.Games -> GamesScreen(vm, playerMenu, openGame)
                         Tab.Stats -> StatsScreen(vm, playerMenu, openGame)
-                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onReviewTactics = { nav.push(Route.TacticsSession(null, TacticsMode.REVIEW)) }, onThemes = { nav.push(Route.Themes) }, onTrainTheme = { nav.push(Route.TacticsSession(it)) }, onBlunderCheck = { nav.push(Route.ThreatDrill) })
+                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onReviewTactics = { nav.push(Route.TacticsSession(null, TacticsMode.REVIEW)) }, onThemes = { nav.push(Route.Themes) }, onTrainTheme = { nav.push(Route.TacticsSession(it)) }, onBlunderCheck = { nav.push(Route.ThreatDrill) }, openingDue = openingDue, onReviewOpenings = { nav.push(Route.OpeningReview) })
                         Tab.Learn -> LearnScreen(learn, playerMenu, openGameAtPly, onLesson = { nav.push(Route.Lesson(it)) }, onExplorer = { nav.push(Route.OpeningExplorer) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) }, onDrills = { nav.push(Route.Drills) })
-                        Tab.Openings -> OpeningsScreen(vm, playerMenu, onExplore = { nav.push(Route.OpeningExplorer) }) { family, side -> nav.push(Route.OpeningGames(family, side)) }
+                        Tab.Openings -> OpeningsScreen(vm, playerMenu, onExplore = { nav.push(Route.OpeningExplorer) }, onOpenOpening = { family, side -> nav.push(Route.OpeningGames(family, side)) }, openingDue = openingDue, onReview = { nav.push(Route.OpeningReview) })
                     }
                 }
             }
