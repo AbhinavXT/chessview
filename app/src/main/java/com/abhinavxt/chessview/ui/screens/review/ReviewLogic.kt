@@ -84,6 +84,9 @@ internal fun keyMoments(classes: List<Classification?>, mySideWhite: Boolean, fi
 /** The key moment after ([dir] > 0) or before the board ply [cur]; null at the ends. */
 internal fun nextKey(list: List<Int>, cur: Int, dir: Int): Int? = if (dir > 0) list.firstOrNull { it > cur } else list.lastOrNull { it < cur }
 
+/** First position index in [from, to) holding one of my flawed moves I have not yet guessed; null if none. */
+internal fun guessStop(from: Int, to: Int, mineFlaw: (Int) -> Boolean, guessed: Set<Int>): Int? = (from until to).firstOrNull { mineFlaw(it) && it !in guessed }
+
 /** "Blunder", "Miss": a classification's singular name. */
 internal fun className(c: Classification) = c.name.lowercase().replaceFirstChar { it.uppercase() }
 

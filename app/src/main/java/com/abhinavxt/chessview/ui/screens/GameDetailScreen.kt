@@ -69,6 +69,7 @@ import com.abhinavxt.chessview.ui.screens.review.runProgress
 import com.abhinavxt.chessview.ui.screens.review.moveLabel
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -138,6 +139,7 @@ import com.abhinavxt.chessview.data.analysis.Insight
 import com.abhinavxt.chessview.data.analysis.insight
 import com.abhinavxt.chessview.ui.screens.review.KeyFilter
 import com.abhinavxt.chessview.ui.screens.review.className
+import com.abhinavxt.chessview.ui.screens.review.guessStop
 import com.abhinavxt.chessview.ui.screens.review.indexInClass
 import com.abhinavxt.chessview.ui.screens.review.keyMoments
 import com.abhinavxt.chessview.ui.screens.review.nextKey
@@ -223,6 +225,9 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val n = review?.plies?.size ?: 0
     var variation by rememberSaveable(g.url, stateSaver = VariationSaver) { mutableStateOf<Variation?>(null) }
     var retryBase by rememberSaveable(g.url) { mutableStateOf<Int?>(null) } // set while a Retry is open
+    var guessed by rememberSaveable(g.url) { mutableStateOf(emptySet<Int>()) } // positions already guessed (or skipped)
+    var guessAt by rememberSaveable(g.url) { mutableStateOf<Int?>(null) } // the position the guess prompt stopped at
+    val guessOn by settings.guessFirst.collectAsStateWithLifecycle()
     val focusData by remember(me) { vm.focusData(me) }.collectAsStateWithLifecycle(null)
     // Any main-line choice (strip, list, graph, steps, key moments) leaves the side line.
     val rs = ReviewState(g, review, (sel ?: n).coerceIn(0, n), { variation = null; retryBase = null; sel = it.coerceIn(0, n) }, onAnalyse)
@@ -253,6 +258,11 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val noteText = note?.takeIf { it.third == rs.cur }?.let { (c, w, p) -> indexInClass(labels, w, c, p)?.let { "${className(c)} ${it.first} of ${it.second}" } }
     val onClass: (Classification, Boolean) -> Unit = { c, w -> nextOfClass(labels, w, c, rs.cur)?.let { rs.onSelect(it); note = Triple(c, w, it) } }
     val lastClass = labels.getOrNull(rs.cur - 1)
+    // Next move / Next key moment: stop before my own flaw that the step would reveal and open the retry there. Direct jumps never come through here.
+    val stepTo: (Int) -> Unit = { t ->
+        val p = if (guessOn && v == null) guessStop(rs.cur, t + 1, { i -> (i % 2 == 0) == (g.side == Side.White) && labels.getOrNull(i) in RETRYABLE }, guessed) else null
+        if (p == null) rs.onSelect(t) else { rs.onSelect(p); retryBase = p; guessAt = p; guessed = guessed + p }
+    }
 
     // Live engine lines for the position on the board; the stored row is shown until the search returns.
     val linesState by vm.linesState.collectAsStateWithLifecycle()
@@ -427,7 +437,8 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
             item {
                 val b = retryBase ?: 0
                 RetryCard(
-                    "Find a better move than ${moveLabel(b, sans.getOrNull(b) ?: "")}${labelGlyph(labels.getOrNull(b)) ?: ""}", null, false, false, null,
+                    guessAt.takeIf { it == b }?.let { "You played a ${labels.getOrNull(b)?.let(::className)?.lowercase() ?: "weak move"} here. Find a better move." }
+                        ?: "Find a better move than ${moveLabel(b, sans.getOrNull(b) ?: "")}${labelGlyph(labels.getOrNull(b)) ?: ""}", null, false, false, null,
                     onShowBest = { open(b, engineVariation(b, rs.fen, pvOf(byPly[b]), LineSource.ENGINE_BEST)) }, onBack = { rs.onSelect(b + 1) },
                 )
             }
@@ -489,7 +500,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                 Column(Modifier.weight(1f).fillMaxHeight().padding(top = Spacing.s)) {
                     PlayerStrip(g.side.other(), g.opponent, g.opponentRating, oppAcc)
                     PlayerStrip(g.side, me, g.myRating, myAcc)
-                    StepControls(rs, keys, filter, settings::setKeyFilter, noteText, v, onVariationStep)
+                    StepControls(rs, keys, filter, settings::setKeyFilter, noteText, v, onVariationStep, stepTo, guessOn, settings::setGuessFirst)
                     LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) { cards(true) }
                 }
             }
@@ -503,7 +514,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                     PlayerStrip(g.side, me, g.myRating, myAcc)
                 }
                 if (sans.isNotEmpty()) MoveStrip(sans, rs.cur - 1, Modifier.padding(vertical = Spacing.xs), labels) { rs.onSelect(it + 1) }
-                StepControls(rs, keys, filter, settings::setKeyFilter, noteText, v, onVariationStep)
+                StepControls(rs, keys, filter, settings::setKeyFilter, noteText, v, onVariationStep, stepTo, guessOn, settings::setGuessFirst)
                 LazyColumn(Modifier.weight(1f), contentPadding = pad, verticalArrangement = Arrangement.spacedBy(Spacing.m)) { cards(false) }
             }
         }
@@ -512,7 +523,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, onFilter: (String) -> Unit, note: String?, v: Variation?, onVariationStep: (Int) -> Unit) {
+private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, onFilter: (String) -> Unit, note: String?, v: Variation?, onVariationStep: (Int) -> Unit, stepTo: (Int) -> Unit, guessOn: Boolean, onGuess: (Boolean) -> Unit) {
     val n = rs.plies.size
     if (n == 0) return
     note?.let { Text(it, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
@@ -521,10 +532,11 @@ private fun StepControls(rs: ReviewState, keys: List<Int>, filter: KeyFilter, on
         StepButton("\u23EE", "First move", rs.cur > 0) { rs.onSelect(0) }
         StepButton("\u2605\u25C0", "Previous key moment", prevKey != null) { prevKey?.let(rs.onSelect) }
         StepButton("\u25C0", "Previous move", rs.cur > 0 || v != null) { if (v != null) onVariationStep(-1) else rs.onSelect(rs.cur - 1) }
-        StepButton("\u25B6", "Next move", if (v != null) v.idx < v.ucis.lastIndex else rs.cur < n) { if (v != null) onVariationStep(1) else rs.onSelect(rs.cur + 1) }
-        StepButton("\u25B6\u2605", "Next key moment", nextKey != null) { nextKey?.let(rs.onSelect) }
+        StepButton("\u25B6", "Next move", if (v != null) v.idx < v.ucis.lastIndex else rs.cur < n) { if (v != null) onVariationStep(1) else stepTo(rs.cur + 1) }
+        StepButton("\u25B6\u2605", "Next key moment", nextKey != null) { nextKey?.let(stepTo) }
         StepButton("\u23ED", "Last move", rs.cur < n) { rs.onSelect(n) }
     }
+    if (rs.rows.isNotEmpty()) Row(Modifier.fillMaxWidth(), Arrangement.Center) { FilterChip(guessOn, { onGuess(!guessOn) }, { Text("Guess first") }) }
     if (rs.rows.isNotEmpty()) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.l)) {
         KeyFilter.entries.forEachIndexed { i, f ->
             SegmentedButton(filter == f, { onFilter(f.name) }, modifier = Modifier.heightIn(min = 48.dp), shape = SegmentedButtonDefaults.itemShape(i, KeyFilter.entries.size), icon = {}, label = { Text(f.name, maxLines = 1) })
