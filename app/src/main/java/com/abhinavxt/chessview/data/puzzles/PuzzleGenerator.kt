@@ -4,6 +4,7 @@ import com.abhinavxt.chessview.data.analysis.PuzzleRules
 import com.abhinavxt.chessview.data.analysis.summarise
 import com.abhinavxt.chessview.data.database.AnalysisDao
 import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.database.OpeningCardDao
 import com.abhinavxt.chessview.data.database.PuzzleDao
 import com.abhinavxt.chessview.data.database.PuzzleEntity
 import com.abhinavxt.chessview.engine.EngineCrashedException
@@ -17,6 +18,7 @@ class PuzzleGenerator(
     private val lines: suspend (fen: String) -> List<EngineEval>, // engine.analyseLines(fen, PuzzleRules.LINES)
     private val now: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    private val openingCards: OpeningCardDao? = null, // null = no opening cards (tests)
 ) {
     /** Idempotent. Throws on a repeated engine crash; nothing is written until every candidate is done. */
     suspend fun generate(game: GameEntity) {
@@ -44,6 +46,14 @@ class PuzzleGenerator(
         }
         log("game ${game.id}: ${candidates.size} candidates, ${fresh.size} kept")
         puzzleDao.replaceForGame(game.id, fresh)
+        openingCards?.let { dao ->
+            // insertNew then updateContent: a repeat run refreshes the content but never resets box or dueAt.
+            for (me in tracked().filter { it.lowercase() in on }) {
+                val c = openingCard(game, plies, me, phases, now()) ?: continue
+                dao.insertNew(listOf(c))
+                dao.updateContent(c.username, c.fen, c.path, c.played, c.accepted, c.classification, c.gameId, c.ply)
+            }
+        }
     }
 
     /** Every game with a completed analysis; a failing game is logged and skipped. */

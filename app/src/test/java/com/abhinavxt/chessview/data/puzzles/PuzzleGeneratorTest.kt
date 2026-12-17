@@ -2,6 +2,8 @@ package com.abhinavxt.chessview.data.puzzles
 
 import com.abhinavxt.chessview.data.database.AnalysisDao
 import com.abhinavxt.chessview.data.database.GameEntity
+import com.abhinavxt.chessview.data.database.OpeningCardDao
+import com.abhinavxt.chessview.data.database.OpeningCardEntity
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.database.PuzzleDao
 import com.abhinavxt.chessview.data.database.PuzzleEntity
@@ -175,5 +177,30 @@ class PuzzleGeneratorTest {
         gen.backfill(listOf(game, g2, g3))
         // game 1 failed (nothing written), game 2 skipped, game 3 generated
         assertEquals(1, db.writes)
+    }
+
+    private class FakeCards : OpeningCardDao {
+        val rows = mutableMapOf<Pair<String, String>, OpeningCardEntity>()
+        override suspend fun due(now: Long, username: String, limit: Int) = TODO()
+        override fun observeDueCount(now: Long, username: String) = TODO()
+        override suspend fun recordResult(username: String, fen: String, failed: Int, result: String, now: Long, box: Int, dueAt: Long) = TODO()
+        override suspend fun insertNew(cards: List<OpeningCardEntity>) { cards.forEach { rows.putIfAbsent(it.username to it.fen, it) } }
+        override suspend fun updateContent(username: String, fen: String, path: String, played: String, accepted: String, classification: String, gameId: Long, ply: Int) {
+            rows[username to fen]?.let { rows[username to fen] = it.copy(path = path, played = played, accepted = accepted, classification = classification, gameId = gameId, ply = ply) }
+        }
+    }
+
+    @Test fun openingCardIsKeptOncePerPositionAndRegenerationKeepsProgress() = runBlocking {
+        val cards = FakeCards()
+        val gen = PuzzleGenerator(FakeAnalysis(plies), FakePuzzles(), { setOf("2im2im") }, { unique }, openingCards = cards)
+        gen.generate(game)
+        assertEquals(1, cards.rows.size)
+        val key = "2im2im" to start
+        cards.rows[key] = cards.rows.getValue(key).copy(box = 3, dueAt = 99, attempts = 2)
+        gen.generate(game.copy(id = 7)) // same position from another game
+        val c = cards.rows.getValue(key)
+        assertEquals(1, cards.rows.size)
+        assertEquals(7L, c.gameId)
+        assertEquals(3, c.box); assertEquals(99L, c.dueAt); assertEquals(2, c.attempts)
     }
 }

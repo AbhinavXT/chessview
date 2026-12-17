@@ -184,7 +184,7 @@ class AppContainer(context: Context) {
     val puzzleGenerator by lazy {
         PuzzleGenerator(
             database.analysisDao(), database.puzzleDao(), { playerRepository.players().first().toSet() },
-            { engine.analyseLines(it, PuzzleRules.LINES) }, log = { Log.i("PuzzleGenerator", it) },
+            { engine.analyseLines(it, PuzzleRules.LINES) }, log = { Log.i("PuzzleGenerator", it) }, openingCards = openingCardDao,
         )
     }
 
