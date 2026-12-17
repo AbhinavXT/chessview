@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abhinavxt.chessview.data.database.LessonResultEntity
 import com.abhinavxt.chessview.data.learn.Example
 import com.abhinavxt.chessview.data.learn.Practice
+import com.abhinavxt.chessview.data.learn.drillById
 import com.abhinavxt.chessview.data.learn.decodeEvidence
 import com.abhinavxt.chessview.ui.components.BackTopBar
 import com.abhinavxt.chessview.ui.components.ChessBoard
@@ -77,7 +78,7 @@ internal fun ResultDots(results: List<LessonResultEntity>, opponents: Map<Long, 
 @Composable
 fun LessonScreen(
     vm: LearnViewModel, id: com.abhinavxt.chessview.data.learn.LessonId,
-    openGameAt: (String, Int?) -> Unit, onTheme: (String) -> Unit, onExplorer: () -> Unit, onBack: () -> Unit,
+    openGameAt: (String, Int?) -> Unit, onTheme: (String) -> Unit, onExplorer: () -> Unit, onDrill: (String) -> Unit, onBack: () -> Unit,
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
@@ -117,13 +118,14 @@ fun LessonScreen(
                     }
                 }
             }
-            val practice = l.practice.filter { it !is Practice.Drill }
+            val practice = l.practice
             if (practice.any { it !is Practice.YourExamples }) item {
                 Box2("Practice") {
                     practice.forEach { pr ->
                         when (pr) {
                             is Practice.LichessTheme -> OutlinedButton({ onTheme(pr.theme) }) { Text(pr.label) }
                             Practice.RepertoireDrill -> OutlinedButton(onExplorer) { Text("Opening explorer") }
+                            is Practice.Drill -> drillById(pr.drillId)?.let { OutlinedButton({ onDrill(it.id) }) { Text("Drill: ${it.title}") } }
                             else -> {}
                         }
                     }

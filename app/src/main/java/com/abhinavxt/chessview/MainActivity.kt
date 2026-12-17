@@ -29,6 +29,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.abhinavxt.chessview.ui.screens.AppShell
 import com.abhinavxt.chessview.ui.theme.ChessviewTheme
+import com.abhinavxt.chessview.ui.viewmodel.DrillViewModel
 import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.LearnViewModel
 import com.abhinavxt.chessview.ui.viewmodel.OpeningExplorerViewModel
@@ -71,6 +72,10 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { LearnViewModel(container.lessonDao, container.playerRepository.active, onFocusActivated = ::requestNotifications) } }
     }
 
+    private val drillViewModel: DrillViewModel by viewModels {
+        viewModelFactory { initializer { DrillViewModel(container.engineLines) } }
+    }
+
     /** The review a tapped focus notification asks for; AppShell opens it and clears it. */
     private val openRequest = mutableStateOf<Route.Game?>(null)
 
@@ -104,7 +109,7 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
                 )
             }
-            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, learnViewModel, settings, openRequest.value) { openRequest.value = null } }
+            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, learnViewModel, drillViewModel, settings, openRequest.value) { openRequest.value = null } }
         }
     }
 

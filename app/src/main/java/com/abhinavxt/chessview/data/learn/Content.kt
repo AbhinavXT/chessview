@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.data.learn
 
+import com.abhinavxt.chessview.data.learn.Practice.Drill
 import com.abhinavxt.chessview.data.learn.Practice.LichessTheme
 import com.abhinavxt.chessview.data.learn.Practice.RepertoireDrill
 import com.abhinavxt.chessview.data.learn.Practice.YourExamples
@@ -155,7 +156,7 @@ val LESSONS: List<Lesson> = listOf(
         ),
         "From the first position with no queens we look at your first 8 moves. Your king should reach the centre " +
             "(c3 to f6), your fourth rank or beyond, or a square next to an enemy pawn.",
-        listOf(LichessTheme("pawnEndgame", "Pawn endgames"), LichessTheme("rookEndgame", "Rook endgames"), YourExamples),
+        listOf(LichessTheme("pawnEndgame", "Pawn endgames"), LichessTheme("rookEndgame", "Rook endgames"), Drill("kpk-win"), Drill("outside"), Drill("lucena"), YourExamples),
         listOf(Example("8/8/4k3/5p2/8/8/5PK1/8 w - - 0 1",
             "The black king is already in the middle. Bring the white king to the centre too.", "g2f3")),
         3,
@@ -200,7 +201,7 @@ val LESSONS: List<Lesson> = listOf(
         "We look for one of these endings in your game: king and pawn against king, king and rook against king or with a pawn each, " +
             "or king and queen against king. We compare how it ended with what it should be. It rarely comes up, " +
             "so Didn't come up is normal.",
-        listOf(LichessTheme("pawnEndgame", "Pawn endgames"), LichessTheme("rookEndgame", "Rook endgames"), YourExamples),
+        listOf(LichessTheme("pawnEndgame", "Pawn endgames"), LichessTheme("rookEndgame", "Rook endgames"), Drill("kqk"), Drill("krk"), Drill("kpk-draw"), Drill("philidor"), YourExamples),
         listOf(Example("7k/8/6K1/8/8/8/8/R7 w - - 0 1",
             "King and rook against king. The king takes away the escape squares, the rook finishes it.", "a1a8")),
         3,
