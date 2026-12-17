@@ -463,10 +463,10 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
         }
         summary?.let { s ->
             item {
-                val turning = s.turningPoints.map { i ->
+                val turning = remember(byPly, s.turningPoints, labels, sans) { s.turningPoints.map { i ->
                     Triple(i + 1, moveLabel(i, sans.getOrNull(i) ?: "") + (labelGlyph(labels.getOrNull(i))?.let { " $it" } ?: ""),
                         byPly[i]?.let { b -> byPly[i + 1]?.let { a -> headline(b, a, labels.getOrNull(i)) } })
-                }
+                } }
                 SummaryCard(s, g.side == Side.White, turning, bookText, rs.onSelect, onClass)
             }
         }

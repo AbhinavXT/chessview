@@ -64,6 +64,12 @@ class TacticsTest {
         assertEquals(emptyList<Char>() to emptyList<Char>(), capturedBy(fen, listOf("e1e9"), 4))
     }
 
+    @Test fun capturedByEnPassantPromotionAndBlackFirst() {
+        assertEquals(emptyList<Char>() to listOf('P'), capturedBy("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1", listOf("e5d6", "e8d8", "e1e2"), 3))
+        assertEquals(emptyList<Char>() to listOf('R'), capturedBy("r3k3/1P6/8/8/8/8/8/4K3 w - - 0 1", listOf("b7a8q", "e8d7", "e1e2"), 3))
+        assertEquals(listOf('P') to listOf('R'), capturedBy("4k3/8/8/8/3p4/4R3/8/4K3 b - - 0 1", listOf("d4e3", "e1e2", "e8d8"), 3))
+    }
+
     @Test fun swingForBlack() {
         assertEquals(-4, materialSwing("4r1k1/8/6b1/8/4P3/8/8/4R1K1 b - - 0 1", listOf("e8e4", "e1e4", "g8f8"), 4))
     }

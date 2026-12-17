@@ -74,11 +74,18 @@ private fun material(swing: Int) = when (swing) {
 private fun article(c: Char) = "a ${NAMES.getValue(c)}"
 
 /** "your queen for a rook" when both sides captured in the first four plies of [line], else null. */
-private fun trade(fen: String, line: List<String>): String? {
+internal fun trade(fen: String, line: List<String>): String? {
     val (lost, took) = capturedBy(fen, line, 4)
     if (lost.isEmpty() || took.isEmpty()) return null
-    return "your " + lost.joinToString(" and ") { NAMES.getValue(it) } + " for " + took.joinToString(" and ", transform = ::article)
+    // Equal pieces are grouped: "two pawns"; a single piece takes the article only on the winning side.
+    fun group(l: List<Char>, a: Boolean) = l.groupingBy { it }.eachCount().entries.joinToString(" and ") { (c, n) ->
+        val name = NAMES.getValue(c)
+        if (n > 1) "${COUNT.getOrElse(n) { "$n" }} ${name}s" else if (a) article(c) else name
+    }
+    return "your " + group(lost, false) + " for " + group(took, true)
 }
+
+private val COUNT = listOf("", "one", "two", "three", "four", "five", "six", "seven", "eight")
 
 val CAUSE_LABEL = mapOf(
     Cause.HUNG_PIECE to "Hung piece", Cause.IGNORED_THREAT to "Ignored a threat", Cause.LAST_MOVE_BLINDNESS to "Missed the last move",
@@ -88,8 +95,8 @@ val CAUSE_LABEL = mapOf(
 /** One plain-language line for a flawed move: [explain]'s text, else the cause label plus the trade, else null (not a flaw or nothing to say). */
 fun headline(before: PlyAnalysisEntity, after: PlyAnalysisEntity, cls: Classification?): String? {
     if (cls == null || !cls.isFlaw) return null
-    val i = insight(null, before, after, cls, null, null)
     safe { explain(before, after, cls) }?.let { return it.text + "." }
+    val i = insight(null, before, after, cls, null, null)
     val label = CAUSE_LABEL[i.cause] ?: return null
     val t = safe { trade(before.fen, listOf(before.move!!) + i.refutation) }
     return if (t != null) "$label: $t" else label

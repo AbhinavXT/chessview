@@ -173,6 +173,11 @@ class InsightTest {
         assertNull(headline(before, after, null))
     }
 
+    @Test fun tradeGroupsEqualPieces() {
+        assertEquals("your rook for two pawns", trade("4k3/8/1p6/p7/8/1N6/8/R3K3 w - - 0 1", listOf("a1a5", "b6a5", "b3a5")))
+        assertNull(trade("4k3/8/1p6/p7/8/1N6/8/R3K3 w - - 0 1", listOf("a1a5")))
+    }
+
     @Test fun notAFlawGivesNothing() {
         val i = run("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", "a1a8", best = "a1a8", cls = Classification.BEST)
         assertNull(i.cause); assertTrue(i.lines.isEmpty()); assertNull(i.tip)
