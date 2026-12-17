@@ -47,13 +47,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.abhinavxt.chessview.ChessViewApp
 import com.abhinavxt.chessview.ui.viewmodel.ImportUiState
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
+import com.abhinavxt.chessview.ui.viewmodel.ThreatDrillViewModel
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
 import kotlinx.coroutines.launch
 
 private enum class PlayerDialog { None, Add, Manage }
 
 @Composable
-fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel, explorer: OpeningExplorerViewModel, learn: LearnViewModel, drills: DrillViewModel, settings: AppSettings, openRequest: Route.Game? = null, onOpened: () -> Unit = {}, openTab: Tab? = null, onTabOpened: () -> Unit = {}) {
+fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsViewModel, explorer: OpeningExplorerViewModel, learn: LearnViewModel, drills: DrillViewModel, threat: ThreatDrillViewModel, settings: AppSettings, openRequest: Route.Game? = null, onOpened: () -> Unit = {}, openTab: Tab? = null, onTabOpened: () -> Unit = {}) {
     val nav = rememberNavState()
     LaunchedEffect(openTab) { if (openTab != null) { nav.select(openTab); onTabOpened() } }
     LaunchedEffect(openRequest) { if (openRequest != null) { if (nav.current is Route.Game) nav.back(); nav.push(openRequest); onOpened() } }
@@ -127,6 +128,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                 is Route.Lesson -> LessonScreen(learn, r.id, openGameAtPly, onTheme = { nav.push(Route.TacticsSession(it)) }, onExplorer = { nav.push(Route.OpeningExplorer) }, onDrill = { nav.push(Route.Drill(it)) }, onBack = { nav.back() })
                 Route.Drills -> DrillListScreen(onDrill = { nav.push(Route.Drill(it)) }, onBack = { nav.back() })
                 is Route.Drill -> DrillScreen(drills, r.id, onBack = { nav.back() })
+                Route.ThreatDrill -> ThreatDrillScreen(threat, onBack = { nav.back() })
                 is Route.Game -> androidx.compose.runtime.key(r) { GameDetailScreen(vm, settings, r.url, r.ply, onBack = { nav.back() }) }
                 Route.OpeningReview -> OpeningReviewScreen(opening, openGameAt, onBack = { nav.back() })
                 Route.PuzzleSession -> PuzzleSessionScreen(puzzles, openGameAt, onBack = { nav.back() })
@@ -147,7 +149,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                     when (nav.tab) {
                         Tab.Games -> GamesScreen(vm, playerMenu, openGame)
                         Tab.Stats -> StatsScreen(vm, playerMenu, openGame)
-                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onReviewTactics = { nav.push(Route.TacticsSession(null, TacticsMode.REVIEW)) }, onThemes = { nav.push(Route.Themes) }, onTrainTheme = { nav.push(Route.TacticsSession(it)) }, openingDue = openingDue, onReviewOpenings = { nav.push(Route.OpeningReview) })
+                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onReviewTactics = { nav.push(Route.TacticsSession(null, TacticsMode.REVIEW)) }, onThemes = { nav.push(Route.Themes) }, onTrainTheme = { nav.push(Route.TacticsSession(it)) }, onBlunderCheck = { nav.push(Route.ThreatDrill) }, openingDue = openingDue, onReviewOpenings = { nav.push(Route.OpeningReview) })
                         Tab.Learn -> LearnScreen(learn, playerMenu, openGameAtPly, onLesson = { nav.push(Route.Lesson(it)) }, onExplorer = { nav.push(Route.OpeningExplorer) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) }, onDrills = { nav.push(Route.Drills) })
                         Tab.Openings -> OpeningsScreen(vm, playerMenu, onExplore = { nav.push(Route.OpeningExplorer) }, onOpenOpening = { family, side -> nav.push(Route.OpeningGames(family, side)) }, openingDue = openingDue, onReview = { nav.push(Route.OpeningReview) })
                     }

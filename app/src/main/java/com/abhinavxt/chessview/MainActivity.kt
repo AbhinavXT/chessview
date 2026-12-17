@@ -36,6 +36,7 @@ import com.abhinavxt.chessview.ui.viewmodel.LearnViewModel
 import com.abhinavxt.chessview.ui.viewmodel.OpeningExplorerViewModel
 import com.abhinavxt.chessview.ui.viewmodel.PuzzlesViewModel
 import com.abhinavxt.chessview.ui.viewmodel.TacticsViewModel
+import com.abhinavxt.chessview.ui.viewmodel.ThreatDrillViewModel
 
 class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
@@ -77,6 +78,10 @@ class MainActivity : ComponentActivity() {
         viewModelFactory { initializer { DrillViewModel(container.engineLines) } }
     }
 
+    private val threatDrillViewModel: ThreatDrillViewModel by viewModels {
+        viewModelFactory { initializer { ThreatDrillViewModel(container.puzzleDao, container.lichessPuzzleDao, container.playerRepository.active, { container.loadPuzzleRating().display }) } }
+    }
+
     /** The review a tapped focus notification asks for; AppShell opens it and clears it. */
     private val openRequest = mutableStateOf<Route.Game?>(null)
 
@@ -114,7 +119,7 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
                 )
             }
-            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, learnViewModel, drillViewModel, settings, openRequest.value, { openRequest.value = null }, openTab.value) { openTab.value = null } }
+            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, learnViewModel, drillViewModel, threatDrillViewModel, settings, openRequest.value, { openRequest.value = null }, openTab.value) { openTab.value = null } }
         }
     }
 

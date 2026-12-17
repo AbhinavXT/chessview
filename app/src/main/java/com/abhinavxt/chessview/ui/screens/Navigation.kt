@@ -37,6 +37,7 @@ sealed interface Route {
     data class Lesson(val id: LessonId) : Route
     data object Drills : Route
     data class Drill(val id: String) : Route
+    data object ThreatDrill : Route
 }
 
 internal fun Route.encode(): String = when (this) {
@@ -51,6 +52,7 @@ internal fun Route.encode(): String = when (this) {
     is Route.Lesson -> "lesson|${id.name}"
     Route.Drills -> "drills"
     is Route.Drill -> "drill|$id"
+    Route.ThreatDrill -> "threat"
 }
 
 internal fun decodeRoute(s: String): Route? {
@@ -74,6 +76,7 @@ internal fun decodeRoute(s: String): Route? {
         "lesson" -> LessonId.entries.firstOrNull { it.name == p.getOrNull(1) }?.let { Route.Lesson(it) }
         "drills" -> Route.Drills
         "drill" -> p.getOrNull(1)?.let { Route.Drill(it) }
+        "threat" -> Route.ThreatDrill
         else -> null
     }
 }
