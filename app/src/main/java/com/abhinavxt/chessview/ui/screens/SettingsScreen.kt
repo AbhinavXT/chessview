@@ -88,6 +88,14 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit) {
                     if (it && Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                 })
             }
+            val guess by settings.guessFirst.collectAsStateWithLifecycle()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Guess before reveal", style = MaterialTheme.typography.bodyLarge)
+                    Text("Stepping through a game stops before your mistakes so you can find a better move first.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(guess, onCheckedChange = settings::setGuessFirst)
+            }
             Section("About")
             Text("ChessView ${version}".trim(), style = MaterialTheme.typography.bodyMedium)
             Text("Licensed GPL-3. Analysis by Stockfish (sf_19).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
