@@ -141,7 +141,7 @@ class TacticsViewModelTest {
         assertEquals("b2c3", resolve(f, "bxc3"))
         // a lower-case bishop letter is never promoted: with no b-pawn, "bxc3" is rejected
         assertEquals(null, resolve("4k3/8/8/8/8/2n5/8/2B1K3 w - - 0 1", "bxc3"))
-        assertEquals("a1a8", resolve("k7/8/8/8/8/8/8/R3K3 w - - 0 1", "ra8"))
+        assertEquals("a1a8", resolve("7k/8/8/8/8/8/8/R3K3 w - - 0 1", "ra8"))
         val promo = "8/4P1k1/8/8/8/8/8/4K3 w - - 0 1"
         for (t in listOf("e8q", "e8Q", "e8=q", "e8=Q", "e8q+")) assertEquals(t, "e7e8q", resolve(promo, t))
         assertEquals("e7e8n", resolve(promo, "e8n"))

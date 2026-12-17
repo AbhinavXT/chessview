@@ -33,7 +33,7 @@ class OpeningCardDaoTest {
         dao.insertNew(listOf(card("f1")))
         dao.recordResult("me", "f1", failed = 1, result = "FAILED", now = 50, box = 2, dueAt = 99)
         dao.insertNew(listOf(card("f1")))
-        dao.updateContent("me", "f1", "d4 d5", "b2b3", "e2e4", "BLUNDER", 7, 6)
+        dao.updateContent("me", "f1", "d4 d5", "b2b3", "e2e4", "BLUNDER", 7, 6, 0)
         val c = dao.due(1000, "me", 10).single()
         assertEquals(1, c.attempts); assertEquals(1, c.failures); assertEquals("FAILED", c.lastResult)
         assertEquals(2, c.box); assertEquals(99L, c.dueAt)

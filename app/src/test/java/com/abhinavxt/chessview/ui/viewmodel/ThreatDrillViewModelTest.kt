@@ -55,6 +55,7 @@ class ThreatDrillViewModelTest {
         override suspend fun dueReviews(now: Long, limit: Int) = TODO()
         override fun observeDueCount(now: Long) = flowOf(0)
         override suspend fun dueReviewsIn(theme: String, now: Long, limit: Int) = TODO()
+        override suspend fun pickSet(lo: Int, hi: Int, n: Int) = TODO()
         override suspend fun pickNew(theme: String, lo: Int, hi: Int, exclude: List<String>) =
             rows.firstOrNull { it.attempts == 0 && " $theme " in it.themes && it.rating in lo..hi && it.id !in exclude }
         override fun observeAttempted() = flowOf(emptyList<ThemeRow>())
