@@ -204,6 +204,10 @@ class PuzzlesViewModel(
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** Tried puzzles due again, for the "Review due" card. */
+    val dueReviews: StateFlow<Int> = combine(statsAt, active, ::Pair).flatMapLatest { (at, u) -> puzzleDao.observeDueReviewCount(at, u) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     /** My puzzles grouped three ways plus recommendations, rebuilt on [refresh]; null while loading. */
     data class Organised(val groups: Map<GroupBy, List<PuzzleGroup>>, val recommendations: List<Recommendation>)
 
@@ -295,6 +299,9 @@ class PuzzlesViewModel(
     fun startSession(practise: Boolean, onReady: () -> Unit = {}) = start(onReady) {
         puzzleDao.due(if (practise) Long.MAX_VALUE else now(), SESSION_SIZE, active.value)
     }
+
+    /** A session of puzzles I have already tried and that are due again. */
+    fun startReview(onReady: () -> Unit = {}) = start(onReady) { puzzleDao.dueReviews(now(), SESSION_SIZE, active.value) }
 
     /** A session of [SESSION_SIZE] from one group: due first, then practice. */
     fun startGroupSession(group: PuzzleGroup, onReady: () -> Unit = {}) = start(onReady) {

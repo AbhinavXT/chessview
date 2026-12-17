@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.ui.screens
 
+import com.abhinavxt.chessview.ui.viewmodel.TacticsMode
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
@@ -121,7 +122,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                 Route.PuzzleSession -> PuzzleSessionScreen(puzzles, openGameAt, onBack = { nav.back() })
                 is Route.TacticsSession -> {
                     val context = LocalContext.current
-                    TacticsSessionScreen(tactics, r.theme, onOpenLichess = { id ->
+                    TacticsSessionScreen(tactics, r.theme, r.mode, onOpenLichess = { id ->
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://lichess.org/training/$id")))
                     }, onBack = { nav.back() })
                 }
@@ -136,7 +137,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
                     when (nav.tab) {
                         Tab.Games -> GamesScreen(vm, playerMenu, openGame)
                         Tab.Stats -> StatsScreen(vm, playerMenu, openGame)
-                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) }, onTrainTheme = { nav.push(Route.TacticsSession(it)) })
+                        Tab.Puzzles -> PuzzlesScreen(puzzles, tactics, active, playerMenu, onStartSession = { nav.push(Route.PuzzleSession) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onReviewTactics = { nav.push(Route.TacticsSession(null, TacticsMode.REVIEW)) }, onThemes = { nav.push(Route.Themes) }, onTrainTheme = { nav.push(Route.TacticsSession(it)) })
                         Tab.Learn -> LearnScreen(learn, playerMenu, openGameAtPly, onLesson = { nav.push(Route.Lesson(it)) }, onExplorer = { nav.push(Route.OpeningExplorer) }, onTactics = { nav.push(Route.TacticsSession(null)) }, onThemes = { nav.push(Route.Themes) }, onDrills = { nav.push(Route.Drills) })
                         Tab.Openings -> OpeningsScreen(vm, playerMenu, onExplore = { nav.push(Route.OpeningExplorer) }) { family, side -> nav.push(Route.OpeningGames(family, side)) }
                     }

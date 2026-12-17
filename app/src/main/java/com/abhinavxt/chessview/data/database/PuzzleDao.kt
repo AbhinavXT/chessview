@@ -20,6 +20,22 @@ interface PuzzleDao {
     )
     suspend fun due(now: Long, limit: Int, username: String): List<PuzzleEntity>
 
+    // Puzzles already tried and due again: the review queue (never-tried ones are not reviews).
+    @Query(
+        "SELECT p.* FROM puzzles p JOIN games g ON g.id = p.gameId WHERE p.attempts > 0 AND p.dueAt <= :now AND (" +
+            "(substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'w' AND g.whiteUsername = :username COLLATE NOCASE) " +
+            "OR (substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'b' AND g.blackUsername = :username COLLATE NOCASE)) " +
+            "ORDER BY p.box, p.dueAt LIMIT :limit",
+    )
+    suspend fun dueReviews(now: Long, limit: Int, username: String): List<PuzzleEntity>
+
+    @Query(
+        "SELECT COUNT(*) FROM puzzles p JOIN games g ON g.id = p.gameId WHERE p.attempts > 0 AND p.dueAt <= :now AND (" +
+            "(substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'w' AND g.whiteUsername = :username COLLATE NOCASE) " +
+            "OR (substr(p.fen, instr(p.fen, ' ') + 1, 1) = 'b' AND g.blackUsername = :username COLLATE NOCASE))",
+    )
+    fun observeDueReviewCount(now: Long, username: String): Flow<Int>
+
     // Every puzzle of a player (same side-to-move join as [due]), for the grouped views.
     @Query(
         "SELECT p.* FROM puzzles p JOIN games g ON g.id = p.gameId WHERE (" +

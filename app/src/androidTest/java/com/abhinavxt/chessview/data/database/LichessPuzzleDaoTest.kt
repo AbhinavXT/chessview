@@ -53,6 +53,8 @@ class LichessPuzzleDaoTest {
         dao.recordResult("b", 0, "solved", 5, 1, 100)
         assertEquals(emptyList<String>(), dao.dueReviews(50, 5).map { it.id })
         assertEquals(listOf("a"), dao.dueReviews(100, 5).map { it.id }) // solved-first-time never returns
+        assertEquals(0, dao.observeDueCount(50).first())
+        assertEquals(1, dao.observeDueCount(100).first()) // same rule as dueReviews
         assertNull(dao.pickNew("fork", 0, 3000, emptyList()))
         val rows = dao.observeAttempted().first()
         assertEquals(setOf(ThemeRow(" fork ", 1, 1), ThemeRow(" pin ", 1, 0)), rows.toSet())

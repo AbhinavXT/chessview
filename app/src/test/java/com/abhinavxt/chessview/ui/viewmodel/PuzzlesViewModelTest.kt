@@ -46,6 +46,8 @@ class PuzzlesViewModelTest {
         val recorded = mutableListOf<Recorded>()
         val reasons = mutableListOf<Pair<Int, String?>>()
         override suspend fun due(now: Long, limit: Int, username: String) = rows.take(limit)
+        override suspend fun dueReviews(now: Long, limit: Int, username: String) = rows.filter { it.attempts > 0 }.take(limit)
+        override fun observeDueReviewCount(now: Long, username: String) = flowOf(rows.count { it.attempts > 0 })
         override suspend fun mine(username: String) = rows
         override suspend fun forGame(gameId: Long) = TODO()
         override fun observeStats(now: Long, username: String) = emptyFlow<com.abhinavxt.chessview.data.database.PuzzleStats>()
