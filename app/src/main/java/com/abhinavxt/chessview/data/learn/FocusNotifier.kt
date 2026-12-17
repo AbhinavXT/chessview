@@ -34,9 +34,9 @@ class FocusNotifier(private val context: Context) {
 
     /** "Break reminder" after [losses] straight losses; tapping it opens Stats. */
     @android.annotation.SuppressLint("MissingPermission") // areNotificationsEnabled() is checked below
-    fun stopLoss(losses: Int) {
+    fun stopLoss(losses: Int): Boolean {
         val nm = NotificationManagerCompat.from(context)
-        if (!nm.areNotificationsEnabled()) return
+        if (!nm.areNotificationsEnabled()) return false
         context.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(BREAK_CHANNEL, "Break reminder", NotificationManager.IMPORTANCE_DEFAULT))
         val open = Intent(context, MainActivity::class.java)
@@ -45,6 +45,7 @@ class FocusNotifier(private val context: Context) {
         nm.notify(BREAK_ID, NotificationCompat.Builder(context, BREAK_CHANNEL)
             .setSmallIcon(R.drawable.ic_sync).setContentTitle("$losses losses in a row")
             .setContentText("Take a 15-minute break before the next game.").setContentIntent(pi).setAutoCancel(true).build())
+        return true
     }
 
     companion object {
