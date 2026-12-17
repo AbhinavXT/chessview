@@ -29,6 +29,11 @@ object LessonRules {
     const val KING_WINDOW = 8 // my first moves of it in which the king should become active
     const val TECHNIQUE_WIN = 85.0 // my win% at entry that makes a win the expected result
     const val TECHNIQUE_LOSS = 15.0 // my win% at entry at or below which a loss is expected
+    const val CLEAN_MOVES = 12 // CLEAN_OPENING: no bad move among my first this many
+    const val REPERTOIRE_MOVES = 8 // REPERTOIRE: my first this many moves
+    const val REPERTOIRE_MIN_GAMES = 3 // games through a position before it counts as known
+    const val REPERTOIRE_TOP_SHARE = 0.6 // share of those games the usual move needs
+    const val MAX_GOOD_EVIDENCE = 2 // ANSWER_THREATS and TAKE_CHANCES show at most this many good moments
     const val MAX_EVIDENCE = 5
     const val MAX_BAD_AFTER_LOW_CLOCK = 3
 }
