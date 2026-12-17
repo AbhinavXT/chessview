@@ -63,3 +63,58 @@ class EndgameChecksTest {
         assertEquals(listOf(true), v.evidence.map { it.good })
     }
 }
+
+class KingActiveChecksTest {
+    private val check = CHECKS.getValue(LessonId.KING_ACTIVE)
+    private val walk = "Kf1 Kf8 Ke2 Ke7 Kd3 Kd6 Ke3 Ke6 Kd3 Kd6 Ke3 Ke6".split(' ')
+
+    @Test fun rightWhenTheKingComesToTheCentre() {
+        val w = check.check(inputOf(walk, initialFen = "1r4k1/5pp1/7p/8/8/7P/5PP1/1R4K1 w - - 0 1")!!)
+        assertEquals("✓ Rule of thumb: your king was active by move 3 (d3).", w.message)
+        val b = check.check(inputOf(walk, white = false, initialFen = "1r4k1/5pp1/7p/8/8/7P/5PP1/1R4K1 w - - 0 1")!!)
+        assertEquals("✓ Rule of thumb: your king was active by move 3 (d6).", b.message)
+        assertTrue(w.success && b.success)
+    }
+
+    @Test fun wrongWhenTheKingStaysHome() {
+        val v = check.check(inputOf("Ra1 Ra8 Rb1 Rb8 Ra1 Ra8 Rb1 Rb8 Ra1 Ra8 Rb1 Rb8 Ra1 Ra8 Rb1 Rb8".split(' '),
+            initialFen = "1r4k1/5pp1/7p/8/8/7P/5PP1/1R4K1 w - - 0 1")!!)
+        assertTrue(v.toString(), v.applicable && !v.success)
+        assertEquals("✗ Rule of thumb: in the endgame your king stayed on g1 for 8 moves.", v.message)
+    }
+
+    @Test fun notApplicableWithQueensOrAShortEndgame() {
+        assertFalse(check.check(inputOf(DEVELOPED)!!).applicable)
+        assertFalse(check.check(inputOf(ROOK_ENDING_WHITE, initialFen = ROOK_UP_WHITE)!!).applicable)
+    }
+}
+
+class TechniqueChecksTest {
+    private val check = CHECKS.getValue(LessonId.TECHNIQUE)
+    private val fen = "8/4k3/8/8/8/6K1/5R2/8 w - - 0 1"
+    private val sans = "Rf1 Kd7 Kf4 Ke6 Rf2".split(' ')
+
+    @Test fun rightWhenAWonRookEndingIsWon() {
+        val v = check.check(inputOf(sans, initialFen = fen, cp = { 1000 })!!)
+        assertTrue(v.toString(), v.applicable && v.success)
+        assertEquals("✓ K+R v K from move 1: par was a win; the game was won.", v.message)
+    }
+
+    @Test fun wrongWhenItIsDrawn() {
+        val v = check.check(inputOf(sans, outcome = Outcome.Draw, initialFen = fen, cp = { if (it <= 4) 1000 else 0 })!!)
+        assertTrue(v.toString(), v.applicable && !v.success)
+        assertEquals("✗ K+R v K from move 1: par was a win; the game was drawn. 3. Rf2?? let it go.", v.message)
+        assertEquals(listOf(false, true), v.evidence.map { it.good })
+    }
+
+    @Test fun worksFromTheDefendingSideAndForDraws() {
+        val lost = check.check(inputOf(sans, white = false, outcome = Outcome.Loss, initialFen = fen, cp = { 1000 })!!)
+        assertTrue(lost.toString(), lost.success)
+        assertEquals("✓ K+R v K from move 1: par was a loss; the game was lost.", lost.message)
+        assertTrue(check.check(inputOf(sans, outcome = Outcome.Draw, initialFen = fen)!!).success)
+    }
+
+    @Test fun notApplicableWithoutABasicEnding() {
+        assertFalse(check.check(inputOf(ROOK_ENDING_WHITE, initialFen = ROOK_UP_WHITE)!!).applicable)
+    }
+}
