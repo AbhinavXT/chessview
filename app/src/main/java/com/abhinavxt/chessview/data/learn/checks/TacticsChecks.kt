@@ -1,6 +1,10 @@
 package com.abhinavxt.chessview.data.learn.checks
 
+import com.abhinavxt.chessview.chess.ThreatKind
+import com.abhinavxt.chessview.chess.threats
 import com.abhinavxt.chessview.data.analysis.Cause
+import com.abhinavxt.chessview.data.analysis.Classification
+import com.abhinavxt.chessview.data.analysis.isFlaw
 import com.abhinavxt.chessview.data.analysis.sanLine
 import com.abhinavxt.chessview.data.insights.EndReason
 import com.abhinavxt.chessview.data.insights.Outcome
@@ -53,7 +57,38 @@ private val clockReserve = LessonCheck { i ->
     verdict(false, ev, msg.append('.').toString())
 }
 
+/** I did not ignore a threat (per [com.abhinavxt.chessview.data.analysis.insight]) when their last move made one. */
+private val answerThreats = LessonCheck { i ->
+    val threatened = i.myPlies.mapNotNull { p -> threats(i.rows[p].fen).firstOrNull()?.let { p to it } }.toMap()
+    if (threatened.isEmpty()) return@LessonCheck notApplicable("Their moves did not threaten anything you had to answer.")
+    val bad = threatened.keys.filter { i.insights[it]?.cause.let { c -> c == Cause.IGNORED_THREAT || c == Cause.LAST_MOVE_BLINDNESS } }
+    if (bad.isEmpty()) {
+        val good = threatened.keys.filter { i.cls.getOrNull(it)?.isFlaw != true }.take(LessonRules.MAX_GOOD_EVIDENCE)
+        return@LessonCheck verdict(true, good.map { Evidence(it, true, "Answered a threat on ${i.label(it, false)}") },
+            if (threatened.size == 1) "✓ You did not ignore the one threat they made." else "✓ You did not ignore any of the ${threatened.size} threats they made.")
+    }
+    val first = bad.first()
+    val what = when (threatened.getValue(first).kind) { ThreatKind.MATE -> "mate"; ThreatKind.WIN_PIECE -> "a piece"; ThreatKind.FORK -> "a fork" }
+    val more = if (bad.size > 1) " (and ${bad.size - 1} more)" else ""
+    verdict(false, bad.map { Evidence(it, false, "${i.label(it)} did not answer a threat") },
+        "✗ ${i.label(first)} did not answer their threat of $what$more.")
+}
+
+/** My move right after an opponent mistake or blunder was not a miss. */
+private val takeChances = LessonCheck { i ->
+    val chances = i.myPlies.filter { it > 0 && i.cls.getOrNull(it - 1).let { c -> c == Classification.MISTAKE || c == Classification.BLUNDER } }
+    if (chances.isEmpty()) return@LessonCheck notApplicable("Your opponent did not make a clear mistake.")
+    val bad = chances.filter { i.cls.getOrNull(it) == Classification.MISS || (i.isBad(it) && i.insights[it]?.cause == Cause.MISSED_TACTIC) }
+    val taken = chances.size - bad.size
+    val good = chances.filter { i.cls.getOrNull(it)?.isFlaw != true }.take(LessonRules.MAX_GOOD_EVIDENCE)
+    val ev = bad.map { Evidence(it, false, "${i.label(it)} missed a chance") } + good.map { Evidence(it, true, "Took a chance") }
+    if (bad.isEmpty()) return@LessonCheck verdict(true, ev, "✓ $taken of ${chances.size} chances taken.")
+    verdict(false, ev, "✗ $taken of ${chances.size} chances taken; ${i.label(bad.first())} let one go.")
+}
+
 internal val TACTICS_CHECKS: Map<LessonId, LessonCheck> = mapOf(
     LessonId.NO_HANGING to noHanging,
+    LessonId.ANSWER_THREATS to answerThreats,
+    LessonId.TAKE_CHANCES to takeChances,
     LessonId.CLOCK_RESERVE to clockReserve,
 )

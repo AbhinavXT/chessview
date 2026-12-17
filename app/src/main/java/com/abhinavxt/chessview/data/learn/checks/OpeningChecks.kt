@@ -1,6 +1,10 @@
 package com.abhinavxt.chessview.data.learn.checks
 
 import com.abhinavxt.chessview.chess.Position
+import com.abhinavxt.chessview.data.analysis.Classification
+import com.abhinavxt.chessview.data.analysis.isFlaw
+import com.abhinavxt.chessview.data.insights.PgnParser
+import com.abhinavxt.chessview.data.insights.openingName
 import com.abhinavxt.chessview.data.learn.Evidence
 import com.abhinavxt.chessview.data.learn.LessonCheck
 import com.abhinavxt.chessview.data.learn.LessonId
@@ -48,4 +52,61 @@ private val developCastle = LessonCheck { i ->
         "✗ After move $n your king was still on ${kingSquare(after, i.white)}" + if (home.isEmpty()) "." else ", with $homeText at home.")
 }
 
-internal val OPENING_CHECKS: Map<LessonId, LessonCheck> = mapOf(LessonId.DEVELOP_CASTLE to developCastle)
+private fun Classification.text() = if (this == Classification.MISS) "a Miss" else "a ${name.lowercase().replaceFirstChar { it.uppercase() }}"
+
+/** No bad move among my first [LessonRules.CLEAN_MOVES]. */
+private val cleanOpening = LessonCheck { i ->
+    val n = LessonRules.CLEAN_MOVES
+    val bad = i.myPlies.take(n).filter { i.isBad(it) }
+    if (bad.isEmpty() && i.myPlies.size < n) return@LessonCheck notApplicable("The game ended before your move $n.")
+    if (bad.isEmpty()) return@LessonCheck verdict(true, emptyList(), "✓ No mistakes in your first $n moves.")
+    // the first row whose move is not book, if the game began in book: my first move from there on
+    val exit = i.cls.indexOfFirst { it != null && it != Classification.BOOK }.takeIf { it > 0 && i.cls[0] == Classification.BOOK }
+        ?.let { e -> i.myPlies.firstOrNull { it >= e } }
+    val first = bad.first()
+    val more = if (bad.size > 1) " (and ${bad.size - 1} more)" else ""
+    val name = runCatching { PgnParser.headers(i.game.pgn).let { h -> openingName(h["ECOUrl"], h["ECO"]) } }.getOrNull()
+        ?.takeUnless { it.startsWith("ECO ") || it == "Unknown opening" }
+    val left = exit?.takeIf { it < first }?.let { "You left the book at ${i.label(it, false)}${name?.let { n -> " ($n)" } ?: ""}; " } ?: ""
+    verdict(false,
+        bad.map { Evidence(it, false, "${i.label(it)} was ${i.cls[it]!!.text()}") } + listOfNotNull(exit?.let { Evidence(it, true, "Left the book") }),
+        "✗ $left${i.label(first)} was ${i.cls[first]!!.text()}$more.")
+}
+
+private fun stripped(san: String) = san.trimEnd('+', '#')
+
+/** My usual move (>= [LessonRules.REPERTOIRE_TOP_SHARE] of >= [LessonRules.REPERTOIRE_MIN_GAMES] earlier games) at every known position of my first moves. */
+private val repertoire = LessonCheck { i ->
+    val tree = i.repertoire ?: return@LessonCheck notApplicable("Your earlier games were not available.")
+    val deviations = mutableListOf<Triple<Int, String, Pair<Int, Int>>>() // ply, usual move, (games with it, games)
+    var known = 0
+    var lastKnown: Int? = null
+    for (p in i.myPlies.take(LessonRules.REPERTOIRE_MOVES)) {
+        val path = (0 until p).map { i.san(it) } // every move so far, theirs included
+        if ((tree.node(path)?.wdl?.total ?: 0) < LessonRules.REPERTOIRE_MIN_GAMES) break // they left the games I know
+        val kids = tree.children(path)
+        val total = kids.sumOf { it.second.wdl.total }
+        val top = kids.firstOrNull()
+        if (top != null && total >= LessonRules.REPERTOIRE_MIN_GAMES && top.second.wdl.total >= LessonRules.REPERTOIRE_TOP_SHARE * total) {
+            known++
+            lastKnown = p
+            if (stripped(top.first) != stripped(i.san(p))) deviations += Triple(p, top.first, top.second.wdl.total to total)
+        }
+    }
+    if (known == 0) return@LessonCheck notApplicable("You had no regular moves in this opening yet.")
+    if (deviations.isEmpty()) return@LessonCheck verdict(true, listOf(Evidence(lastKnown!!, true, "Played your usual move")),
+        "✓ You played your usual move in all $known positions you know.")
+    val (p, usual, share) = deviations.first()
+    val c = i.cls.getOrNull(p)
+    val verdictText = if (c != null && c.isFlaw) c.text().let { "it was $it" } else "the engine was fine with it"
+    verdict(false, deviations.map { (dp, _, _) ->
+        val dc = i.cls.getOrNull(dp)
+        Evidence(dp, false, "Left your usual move: " + if (dc != null && dc.isFlaw) dc.text() else "the engine was fine with it")
+    }, "✗ ${i.label(p, false)} instead of your usual $usual (${share.first} of ${share.second} games); $verdictText.")
+}
+
+internal val OPENING_CHECKS: Map<LessonId, LessonCheck> = mapOf(
+    LessonId.DEVELOP_CASTLE to developCastle,
+    LessonId.CLEAN_OPENING to cleanOpening,
+    LessonId.REPERTOIRE to repertoire,
+)

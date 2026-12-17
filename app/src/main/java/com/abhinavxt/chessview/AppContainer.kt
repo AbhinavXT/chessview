@@ -122,6 +122,7 @@ class AppContainer(context: Context) {
         LessonEvaluator(
             database.lessonDao(), database.analysisDao()::plies, { playerRepository.players().first().map { it.lowercase() }.toSet() },
             { block -> database.withTransaction { block() } }, log = { Log.i("LessonEvaluator", it) },
+            earlierGames = gameDao::gamesBetween,
         )
     }
 

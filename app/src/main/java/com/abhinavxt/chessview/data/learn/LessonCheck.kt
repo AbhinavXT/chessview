@@ -13,6 +13,7 @@ import com.abhinavxt.chessview.data.database.GameEntity
 import com.abhinavxt.chessview.data.database.PlyAnalysisEntity
 import com.abhinavxt.chessview.data.insights.EndReason
 import com.abhinavxt.chessview.data.insights.Outcome
+import com.abhinavxt.chessview.data.insights.OpeningTree
 import com.abhinavxt.chessview.data.insights.Spent
 import com.abhinavxt.chessview.data.insights.clockBefore
 import com.abhinavxt.chessview.data.insights.moveSpent
@@ -22,7 +23,7 @@ import com.abhinavxt.chessview.data.learn.checks.OPENING_CHECKS
 import com.abhinavxt.chessview.data.learn.checks.TACTICS_CHECKS
 
 /** Bump when any checker or message changes: the backfill re-evaluates older results. */
-const val LESSONS_VERSION = 2
+const val LESSONS_VERSION = 4
 
 /** [ply] is the row of the position before my move; [note] never contains '|' or a newline. */
 data class Evidence(val ply: Int, val good: Boolean, val note: String)
@@ -54,6 +55,7 @@ class LessonInput(
     val game: GameEntity, val rows: List<PlyAnalysisEntity>, val white: Boolean,
     val outcome: Outcome, val endReason: EndReason, val summary: GameSummary, val cls: List<Classification?>,
     val clocks: List<Int?>, val spent: List<Spent?>, val baseSecs: Int?,
+    val repertoire: OpeningTree? = null, // REPERTOIRE only: my games of this colour that ended before this one
 ) {
     fun isMine(ply: Int) = (rows[ply].fen.split(' ')[1] == "w") == white
 
@@ -89,14 +91,14 @@ class LessonInput(
 
     companion object {
         /** Null unless the analysis is complete ([summarise] succeeds). */
-        fun from(game: GameEntity, rows: List<PlyAnalysisEntity>, white: Boolean, outcome: Outcome, endReason: EndReason): LessonInput? {
+        fun from(game: GameEntity, rows: List<PlyAnalysisEntity>, white: Boolean, outcome: Outcome, endReason: EndReason, repertoire: OpeningTree? = null): LessonInput? {
             val sorted = rows.sortedBy { it.ply }
             val summary = summarise(sorted) ?: return null
             val tc = game.timeControl
             return LessonInput(
                 game, sorted, white, outcome, endReason, summary, sorted.map { parseClassification(it.classification) },
                 clockBefore(game.pgn, tc), moveSpent(game.pgn, tc),
-                if (tc.startsWith("1/")) null else tc.split('+')[0].toIntOrNull(),
+                if (tc.startsWith("1/")) null else tc.split('+')[0].toIntOrNull(), repertoire,
             )
         }
     }
