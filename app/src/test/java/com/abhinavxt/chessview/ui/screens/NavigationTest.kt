@@ -16,6 +16,8 @@ class NavigationTest {
             Route.PuzzleSession,
             Route.TacticsSession(null),
             Route.TacticsSession("fork"),
+            Route.TacticsSession("fork", com.abhinavxt.chessview.ui.viewmodel.TacticsMode.REVIEW),
+            Route.TacticsSession(null, com.abhinavxt.chessview.ui.viewmodel.TacticsMode.WOODPECKER, true),
             Route.Themes,
             Route.Settings,
             Route.OpeningExplorer,
@@ -24,6 +26,12 @@ class NavigationTest {
             Route.Lesson(com.abhinavxt.chessview.data.learn.LessonId.CLOCK_RESERVE),
         )
         routes.forEach { assertEquals(it, decodeRoute(it.encode())) }
+    }
+
+    @Test fun oldTacticsRouteStringsStillDecode() {
+        assertEquals(Route.TacticsSession(null), decodeRoute("tactics|"))
+        assertEquals(Route.TacticsSession("fork"), decodeRoute("tactics|fork"))
+        assertEquals(Route.TacticsSession("fork"), decodeRoute("tactics|fork|BOGUS|x"))
     }
 
     @Test fun junkDecodesToNull() {

@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.ui.screens
 
+import com.abhinavxt.chessview.ui.viewmodel.TacticsMode
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -27,7 +28,7 @@ sealed interface Route {
     data class Game(val url: String, val ply: Int? = null) : Route
     data object PuzzleSession : Route
     /** A Lichess tactics session; [theme] null = weighted to the weakest themes. */
-    data class TacticsSession(val theme: String? = null) : Route
+    data class TacticsSession(val theme: String? = null, val mode: TacticsMode = TacticsMode.NORMAL, val blind: Boolean = false) : Route
     data object Themes : Route
     data object Settings : Route
     data object OpeningExplorer : Route
@@ -42,7 +43,7 @@ internal fun Route.encode(): String = when (this) {
     Route.PuzzleSession -> "puzzles"
     Route.Themes -> "themes"
     Route.Settings -> "settings"
-    is Route.TacticsSession -> "tactics|${theme.orEmpty()}"
+    is Route.TacticsSession -> "tactics|${theme.orEmpty()}|${mode.name}|${if (blind) 1 else 0}"
     Route.OpeningExplorer -> "explorer"
     is Route.OpeningGames -> "opening|${side.name}|$family"
     is Route.Lesson -> "lesson|${id.name}"
@@ -59,7 +60,13 @@ internal fun decodeRoute(s: String): Route? {
         "themes" -> Route.Themes
         "settings" -> Route.Settings
         "explorer" -> Route.OpeningExplorer
-        "tactics" -> Route.TacticsSession(p.getOrNull(1)?.ifEmpty { null })
+        "tactics" -> s.split('|').let { q ->
+            Route.TacticsSession(
+                q.getOrNull(1)?.ifEmpty { null },
+                TacticsMode.entries.firstOrNull { it.name == q.getOrNull(2) } ?: TacticsMode.NORMAL,
+                q.getOrNull(3) == "1",
+            )
+        }
         "opening" -> if (p.size == 3) Side.entries.firstOrNull { it.name == p[1] }?.let { Route.OpeningGames(p[2], it) } else null
         "lesson" -> LessonId.entries.firstOrNull { it.name == p.getOrNull(1) }?.let { Route.Lesson(it) }
         "drills" -> Route.Drills

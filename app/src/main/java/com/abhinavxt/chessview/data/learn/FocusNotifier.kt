@@ -32,7 +32,26 @@ class FocusNotifier(private val context: Context) {
             .setContentIntent(pi).setAutoCancel(true).build())
     }
 
+    /** "Break reminder" after [losses] straight losses; tapping it opens Stats. */
+    @android.annotation.SuppressLint("MissingPermission") // areNotificationsEnabled() is checked below
+    fun stopLoss(losses: Int): Boolean {
+        val nm = NotificationManagerCompat.from(context)
+        if (!nm.areNotificationsEnabled()) return false
+        context.getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(BREAK_CHANNEL, "Break reminder", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = Intent(context, MainActivity::class.java)
+            .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra(EXTRA_STATS, true)
+        val pi = PendingIntent.getActivity(context, BREAK_ID, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(BREAK_ID, NotificationCompat.Builder(context, BREAK_CHANNEL)
+            .setSmallIcon(R.drawable.ic_sync).setContentTitle("$losses losses in a row")
+            .setContentText("Take a 15-minute break before the next game.").setContentIntent(pi).setAutoCancel(true).build())
+        return true
+    }
+
     companion object {
+        const val BREAK_CHANNEL = "break_reminder"
+        const val EXTRA_STATS = "open_stats"
+        private const val BREAK_ID = 2000
         const val CHANNEL = "focus_results"
         const val EXTRA_URL = "game_url"
         const val EXTRA_PLY = "ply"

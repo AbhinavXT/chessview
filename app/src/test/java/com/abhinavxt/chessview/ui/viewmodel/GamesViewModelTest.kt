@@ -69,6 +69,7 @@ class GamesViewModelTest {
         override fun observeSignature(username: String): Flow<String> = signature
         override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
         override suspend fun unanalysedSince(username: String, since: Long, importedFrom: Long, limit: Int): List<GameEntity> = emptyList()
+        override suspend fun recent(username: String, n: Int): List<GameEntity> = emptyList()
         override suspend fun archives(): List<ArchiveEntity> = emptyList()
         override suspend fun insertGames(games: List<GameEntity>): List<Long> = games.map { 1L }
         override suspend fun upsertArchive(archive: ArchiveEntity) {}
@@ -393,6 +394,7 @@ class EngineLinesViewModelTest {
             override fun observeSignature(username: String): Flow<String> = flowOf("")
             override suspend fun unanalysed(username: String, limit: Int): List<GameEntity> = emptyList()
             override suspend fun unanalysedSince(username: String, since: Long, importedFrom: Long, limit: Int): List<GameEntity> = emptyList()
+            override suspend fun recent(username: String, n: Int): List<GameEntity> = emptyList()
             override suspend fun archives(): List<ArchiveEntity> = emptyList()
             override suspend fun insertGames(games: List<GameEntity>): List<Long> = emptyList()
             override suspend fun upsertArchive(archive: ArchiveEntity) {}

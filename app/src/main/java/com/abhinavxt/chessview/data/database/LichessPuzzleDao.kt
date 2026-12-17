@@ -23,6 +23,9 @@ interface LichessPuzzleDao {
     @Query("SELECT * FROM lichess_puzzles WHERE failures > 0 AND dueAt <= :now ORDER BY box, dueAt LIMIT :limit")
     suspend fun dueReviews(now: Long, limit: Int): List<LichessPuzzleEntity>
 
+    @Query("SELECT COUNT(*) FROM lichess_puzzles WHERE failures > 0 AND dueAt <= :now")
+    fun observeDueCount(now: Long): Flow<Int>
+
     @Query("SELECT * FROM lichess_puzzles WHERE failures > 0 AND dueAt <= :now AND themes LIKE '% ' || :theme || ' %' ORDER BY box, dueAt LIMIT :limit")
     suspend fun dueReviewsIn(theme: String, now: Long, limit: Int): List<LichessPuzzleEntity>
 

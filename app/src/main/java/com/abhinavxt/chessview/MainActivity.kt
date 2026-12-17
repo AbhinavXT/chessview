@@ -8,6 +8,7 @@ import android.os.Bundle
 import androidx.compose.runtime.mutableStateOf
 import com.abhinavxt.chessview.data.learn.FocusNotifier
 import com.abhinavxt.chessview.ui.screens.Route
+import com.abhinavxt.chessview.ui.screens.Tab
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -40,7 +41,7 @@ class MainActivity : ComponentActivity() {
     private val container get() = (application as ChessViewApp).container
     private val viewModel: GamesViewModel by viewModels {
         viewModelFactory { initializer { GamesViewModel(container.gameRepository, container.playerRepository, container.analysisHost,
-            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }, openingBook = { container.openingBook }, lessonDao = container.lessonDao, onImported = container::autoAnalyse) } }
+            lines = container.engineLines, initialShowLines = container.showLines, saveShowLines = { container.showLines = it }, openingBook = { container.openingBook }, lessonDao = container.lessonDao, onImported = container::afterImport) } }
     }
 
     private val puzzlesViewModel: PuzzlesViewModel by viewModels {
@@ -79,8 +80,12 @@ class MainActivity : ComponentActivity() {
     /** The review a tapped focus notification asks for; AppShell opens it and clears it. */
     private val openRequest = mutableStateOf<Route.Game?>(null)
 
+    /** The tab a tapped break reminder asks for; AppShell selects it and clears it. */
+    private val openTab = mutableStateOf<Tab?>(null)
+
     private fun readIntent(i: Intent?) {
         if (i == null || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return // a recents relaunch replays old extras
+        if (i.getBooleanExtra(FocusNotifier.EXTRA_STATS, false)) { openTab.value = Tab.Stats; i.removeExtra(FocusNotifier.EXTRA_STATS) }
         val url = i.getStringExtra(FocusNotifier.EXTRA_URL) ?: return
         openRequest.value = Route.Game(url, i.getIntExtra(FocusNotifier.EXTRA_PLY, -1).takeIf { it >= 0 })
         i.removeExtra(FocusNotifier.EXTRA_URL)
@@ -109,7 +114,7 @@ class MainActivity : ComponentActivity() {
                     SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
                 )
             }
-            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, learnViewModel, drillViewModel, settings, openRequest.value) { openRequest.value = null } }
+            ChessviewTheme(dark, choice) { AppShell(viewModel, puzzlesViewModel, tacticsViewModel, explorerViewModel, learnViewModel, drillViewModel, settings, openRequest.value, { openRequest.value = null }, openTab.value) { openTab.value = null } }
         }
     }
 

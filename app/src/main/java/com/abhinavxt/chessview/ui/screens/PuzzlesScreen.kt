@@ -58,7 +58,7 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 @Composable
 fun PuzzlesScreen(
     vm: PuzzlesViewModel, tactics: TacticsViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit,
-    onStartSession: () -> Unit, onTactics: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
+    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
 ) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val batch by vm.batch.collectAsStateWithLifecycle()
@@ -68,6 +68,8 @@ fun PuzzlesScreen(
     val tStats by tactics.stats.collectAsStateWithLifecycle(null)
     val organised by vm.organised.collectAsStateWithLifecycle()
     var groupBy by rememberSaveable { mutableStateOf(GroupBy.THEME) }
+    val myDue by vm.dueReviews.collectAsStateWithLifecycle()
+    val tDue by tactics.dueCount.collectAsStateWithLifecycle(0)
     val tRating by tactics.ratingFlow.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.onTabShown() }
 
@@ -83,6 +85,7 @@ fun PuzzlesScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.l),
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
+            if (myDue + tDue > 0) item { ReviewDueCard(myDue, tDue, { vm.startReview(onStartSession) }, onReviewTactics) }
             item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, tactics::retryImport) }
             item { RecommendedCard(organised?.recommendations.orEmpty(), onTrainTheme) }
             if (noMistakes) item {
@@ -110,6 +113,18 @@ fun PuzzlesScreen(
 }
 
 private fun batchLabel(n: Int) = "Analyse next $n games (~${minutes(n)} min)"
+
+@Composable
+private fun ReviewDueCard(mine: Int, tactics: Int, onMine: () -> Unit, onTactics: () -> Unit) {
+    CardBox {
+        Text("Review due", style = MaterialTheme.typography.titleMedium)
+        Text("Puzzles you tried before, back for another go.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            if (mine > 0) Button(onMine) { Text("Your puzzles ($mine)") }
+            if (tactics > 0) OutlinedButton(onTactics) { Text("Tactics ($tactics)") }
+        }
+    }
+}
 
 @Composable
 private fun TacticsCard(
