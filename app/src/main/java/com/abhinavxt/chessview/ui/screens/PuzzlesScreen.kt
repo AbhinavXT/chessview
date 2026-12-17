@@ -58,7 +58,7 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 @Composable
 fun PuzzlesScreen(
     vm: PuzzlesViewModel, tactics: TacticsViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit,
-    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
+    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit, onBlunderCheck: () -> Unit,
 ) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val batch by vm.batch.collectAsStateWithLifecycle()
@@ -87,6 +87,13 @@ fun PuzzlesScreen(
         ) {
             if (myDue + tDue > 0) item { ReviewDueCard(myDue, tDue, { vm.startReview(onStartSession) }, onReviewTactics) }
             item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, tactics::retryImport) }
+            item {
+                CardBox {
+                    Text("Blunder check", style = MaterialTheme.typography.titleMedium)
+                    Text("Spot what your opponent threatens before you move: tap a square involved in their threat.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(onBlunderCheck) { Text("Start") }
+                }
+            }
             item { RecommendedCard(organised?.recommendations.orEmpty(), onTrainTheme) }
             if (noMistakes) item {
                 CardBox {
