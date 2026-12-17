@@ -2,6 +2,9 @@ package com.abhinavxt.chessview
 
 import android.content.Context
 import android.util.Log
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.abhinavxt.chessview.ui.viewmodel.OpeningReviewViewModel
 import com.abhinavxt.chessview.data.GameRepository
 import com.abhinavxt.chessview.data.PlayerRepository
 import com.abhinavxt.chessview.data.analysis.AnalysisRunner
@@ -180,6 +183,10 @@ class AppContainer(context: Context) {
     var notificationAsked: Boolean
         get() = prefs.getBoolean("notifications.asked", false)
         set(v) { prefs.edit().putBoolean("notifications.asked", v).apply() }
+
+    val openingReviewFactory by lazy {
+        viewModelFactory { initializer { OpeningReviewViewModel(openingCardDao, gameDao, playerRepository.active) } }
+    }
 
     val puzzleGenerator by lazy {
         PuzzleGenerator(

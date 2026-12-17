@@ -59,6 +59,7 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 fun PuzzlesScreen(
     vm: PuzzlesViewModel, tactics: TacticsViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit,
     onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
+    openingDue: Int = 0, onReviewOpenings: () -> Unit = {},
 ) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val batch by vm.batch.collectAsStateWithLifecycle()
@@ -85,7 +86,7 @@ fun PuzzlesScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(Spacing.l),
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
-            if (myDue + tDue > 0) item { ReviewDueCard(myDue, tDue, { vm.startReview(onStartSession) }, onReviewTactics) }
+            if (myDue + tDue + openingDue > 0) item { ReviewDueCard(myDue, tDue, openingDue, { vm.startReview(onStartSession) }, onReviewTactics, onReviewOpenings) }
             item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, tactics::retryImport) }
             item { RecommendedCard(organised?.recommendations.orEmpty(), onTrainTheme) }
             if (noMistakes) item {
@@ -115,13 +116,14 @@ fun PuzzlesScreen(
 private fun batchLabel(n: Int) = "Analyse next $n games (~${minutes(n)} min)"
 
 @Composable
-private fun ReviewDueCard(mine: Int, tactics: Int, onMine: () -> Unit, onTactics: () -> Unit) {
+private fun ReviewDueCard(mine: Int, tactics: Int, openings: Int, onMine: () -> Unit, onTactics: () -> Unit, onOpenings: () -> Unit) {
     CardBox {
         Text("Review due", style = MaterialTheme.typography.titleMedium)
         Text("Puzzles you tried before, back for another go.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             if (mine > 0) Button(onMine) { Text("Your puzzles ($mine)") }
             if (tactics > 0) OutlinedButton(onTactics) { Text("Tactics ($tactics)") }
+            if (openings > 0) OutlinedButton(onOpenings) { Text("Openings ($openings)") }
         }
     }
 }

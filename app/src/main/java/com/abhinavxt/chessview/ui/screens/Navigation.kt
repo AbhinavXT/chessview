@@ -32,6 +32,7 @@ sealed interface Route {
     data object Themes : Route
     data object Settings : Route
     data object OpeningExplorer : Route
+    data object OpeningReview : Route
     data class OpeningGames(val family: String, val side: Side) : Route
     data class Lesson(val id: LessonId) : Route
     data object Drills : Route
@@ -45,6 +46,7 @@ internal fun Route.encode(): String = when (this) {
     Route.Settings -> "settings"
     is Route.TacticsSession -> "tactics|${theme.orEmpty()}|${mode.name}|${if (blind) 1 else 0}"
     Route.OpeningExplorer -> "explorer"
+    Route.OpeningReview -> "openingreview"
     is Route.OpeningGames -> "opening|${side.name}|$family"
     is Route.Lesson -> "lesson|${id.name}"
     Route.Drills -> "drills"
@@ -60,6 +62,7 @@ internal fun decodeRoute(s: String): Route? {
         "themes" -> Route.Themes
         "settings" -> Route.Settings
         "explorer" -> Route.OpeningExplorer
+        "openingreview" -> Route.OpeningReview
         "tactics" -> s.split('|').let { q ->
             Route.TacticsSession(
                 q.getOrNull(1)?.ifEmpty { null },

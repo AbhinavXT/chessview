@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -35,7 +36,7 @@ import com.abhinavxt.chessview.ui.viewmodel.GamesViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OpeningsScreen(vm: GamesViewModel, playerMenu: @Composable RowScope.() -> Unit, onExplore: () -> Unit, onOpenOpening: (family: String, side: Side) -> Unit) {
+fun OpeningsScreen(vm: GamesViewModel, playerMenu: @Composable RowScope.() -> Unit, onExplore: () -> Unit, onOpenOpening: (family: String, side: Side) -> Unit, openingDue: Int = 0, onReview: () -> Unit = {}) {
     val state by vm.importState.collectAsStateWithLifecycle()
     val player by vm.activePlayer.collectAsStateWithLifecycle()
     val insights by vm.insights.collectAsStateWithLifecycle()
@@ -45,6 +46,7 @@ fun OpeningsScreen(vm: GamesViewModel, playerMenu: @Composable RowScope.() -> Un
         val all = insights?.openings
         Column(Modifier.fillMaxSize().padding(top = p.calculateTopPadding())) {
             OutlinedButton(onClick = onExplore, Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.s)) { Text("Explore your moves") }
+            if (openingDue > 0) Button(onReview, Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.s)) { Text("Opening review ($openingDue due)") }
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Spacing.l, vertical = Spacing.s)) {
                 val opts = listOf<Pair<String, Side?>>("All" to null, "As White" to Side.White, "As Black" to Side.Black)
                 opts.forEachIndexed { i, (label, s) ->
