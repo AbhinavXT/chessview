@@ -57,6 +57,13 @@ class TacticsTest {
         assertNull(materialSwing(fen, listOf("a1a2"), 4))
     }
 
+    @Test fun capturedByCountsBothSides() {
+        val fen = "4r1k1/8/8/4p3/8/6B1/8/4R1K1 w - - 0 1"
+        assertEquals(listOf('R') to listOf('P'), capturedBy(fen, listOf("e1e5", "e8e5", "g1f1"), 4)) // Rxe5 Rxe5 Kf1
+        assertEquals(emptyList<Char>() to listOf('P'), capturedBy(fen, listOf("e1e5", "e8e5"), 4)) // backs off: last capture not counted
+        assertEquals(emptyList<Char>() to emptyList<Char>(), capturedBy(fen, listOf("e1e9"), 4))
+    }
+
     @Test fun swingForBlack() {
         assertEquals(-4, materialSwing("4r1k1/8/6b1/8/4P3/8/8/4R1K1 b - - 0 1", listOf("e8e4", "e1e4", "g8f8"), 4))
     }

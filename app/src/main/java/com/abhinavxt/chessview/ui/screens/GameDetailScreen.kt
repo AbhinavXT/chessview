@@ -135,6 +135,7 @@ import com.abhinavxt.chessview.ui.screens.review.bookLine
 import com.abhinavxt.chessview.data.insights.moveSpent
 import com.abhinavxt.chessview.data.insights.clockBefore
 import com.abhinavxt.chessview.data.analysis.Insight
+import com.abhinavxt.chessview.data.analysis.headline
 import com.abhinavxt.chessview.data.analysis.insight
 import com.abhinavxt.chessview.ui.screens.review.KeyFilter
 import com.abhinavxt.chessview.ui.screens.review.className
@@ -462,7 +463,10 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
         }
         summary?.let { s ->
             item {
-                val turning = s.turningPoints.map { i -> (i + 1) to (moveLabel(i, sans.getOrNull(i) ?: "") + (labelGlyph(labels.getOrNull(i))?.let { " $it" } ?: "")) }
+                val turning = s.turningPoints.map { i ->
+                    Triple(i + 1, moveLabel(i, sans.getOrNull(i) ?: "") + (labelGlyph(labels.getOrNull(i))?.let { " $it" } ?: ""),
+                        byPly[i]?.let { b -> byPly[i + 1]?.let { a -> headline(b, a, labels.getOrNull(i)) } })
+                }
                 SummaryCard(s, g.side == Side.White, turning, bookText, rs.onSelect, onClass)
             }
         }

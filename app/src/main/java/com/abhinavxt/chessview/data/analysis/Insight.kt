@@ -3,6 +3,7 @@ package com.abhinavxt.chessview.data.analysis
 import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.chess.Threat
 import com.abhinavxt.chessview.chess.ThreatKind
+import com.abhinavxt.chessview.chess.capturedBy
 import com.abhinavxt.chessview.chess.looseSquares
 import com.abhinavxt.chessview.chess.materialSwing
 import com.abhinavxt.chessview.chess.passTurn
@@ -68,6 +69,30 @@ private fun uciOk(m: String?) = m != null && m.length >= 4
 private fun material(swing: Int) = when (swing) {
     1 -> "a pawn"; 2 -> "two pawns"; 3 -> "a minor piece"; 5 -> "a rook"; 9 -> "a queen"
     else -> "$swing points of material"
+}
+
+private fun article(c: Char) = "a ${NAMES.getValue(c)}"
+
+/** "your queen for a rook" when both sides captured in the first four plies of [line], else null. */
+private fun trade(fen: String, line: List<String>): String? {
+    val (lost, took) = capturedBy(fen, line, 4)
+    if (lost.isEmpty() || took.isEmpty()) return null
+    return "your " + lost.joinToString(" and ") { NAMES.getValue(it) } + " for " + took.joinToString(" and ", transform = ::article)
+}
+
+val CAUSE_LABEL = mapOf(
+    Cause.HUNG_PIECE to "Hung piece", Cause.IGNORED_THREAT to "Ignored a threat", Cause.LAST_MOVE_BLINDNESS to "Missed the last move",
+    Cause.ALLOWED_TACTIC to "Allowed a tactic", Cause.MISSED_TACTIC to "Missed a tactic", Cause.BAD_TRADE to "Bad trade", Cause.POSITIONAL to "Positional slip",
+)
+
+/** One plain-language line for a flawed move: [explain]'s text, else the cause label plus the trade, else null (not a flaw or nothing to say). */
+fun headline(before: PlyAnalysisEntity, after: PlyAnalysisEntity, cls: Classification?): String? {
+    if (cls == null || !cls.isFlaw) return null
+    val i = insight(null, before, after, cls, null, null)
+    safe { explain(before, after, cls) }?.let { return it.text + "." }
+    val label = CAUSE_LABEL[i.cause] ?: return null
+    val t = safe { trade(before.fen, listOf(before.move!!) + i.refutation) }
+    return if (t != null) "$label: $t" else label
 }
 
 private fun Position.nameOrNull(sq: String) = pieceAt(sq)?.let { NAMES[it.uppercaseChar()] }
@@ -146,7 +171,8 @@ private fun build(
     } else if (swing == null) {
         best?.let { facts += "The engine preferred $it." }
     } else if (swing <= -MIN_SWING) {
-        facts += "Their best reply ${sanLine(after.fen, refutation.take(3))} wins ${material(-swing)}."
+        val t = safe { trade(before.fen, listOf(played) + refutation) }
+        facts += "Their best reply ${sanLine(after.fen, refutation.take(3))} wins " + (if (t != null) "material: $t" else material(-swing)) + "."
     }
     val change = if (aWas != null && aNow != null)
         "Your move $san dropped your winning chances from ${aWas.toInt()}% to ${aNow.toInt()}% (${band(aWas)} → ${band(aNow)})." else null

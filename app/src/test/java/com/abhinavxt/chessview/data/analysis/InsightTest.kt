@@ -161,8 +161,16 @@ class InsightTest {
         // Rxe5? Rxe5 and Black's queen on h8 stops Kxe5, so the rook is lost for a pawn without being "hanging".
         val i = run("4r1kq/8/8/4p3/3K4/8/8/4R3 w - - 0 1", "e1e5", best = "d4c3", reply = "e8e5", replyPv = "e8e5 d4c3", afterCp = -400)
         assertEquals(Cause.BAD_TRADE, i.cause)
-        assertTrue(i.lines.toString(), i.lines.contains("Their best reply …Rxe5 Kc3 wins 4 points of material."))
+        assertTrue(i.lines.toString(), i.lines.contains("Their best reply …Rxe5 Kc3 wins material: your rook for a pawn."))
         assertEquals("Count attackers and defenders before you capture.", i.tip)
+    }
+
+    @Test fun headlinePrefersTheExplanation() {
+        val fen = "4r1kq/8/8/4p3/3K4/8/8/4R3 w - - 0 1"
+        val before = row(fen, "e1e5", "d4c3", "", 0)
+        val after = row(Position.fromFen(fen).play("e1e5").fen, null, "e8e5", "e8e5 d4c3", -400)
+        assertEquals("Rxe5 loses material: …Rxe5.", headline(before, after, BLUNDER))
+        assertNull(headline(before, after, null))
     }
 
     @Test fun notAFlawGivesNothing() {
