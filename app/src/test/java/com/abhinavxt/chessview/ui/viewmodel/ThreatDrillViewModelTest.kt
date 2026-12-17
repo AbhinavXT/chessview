@@ -68,7 +68,7 @@ class ThreatDrillViewModelTest {
     private val lichess = (1..12).map { LichessPuzzleEntity("L$it", "4k3/8/8/8/8/2n5/P7/2R3K1 w - - 0 1", "a2a3 c3e2", 1500, " fork hangingPiece ") }
 
     private fun vm(own: List<PuzzleEntity>, lich: List<LichessPuzzleEntity> = lichess) =
-        ThreatDrillViewModel(FakePuzzles(own), FakeLichess(lich), MutableStateFlow("me"), { 1500 })
+        ThreatDrillViewModel(FakePuzzles(own), FakeLichess(lich), MutableStateFlow("me"), { 1500 }, dispatcher)
 
     private fun ThreatDrillViewModel.begin(again: Boolean = false) { start(again); dispatcher.scheduler.advanceUntilIdle() }
 

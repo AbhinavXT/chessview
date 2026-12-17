@@ -57,10 +57,13 @@ fun lichessThreatItem(p: LichessPuzzleEntity): ThreatItem? {
         val san = pos.uciToSan(reply)
         val after = pos.play(reply)
         val forks = forkTargets(pos, reply)
+        val capture = pos.pieceAt(reply.substring(2, 4)) != null
+        if (!capture && forks.isEmpty() && !after.isCheck()) return null // a quiet move has no concrete square to tap
         val how = when {
             after.isCheck() && after.legalMoves().isEmpty() -> "checkmate"
             forks.isNotEmpty() -> "a fork of your " + forks.joinToString(" and your ") { after.name(it) }
-            else -> pos.pieceAt(reply.substring(2, 4))?.let { "winning your ${pos.name(reply.substring(2, 4))} on ${reply.substring(2, 4)}" } ?: "winning material"
+            capture -> "winning your ${pos.name(reply.substring(2, 4))} on ${reply.substring(2, 4)}"
+            else -> "giving check"
         }
         ThreatItem(
             fen = pos.fen, flipped = !start.whiteToMove, // the viewer is the side that moved first

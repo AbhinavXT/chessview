@@ -56,5 +56,7 @@ class ThreatDrillTest {
     @Test fun lichessItemRejectsShortOrBrokenLines() {
         assertNull(lichessThreatItem(LichessPuzzleEntity("L2", "4k3/8/8/8/8/2n5/P7/2R3K1 w - - 0 1", "a2a3", 1500, " fork ")))
         assertNull(lichessThreatItem(LichessPuzzleEntity("L3", "4k3/8/8/8/8/2n5/P7/2R3K1 w - - 0 1", "a2a3 e7e5", 1500, " fork ")))
+        // quiet second move: no capture, check or fork
+        assertNull(lichessThreatItem(LichessPuzzleEntity("L4", "4k3/8/8/8/8/2n5/P7/2R3K1 w - - 0 1", "a2a3 e8e7", 1500, " fork ")))
     }
 }

@@ -11,6 +11,9 @@ import com.abhinavxt.chessview.data.puzzles.lichessThreatItem
 import com.abhinavxt.chessview.data.puzzles.ownThreatItem
 import com.abhinavxt.chessview.data.analysis.Cause
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -33,6 +36,7 @@ class ThreatDrillViewModel(
     private val lichess: LichessPuzzleDao,
     private val active: StateFlow<String>,
     private val rating: () -> Int,
+    private val compute: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val _ui = MutableStateFlow(ThreatUi())
     val ui: StateFlow<ThreatUi> = _ui
@@ -50,10 +54,13 @@ class ThreatDrillViewModel(
     }
 
     private suspend fun build(): List<ThreatItem> {
-        val own = puzzles.mine(active.value).asSequence()
-            .filter { it.cause == Cause.IGNORED_THREAT.name || it.cause == Cause.LAST_MOVE_BLINDNESS.name }
-            .sortedWith(compareByDescending<PuzzleEntity> { it.gameId }.thenByDescending { it.ply })
-            .mapNotNull(::ownThreatItem).distinctBy { it.fen }.take(MAX_OWN).toList()
+        val mine = puzzles.mine(active.value)
+        val own = withContext(compute) {
+            mine.asSequence()
+                .filter { it.cause == Cause.IGNORED_THREAT.name || it.cause == Cause.LAST_MOVE_BLINDNESS.name }
+                .sortedWith(compareByDescending<PuzzleEntity> { it.gameId }.thenByDescending { it.ply })
+                .mapNotNull(::ownThreatItem).distinctBy { it.fen }.take(MAX_OWN).toList()
+        }
         val items = own.toMutableList()
         val used = ArrayList<String>()
         var tries = 0
@@ -61,7 +68,7 @@ class ThreatDrillViewModel(
             val theme = THEMES[tries++ % THEMES.size]
             val p = WINDOWS.firstNotNullOfOrNull { lichess.pickNew(theme, rating() - it, rating() + it, used) } ?: continue
             used += p.id
-            lichessThreatItem(p)?.let { items += it }
+            withContext(compute) { lichessThreatItem(p) }?.let { items += it }
         }
         return items
     }
