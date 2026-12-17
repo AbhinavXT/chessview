@@ -40,7 +40,7 @@ class OpeningReviewViewModelTest {
         override fun observeDueCount(now: Long, username: String) = flowOf(cards.size)
         override suspend fun recordResult(username: String, fen: String, failed: Int, result: String, now: Long, box: Int, dueAt: Long) { recorded += Recorded(failed, result, box, dueAt) }
         override suspend fun insertNew(cards: List<OpeningCardEntity>) = TODO()
-        override suspend fun updateContent(username: String, fen: String, path: String, played: String, accepted: String, classification: String, gameId: Long, ply: Int) = TODO()
+        override suspend fun updateContent(username: String, fen: String, path: String, played: String, accepted: String, classification: String, gameId: Long, ply: Int, endTime: Long) = TODO()
     }
 
     private val games = object : GameDao {
@@ -51,6 +51,7 @@ class OpeningReviewViewModelTest {
         )
         override fun observeGames(username: String): Flow<List<GameEntity>> = flowOf(listOf(g))
         override suspend fun pgn(id: Long): String? = null
+        override suspend fun recent(username: String, n: Int) = emptyList<GameEntity>()
         override suspend fun explorerPage(username: String, white: Boolean, afterId: Long, limit: Int) = emptyList<ExplorerRow>()
         override suspend fun gamesBetween(username: String, white: Boolean, afterTime: Long, afterId: Long, beforeTime: Long, beforeId: Long, limit: Int) = emptyList<ExplorerRow>()
         override fun observeSignature(username: String): Flow<String> = flowOf("")
