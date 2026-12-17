@@ -41,6 +41,8 @@ interface GameDao {
             "WHERE whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE ORDER BY endTime DESC",
     )
     fun observeGames(username: String): Flow<List<GameEntity>>
+    @Query("SELECT * FROM games WHERE whiteUsername = :username COLLATE NOCASE OR blackUsername = :username COLLATE NOCASE ORDER BY endTime DESC LIMIT :n")
+    suspend fun recent(username: String, n: Int): List<GameEntity>
     @Query("SELECT pgn FROM games WHERE id = :id") suspend fun pgn(id: Long): String?
 
     /** One page of full PGNs (standard chess, the player on the given colour) after [afterId], so callers never hold them all. */

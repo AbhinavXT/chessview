@@ -128,6 +128,24 @@ fun materialSwing(fen: String, moves: List<String>, plies: Int): Int? = try {
     }
 } catch (_: IllegalArgumentException) { null }
 
+/**
+ * Pieces (uppercase letters) captured in the same counted segment as [materialSwing]: first what the starter lost,
+ * then what the starter took. Empty lists for an empty or illegal line.
+ */
+fun capturedBy(fen: String, moves: List<String>, plies: Int): Pair<List<Char>, List<Char>> = try {
+    var pos = Position.fromFen(fen)
+    var n = minOf(plies, moves.size)
+    if (n % 2 == 0) n--
+    val lost = ArrayList<Char>(); val took = ArrayList<Char>()
+    for ((i, m) in moves.take(maxOf(n, 0)).withIndex()) {
+        require(m in pos.legalMoves())
+        val enPassant = pos.pieceAt(m.substring(0, 2))?.uppercaseChar() == 'P' && m[0] != m[2] && pos.pieceAt(m.substring(2, 4)) == null
+        (pos.pieceAt(m.substring(2, 4))?.uppercaseChar() ?: if (enPassant) 'P' else null)?.let { (if (i % 2 == 0) took else lost) += it }
+        pos = pos.play(m)
+    }
+    lost to took
+} catch (_: IllegalArgumentException) { emptyList<Char>() to emptyList() }
+
 enum class ThreatKind { MATE, WIN_PIECE, FORK }
 
 /** A move the opponent would play if it were their turn: [targets] are our squares it wins or hits (empty for mate). */

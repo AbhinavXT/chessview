@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.abhinavxt.chessview.chess.Position
 import com.abhinavxt.chessview.chess.forkTargets
 import com.abhinavxt.chessview.chess.materialSwing
+import com.abhinavxt.chessview.data.analysis.CAUSE_LABEL
 import com.abhinavxt.chessview.data.analysis.Cause
 import com.abhinavxt.chessview.data.analysis.insight
 import com.abhinavxt.chessview.data.analysis.parseClassification
@@ -73,10 +74,6 @@ data class Lesson(
     val allowedFen: String, val allowed: List<String>, val betterFen: String, val better: List<String>,
 )
 
-private val CAUSE_LABEL = mapOf(
-    Cause.HUNG_PIECE to "Hung piece", Cause.IGNORED_THREAT to "Ignored a threat", Cause.LAST_MOVE_BLINDNESS to "Missed the last move",
-    Cause.ALLOWED_TACTIC to "Allowed a tactic", Cause.MISSED_TACTIC to "Missed a tactic", Cause.BAD_TRADE to "Bad trade", Cause.POSITIONAL to "Positional slip",
-)
 fun causeLabel(c: Cause?) = CAUSE_LABEL[c]
 
 private val PIECE = mapOf('P' to "pawn", 'N' to "knight", 'B' to "bishop", 'R' to "rook", 'Q' to "queen", 'K' to "king")

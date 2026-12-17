@@ -1,10 +1,13 @@
 package com.abhinavxt.chessview.data.insights
 
 import com.abhinavxt.chessview.data.database.GameEntity
+import kotlin.math.roundToInt
 
 data class Wdl(val wins: Int = 0, val draws: Int = 0, val losses: Int = 0) {
     val total get() = wins + draws + losses
     val winRate: Double get() = if (total == 0) 0.0 else wins.toDouble() / total
+    /** Points per game, a draw being half a win. */
+    val score: Double get() = if (total == 0) 0.0 else (wins + draws / 2.0) / total
     operator fun plus(o: Outcome): Wdl = when (o) {
         Outcome.Win -> copy(wins = wins + 1)
         Outcome.Draw -> copy(draws = draws + 1)
@@ -33,6 +36,19 @@ data class Insights(val games: List<MyGame>, val stats: Stats, val openings: Lis
     val byUrl: Map<String, MyGame> = games.associateBy { it.url }
     val timeClasses: List<String> = games.groupingBy { it.timeClass }.eachCount()
         .entries.sortedByDescending { it.value }.map { it.key }
+}
+
+private val SPEED = listOf("bullet", "blitz", "rapid", "daily")
+
+/** A hint to play slower when a slower class (>= 10 games) scores 10+ points above the most-played faster one. */
+fun slowerHint(byTimeClass: List<Pair<String, Wdl>>): String? {
+    val ranked = byTimeClass.filter { it.first in SPEED }
+    return ranked.filter { it.second.total >= 10 }.mapNotNull { (slow, w) ->
+        val (fast, fw) = ranked.filter { SPEED.indexOf(it.first) < SPEED.indexOf(slow) }.maxByOrNull { it.second.total } ?: return@mapNotNull null
+        if (w.score - fw.score < 0.10) null else Triple(slow, fast, w.score - fw.score) to (w.score to fw.score)
+    }.maxByOrNull { it.first.third }?.let { (t, s) ->
+        "You score ${(s.first * 100).roundToInt()}% in ${t.first} but ${(s.second * 100).roundToInt()}% in ${t.second}. Slower games suit you; play more ${t.first}."
+    }
 }
 
 data class GameFilter(
