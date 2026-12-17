@@ -58,16 +58,13 @@ internal fun parsePlacement(fen: String): List<Char?> {
 
 private val PIECE_NAMES = mapOf('k' to "king", 'q' to "queen", 'r' to "rook", 'b' to "bishop", 'n' to "knight", 'p' to "pawn")
 
-/** Pieces hidden, for blindfold play. */
-const val EMPTY_BOARD_FEN = "8/8/8/8/8/8/8/8 w - - 0 1"
-
-internal fun describePosition(cells: List<Char?>): String {
+internal fun describePosition(cells: List<Char?>, label: String = "Final position"): String {
     if (cells.all { it == null }) return "Pieces hidden."
     fun side(white: Boolean) = PIECE_NAMES.mapNotNull { (t, name) ->
         val n = cells.count { it != null && it.lowercaseChar() == t && it.isUpperCase() == white }
         if (n == 0) null else "$n $name${if (n > 1) "s" else ""}"
     }.joinToString(", ")
-    return "Final position. White: ${side(true)}. Black: ${side(false)}."
+    return "$label. White: ${side(true)}. Black: ${side(false)}."
 }
 
 /** Centres in pixels of an arrow's tail and tip on a board of side [size]; null if [uci] is not a move. */
@@ -130,11 +127,15 @@ fun ChessBoard(
     onSquareTap: ((Int) -> Unit)? = null,
     /** UCI move and colour; drawn under the pieces, so they stay decorative (the move card says the same in text). */
     arrows: List<Pair<String, Color>> = emptyList(),
+    /** Draw no pieces (blindfold play); [fen] stays the real position. */
+    hidePieces: Boolean = false,
+    /** False during a puzzle, where the position is not final. */
+    finalPosition: Boolean = true,
 ) {
-    val cells = remember(fen) { parsePlacement(fen) }
-    val desc = remember(cells, fen, onSquareTap != null) {
-        if (onSquareTap == null) describePosition(cells)
-        else "${if (fen.split(' ').getOrNull(1) == "b") "Black" else "White"} to move. Tap a piece, then a square. " + describePosition(cells).removePrefix("Final position. ")
+    val cells = remember(fen, hidePieces) { if (hidePieces) List(64) { null } else parsePlacement(fen) }
+    val desc = remember(cells, fen, onSquareTap != null, finalPosition) {
+        if (onSquareTap == null) describePosition(cells, if (finalPosition) "Final position" else "Position")
+        else "${if (fen.split(' ').getOrNull(1) == "b") "Black" else "White"} to move. Tap a piece, then a square. " + describePosition(cells, "Position")
     }
     val measurer = rememberTextMeasurer()
     val latestTap by rememberUpdatedState(onSquareTap)

@@ -3,6 +3,8 @@ package com.abhinavxt.chessview.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -127,12 +129,13 @@ fun PuzzlesScreen(
 
 private fun batchLabel(n: Int) = "Analyse next $n games (~${minutes(n)} min)"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReviewDueCard(mine: Int, tactics: Int, openings: Int, onMine: () -> Unit, onTactics: () -> Unit, onOpenings: () -> Unit) {
     CardBox {
         Text("Review due", style = MaterialTheme.typography.titleMedium)
         Text("Due for practice today.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             if (mine > 0) Button(onMine) { Text("Your puzzles ($mine)") }
             if (tactics > 0) OutlinedButton(onTactics) { Text("Tactics ($tactics)") }
             if (openings > 0) OutlinedButton(onOpenings) { Text("Openings ($openings)") }
