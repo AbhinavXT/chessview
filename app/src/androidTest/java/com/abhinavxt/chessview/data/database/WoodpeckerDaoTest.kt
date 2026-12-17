@@ -32,8 +32,10 @@ class WoodpeckerDaoTest {
         dao.insert(c(1, 1)); dao.insert(c(1, 2)); dao.insert(c(2, 1))
         dao.insert(c(2, 1, done = 2)) // IGNORE: no overwrite
         assertEquals(0, dao.latest()!!.done)
-        dao.update(c(2, 1, done = 3))
-        assertEquals(3, dao.latest()!!.done)
+        assertEquals(2L to 1, dao.latest()!!.let { it.setId to it.cycle })
+        dao.update(c(2, 1, done = 3).copy(solved = 2, elapsedMs = 900, finishedAt = 5))
+        val l = dao.latest()!!
+        assertEquals(3, l.done); assertEquals(2, l.solved); assertEquals(900L, l.elapsedMs); assertEquals(5L, l.finishedAt)
         assertEquals(listOf(1), dao.observeLatestSet().first().map { it.cycle })
         assertEquals(listOf(1, 2), dao.observeSet(1).first().map { it.cycle })
     }

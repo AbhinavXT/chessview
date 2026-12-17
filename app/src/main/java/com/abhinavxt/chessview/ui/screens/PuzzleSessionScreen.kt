@@ -346,8 +346,8 @@ fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode
     // Blindfold: the pieces show for BLIND_SHOW_MS (or until "Hide now"), then the board is empty until the puzzle is answered.
     var hiddenId by rememberSaveable { mutableStateOf("") }
     var peekedId by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(blind, ui.puzzleId, ui.phase == TPhase.ASK) {
-        if (blind && ui.phase == TPhase.ASK && hiddenId != ui.puzzleId) { delay(BLIND_SHOW_MS); hiddenId = ui.puzzleId }
+    LaunchedEffect(blind, ui.puzzleId) { // keyed on the puzzle only, so a CORRECT to ASK step does not restart the view
+        if (blind && ui.puzzleId.isNotEmpty() && hiddenId != ui.puzzleId) { delay(BLIND_SHOW_MS); hiddenId = ui.puzzleId }
     }
     val hide = blind && hiddenId == ui.puzzleId && peekedId != ui.puzzleId && ui.phase in setOf(TPhase.ASK, TPhase.WRONG, TPhase.CORRECT)
     val head = ui.puzzleNo.takeIf { it > 0 && ui.phase != TPhase.COMPLETE }?.let { "Puzzle $it of ${ui.puzzleOf}" } ?: "Tactics"

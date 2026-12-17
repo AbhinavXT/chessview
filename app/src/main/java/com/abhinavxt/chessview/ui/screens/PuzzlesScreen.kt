@@ -91,7 +91,7 @@ fun PuzzlesScreen(
         ) {
             if (myDue + tDue > 0) item { ReviewDueCard(myDue, tDue, { vm.startReview(onStartSession) }, onReviewTactics) }
             item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, onBlindfold, tactics::retryImport) }
-            if (cardState(importState) == TacticsCardState.Ready) item { WoodpeckerCard(wpCycles, onWoodpecker) }
+            if (cardState(importState) == TacticsCardState.Ready) item { WoodpeckerCard(wpCycles, onWoodpecker, tactics::newWoodpeckerSet) }
             item { RecommendedCard(organised?.recommendations.orEmpty(), onTrainTheme) }
             if (noMistakes) item {
                 CardBox {
@@ -132,15 +132,27 @@ private fun ReviewDueCard(mine: Int, tactics: Int, onMine: () -> Unit, onTactics
 }
 
 @Composable
-private fun WoodpeckerCard(cycles: List<WoodpeckerCycleEntity>, onStart: () -> Unit) {
+private fun WoodpeckerCard(cycles: List<WoodpeckerCycleEntity>, onStart: () -> Unit, onNewSet: () -> Unit) {
     val last = cycles.lastOrNull()
+    val finished = last != null && last.done >= last.puzzleIds.split(' ').size
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Start a new set?") },
+        text = { Text("This picks $WOODPECKER_SIZE new puzzles and starts again at cycle 1. Your cycle times stay in the old set only.") },
+        confirmButton = { Button({ confirm = false; onNewSet() }) { Text("New set") } },
+        dismissButton = { OutlinedButton({ confirm = false }) { Text("Cancel") } },
+    )
     CardBox {
         Text("Woodpecker", style = MaterialTheme.typography.titleMedium)
         Text(
             woodpeckerSummary(cycles) ?: "$WOODPECKER_SIZE puzzles near your rating, solved again and again, faster each cycle.",
             style = MaterialTheme.typography.bodyMedium.merge(Numeric),
         )
-        Button(onStart) { Text(if (last == null) "Start" else if (last.done >= last.puzzleIds.split(' ').size) "Next cycle" else "Continue") }
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            Button(onStart) { Text(if (last == null) "Start" else if (finished) "Next cycle" else "Continue") }
+            if (cycles.size > 1 || finished) OutlinedButton({ confirm = true }) { Text("New set") }
+        }
     }
 }
 

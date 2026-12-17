@@ -126,6 +126,44 @@ class TacticsViewModelTest {
         assertEquals(1, dao.recorded.size)
     }
 
+    private fun resolve(fen: String, typed: String): String? {
+        val pos = com.abhinavxt.chessview.chess.Position.fromFen(fen)
+        return sanCandidates(typed).firstNotNullOfOrNull { try { pos.sanToUci(it) } catch (_: IllegalArgumentException) { null } }
+    }
+
+    @Test fun forgivingSanInput() {
+        val start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        assertEquals("g1f3", resolve(start, " nf3 "))
+        assertEquals("g1f3", resolve(start, "N f 3"))
+        assertEquals(null, resolve(start, "xx9"))
+        // b stays a pawn: bxc3 is the pawn capture, Bxc3 the bishop capture
+        val f = "4k3/8/8/8/8/2n5/1P6/2B1K3 w - - 0 1"
+        assertEquals("b2c3", resolve(f, "bxc3"))
+        // a lower-case bishop letter is never promoted: with no b-pawn, "bxc3" is rejected
+        assertEquals(null, resolve("4k3/8/8/8/8/2n5/8/2B1K3 w - - 0 1", "bxc3"))
+        assertEquals("a1a8", resolve("k7/8/8/8/8/8/8/R3K3 w - - 0 1", "ra8"))
+        val promo = "8/4P1k1/8/8/8/8/8/4K3 w - - 0 1"
+        for (t in listOf("e8q", "e8Q", "e8=q", "e8=Q", "e8q+")) assertEquals(t, "e7e8q", resolve(promo, t))
+        assertEquals("e7e8n", resolve(promo, "e8n"))
+    }
+
+    @Test fun retryAfterWrongAnswerDoesNotAdvanceTheCycleTwice() {
+        val dao = FakeDao(wpRows); val wp = FakeWp()
+        val v = wpVm(dao, wp)
+        v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()
+        v.play("g8f6") // wrong
+        assertEquals(1, wp.cycles.single().done)
+        v.tryAgain(); v.solveLine()
+        assertEquals(1, wp.cycles.single().done); assertEquals(0, wp.cycles.single().solved)
+    }
+
+    @Test fun newSetStartsAtCycleOneWithFreshIds() {
+        val dao = FakeDao(wpRows); val wp = FakeWp(mutableListOf(WoodpeckerCycleEntity(5, 3, "x y", 0, 9, 2, 2, 100)))
+        wpVm(dao, wp).newWoodpeckerSet(); dispatcher.scheduler.advanceUntilIdle()
+        val l = wp.cycles.maxWith(compareBy({ it.setId }, { it.cycle }))
+        assertEquals(1, l.cycle); assertEquals("W1 W2 W3", l.puzzleIds); assertEquals(0, l.done)
+    }
+
     private fun TacticsViewModel.vmSan(san: String) = submitSan(san).also { dispatcher.scheduler.advanceUntilIdle() }
 
     @Test fun woodpeckerWithNoUntriedPuzzlesIsEmpty() {

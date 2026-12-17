@@ -108,6 +108,14 @@ internal fun numberedLine(fen: String, ucis: List<String>): String {
     return out.joinToString(" ")
 }
 
+/** Forgiving blindfold input: no spaces, "e8q"/"e8Q" promotions, and a lower-case n/r/q/k piece letter retried as upper case (never b: bxc3 is a pawn). */
+internal fun sanCandidates(typed: String): List<String> {
+    var s = typed.filterNot { it.isWhitespace() }
+    Regex("^(.*[18])=?([qrbnQRBN])([+#!?]*)$").matchEntire(s)?.let { s = it.groupValues[1] + "=" + it.groupValues[2].uppercase() + it.groupValues[3] }
+    val fixed = if (s.firstOrNull() in listOf('n', 'r', 'q', 'k')) s.replaceFirstChar { it.uppercaseChar() } else s
+    return listOf(s, fixed).distinct()
+}
+
 class TacticsViewModel(
     private val dao: LichessPuzzleDao,
     private val importState: StateFlow<TacticsImportState>,
@@ -251,14 +259,24 @@ class TacticsViewModel(
         val w = woodpeckerDao ?: return null
         var c = w.latest()
         if (c == null) {
-            val ids = dao.pickSet(rating.display - WOODPECKER_WINDOW, rating.display, WOODPECKER_SIZE).map { it.id }
-            if (ids.isEmpty()) return null
-            c = WoodpeckerCycleEntity(t, 1, ids.joinToString(" "), t, null, 0, 0, 0).also { w.insert(it) }
+            c = startSet(w, t) ?: return null
         } else if (c.done >= c.puzzleIds.split(' ').size) {
             c = c.copy(cycle = c.cycle + 1, startedAt = t, finishedAt = null, done = 0, solved = 0, elapsedMs = 0).also { w.insert(it) }
         }
         cycle = c
         return dao.byId(c.puzzleIds.split(' ')[c.done])
+    }
+
+    private suspend fun startSet(w: WoodpeckerDao, t: Long): WoodpeckerCycleEntity? {
+        val ids = dao.pickSet(rating.display - WOODPECKER_WINDOW, rating.display, WOODPECKER_SIZE).map { it.id }
+        if (ids.isEmpty()) return null
+        return WoodpeckerCycleEntity(t, 1, ids.joinToString(" "), t, null, 0, 0, 0).also { w.insert(it) }
+    }
+
+    /** Starts over with a fresh set (cycle 1); the Puzzles card asks first. */
+    fun newWoodpeckerSet() {
+        val w = woodpeckerDao ?: return
+        viewModelScope.launch { startSet(w, now()) }
     }
 
     private suspend fun pickIn(theme: String, r: Int, exclude: List<String>): LichessPuzzleEntity? {
@@ -319,7 +337,8 @@ class TacticsViewModel(
 
     /** Blindfold input: false if [san] is not a legal move here (nothing is judged or counted). */
     fun submitSan(san: String): Boolean {
-        val uci = try { Position.fromFen(fen).sanToUci(san) } catch (_: IllegalArgumentException) { return false }
+        val pos = Position.fromFen(fen)
+        val uci = sanCandidates(san).firstNotNullOfOrNull { try { pos.sanToUci(it) } catch (_: IllegalArgumentException) { null } } ?: return false
         submit(uci)
         return true
     }
