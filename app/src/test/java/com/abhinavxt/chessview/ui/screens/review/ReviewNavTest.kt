@@ -54,4 +54,13 @@ class ReviewNavTest {
         assertNull(guessStop(3, 4, mine, emptySet())) // range is half open
         assertEquals(4, guessStop(4, 5, mine, emptySet()))
     }
+
+    @Test fun isMyRetryableForBothColours() {
+        assertEquals(true, isMyRetryable(2, true, BLUNDER))
+        assertEquals(false, isMyRetryable(1, true, BLUNDER))
+        assertEquals(true, isMyRetryable(1, false, BLUNDER))
+        assertEquals(false, isMyRetryable(2, false, BLUNDER))
+        assertEquals(false, isMyRetryable(2, true, GOOD))
+        assertEquals(false, isMyRetryable(2, true, null))
+    }
 }

@@ -139,7 +139,9 @@ import com.abhinavxt.chessview.data.analysis.Insight
 import com.abhinavxt.chessview.data.analysis.insight
 import com.abhinavxt.chessview.ui.screens.review.KeyFilter
 import com.abhinavxt.chessview.ui.screens.review.className
+import com.abhinavxt.chessview.ui.screens.review.RETRYABLE
 import com.abhinavxt.chessview.ui.screens.review.guessStop
+import com.abhinavxt.chessview.ui.screens.review.isMyRetryable
 import com.abhinavxt.chessview.ui.screens.review.indexInClass
 import com.abhinavxt.chessview.ui.screens.review.keyMoments
 import com.abhinavxt.chessview.ui.screens.review.nextKey
@@ -260,7 +262,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val lastClass = labels.getOrNull(rs.cur - 1)
     // Next move / Next key moment: stop before my own flaw that the step would reveal and open the retry there. Direct jumps never come through here.
     val stepTo: (Int) -> Unit = { t ->
-        val p = if (guessOn && v == null) guessStop(rs.cur, t + 1, { i -> (i % 2 == 0) == (g.side == Side.White) && labels.getOrNull(i) in RETRYABLE }, guessed) else null
+        val p = if (guessOn) guessStop(rs.cur, t + 1, { i -> isMyRetryable(i, g.side == Side.White, labels.getOrNull(i)) }, guessed) else null
         if (p == null) rs.onSelect(t) else { rs.onSelect(p); retryBase = p; guessAt = p; guessed = guessed + p }
     }
 
@@ -307,7 +309,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
     val context = LocalContext.current
     fun open(base: Int, line: Variation?) {
         if (line == null) { Toast.makeText(context, "No line available for this position", Toast.LENGTH_SHORT).show(); return }
-        retryBase = null; sel = base; variation = line
+        retryBase = null; guessed = guessed + base; sel = base; variation = line
     }
     fun pvOf(r: com.abhinavxt.chessview.data.database.PlyAnalysisEntity?) = r?.let { it.pv.split(' ').filter { u -> u.isNotEmpty() }.ifEmpty { listOfNotNull(it.bestMove) } }.orEmpty()
     val onBoardMove: (String) -> Unit = { uci ->
@@ -374,9 +376,9 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
         if (fd != null && rs.plies.isNotEmpty()) item {
             val mineSide = { i: Int -> i % 2 == 0 == (g.side == Side.White) }
             val ui = remember(fd, g.entity.id, summary != null, sans, labels) {
-                focusCardUi(g.entity.id, fd.focus, fd.results, summary != null, { moveLabel(it, sans.getOrNull(it) ?: "") }, { mineSide(it) && labels.getOrNull(it) in RETRYABLE })
+                focusCardUi(g.entity.id, fd.focus, fd.results, summary != null, { moveLabel(it, sans.getOrNull(it) ?: "") }, { isMyRetryable(it, g.side == Side.White, labels.getOrNull(it)) })
             }
-            if (ui != null) FocusCard(ui, rs.onSelect) { ply -> rs.onSelect(ply); retryBase = ply }
+            if (ui != null) FocusCard(ui, rs.onSelect) { ply -> rs.onSelect(ply); retryBase = ply; guessAt = null }
         }
         val prevRow = byPly[rs.cur - 1]
         val flaw = lastClass?.isFlaw == true && prevRow != null
@@ -437,7 +439,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
             item {
                 val b = retryBase ?: 0
                 RetryCard(
-                    guessAt.takeIf { it == b }?.let { "You played a ${labels.getOrNull(b)?.let(::className)?.lowercase() ?: "weak move"} here. Find a better move." }
+                    guessAt.takeIf { it == b }?.let { (if (labels.getOrNull(b) == Classification.MISS) "You missed a chance here." else "You played a ${labels.getOrNull(b)?.let(::className)?.lowercase() ?: "weak move"} here.") + " Find a better move." }
                         ?: "Find a better move than ${moveLabel(b, sans.getOrNull(b) ?: "")}${labelGlyph(labels.getOrNull(b)) ?: ""}", null, false, false, null,
                     onShowBest = { open(b, engineVariation(b, rs.fen, pvOf(byPly[b]), LineSource.ENGINE_BEST)) }, onBack = { rs.onSelect(b + 1) },
                 )
@@ -447,7 +449,7 @@ private fun GameDetail(g: MyGame, moves: List<String>, pgn: String?, review: Rev
                 rs.cur - 1, sans.getOrNull(rs.cur - 1), byPly[rs.cur - 1], row, explanation, rs.rows.isNotEmpty(), spent.getOrNull(rs.cur - 1), bookText.takeIf { exit?.ply == rs.cur }, insight,
                 onShowBest = { open(rs.cur - 1, engineVariation(rs.cur - 1, rs.fenAt(rs.cur - 1), pvOf(prevRow), LineSource.ENGINE_BEST)) }.takeIf { flaw && pvOf(prevRow).isNotEmpty() },
                 onAllowed = { open(rs.cur, engineVariation(rs.cur, rs.fen, pvOf(row), LineSource.ENGINE_REFUTATION)) }.takeIf { flaw && pvOf(row).isNotEmpty() },
-                onRetry = { rs.onSelect(rs.cur - 1); retryBase = rs.cur - 1 }.takeIf { flaw && mine && lastClass in RETRYABLE },
+                onRetry = { rs.onSelect(rs.cur - 1); retryBase = rs.cur - 1; guessAt = null }.takeIf { flaw && mine && lastClass in RETRYABLE },
             )
         }
         if (summary == null) analyseItem() // not yet analysed: the call to action comes before the live lines
@@ -551,7 +553,6 @@ private fun StepButton(glyph: String, desc: String, enabled: Boolean, onClick: (
     }
 }
 
-private val RETRYABLE = setOf(Classification.MISTAKE, Classification.BLUNDER, Classification.MISS)
 
 private fun Side.other() = if (this == Side.White) Side.Black else Side.White
 
