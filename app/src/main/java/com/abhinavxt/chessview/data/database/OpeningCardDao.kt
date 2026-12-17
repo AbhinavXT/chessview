@@ -26,7 +26,8 @@ interface OpeningCardDao {
 
     @Query(
         "UPDATE opening_cards SET path = :path, played = :played, accepted = :accepted, classification = :classification, " +
-            "gameId = :gameId, ply = :ply WHERE username = :username AND fen = :fen",
+            "gameId = :gameId, ply = :ply WHERE username = :username AND fen = :fen " +
+            "AND COALESCE((SELECT endTime FROM games WHERE id = opening_cards.gameId), 0) <= :endTime", // newest game wins
     )
-    suspend fun updateContent(username: String, fen: String, path: String, played: String, accepted: String, classification: String, gameId: Long, ply: Int)
+    suspend fun updateContent(username: String, fen: String, path: String, played: String, accepted: String, classification: String, gameId: Long, ply: Int, endTime: Long)
 }

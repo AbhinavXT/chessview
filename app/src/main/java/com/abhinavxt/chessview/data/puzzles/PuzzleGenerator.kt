@@ -51,7 +51,7 @@ class PuzzleGenerator(
             for (me in tracked().filter { it.lowercase() in on }) {
                 val c = openingCard(game, plies, me, phases, now()) ?: continue
                 dao.insertNew(listOf(c))
-                dao.updateContent(c.username, c.fen, c.path, c.played, c.accepted, c.classification, c.gameId, c.ply)
+                dao.updateContent(c.username, c.fen, c.path, c.played, c.accepted, c.classification, c.gameId, c.ply, game.endTime)
             }
         }
     }

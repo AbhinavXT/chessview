@@ -119,7 +119,7 @@ private fun batchLabel(n: Int) = "Analyse next $n games (~${minutes(n)} min)"
 private fun ReviewDueCard(mine: Int, tactics: Int, openings: Int, onMine: () -> Unit, onTactics: () -> Unit, onOpenings: () -> Unit) {
     CardBox {
         Text("Review due", style = MaterialTheme.typography.titleMedium)
-        Text("Puzzles you tried before, back for another go.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Due for practice today.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
             if (mine > 0) Button(onMine) { Text("Your puzzles ($mine)") }
             if (tactics > 0) OutlinedButton(onTactics) { Text("Tactics ($tactics)") }

@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -59,7 +60,10 @@ class OpeningReviewViewModel(
     private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     /** Cards due now for the active player (re-subscribed whenever a collector returns). */
-    val dueCount: StateFlow<Int> = active.flatMapLatest { dao.observeDueCount(now(), it) }
+    private val countAt = MutableStateFlow(now())
+    fun refresh() { countAt.value = now() }
+
+    val dueCount: StateFlow<Int> = combine(countAt, active, ::Pair).flatMapLatest { (at, u) -> dao.observeDueCount(at, u) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _ui = MutableStateFlow(OpeningUi())

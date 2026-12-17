@@ -81,6 +81,7 @@ fun AppShell(vm: GamesViewModel, puzzles: PuzzlesViewModel, tactics: TacticsView
     val opening: OpeningReviewViewModel = viewModel(factory = (LocalContext.current.applicationContext as ChessViewApp).container.openingReviewFactory)
     val openingDue by opening.dueCount.collectAsStateWithLifecycle()
     val inOpening = nav.current is Route.OpeningReview
+    LaunchedEffect(nav.tab, nav.current == null) { opening.refresh() } // "due" is relative to now
     LaunchedEffect(inOpening) { if (!inOpening) opening.end() } // leaving the session discards it
     val inTactics = nav.current is Route.TacticsSession
     LaunchedEffect(inTactics) { if (!inTactics) tactics.end() } // leaving the session discards it

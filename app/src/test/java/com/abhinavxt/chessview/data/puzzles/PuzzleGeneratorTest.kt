@@ -181,12 +181,13 @@ class PuzzleGeneratorTest {
 
     private class FakeCards : OpeningCardDao {
         val rows = mutableMapOf<Pair<String, String>, OpeningCardEntity>()
+        val endTimes = mutableMapOf<Long, Long>() // gameId -> endTime
         override suspend fun due(now: Long, username: String, limit: Int) = TODO()
         override fun observeDueCount(now: Long, username: String) = TODO()
         override suspend fun recordResult(username: String, fen: String, failed: Int, result: String, now: Long, box: Int, dueAt: Long) = TODO()
         override suspend fun insertNew(cards: List<OpeningCardEntity>) { cards.forEach { rows.putIfAbsent(it.username to it.fen, it) } }
-        override suspend fun updateContent(username: String, fen: String, path: String, played: String, accepted: String, classification: String, gameId: Long, ply: Int) {
-            rows[username to fen]?.let { rows[username to fen] = it.copy(path = path, played = played, accepted = accepted, classification = classification, gameId = gameId, ply = ply) }
+        override suspend fun updateContent(username: String, fen: String, path: String, played: String, accepted: String, classification: String, gameId: Long, ply: Int, endTime: Long) {
+            rows[username to fen]?.takeIf { (endTimes[it.gameId] ?: 0L) <= endTime }?.let { rows[username to fen] = it.copy(path = path, played = played, accepted = accepted, classification = classification, gameId = gameId, ply = ply) }
         }
     }
 
@@ -197,7 +198,9 @@ class PuzzleGeneratorTest {
         assertEquals(1, cards.rows.size)
         val key = "2im2im" to start
         cards.rows[key] = cards.rows.getValue(key).copy(box = 3, dueAt = 99, attempts = 2)
-        gen.generate(game.copy(id = 7)) // same position from another game
+        cards.endTimes[1] = 10; cards.endTimes[7] = 20
+        gen.generate(game.copy(id = 7, endTime = 20)) // same position from a newer game
+        gen.generate(game) // the older game must not take it back
         val c = cards.rows.getValue(key)
         assertEquals(1, cards.rows.size)
         assertEquals(7L, c.gameId)
