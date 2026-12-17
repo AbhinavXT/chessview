@@ -46,6 +46,7 @@ import com.abhinavxt.chessview.data.insights.Side
 import com.abhinavxt.chessview.data.insights.Stats
 import com.abhinavxt.chessview.data.insights.latestRatingClass
 import com.abhinavxt.chessview.data.insights.Wdl
+import com.abhinavxt.chessview.data.insights.slowerHint
 import com.abhinavxt.chessview.ui.components.EmptyState
 import com.abhinavxt.chessview.ui.components.RatingChart
 import com.abhinavxt.chessview.ui.components.ResultBadge
@@ -182,7 +183,8 @@ private fun SplitCard(s: Stats) = StatCard("By colour and time control") {
     }
     if (s.byTimeClass.isNotEmpty()) {
         Muted("By time control")
-        s.byTimeClass.forEach { (tc, w) -> SplitRow(cap(tc), w) }
+        s.byTimeClass.forEach { (tc, w) -> SplitRow("${cap(tc)} · score ${(w.score * 100).roundToInt()}%", w) }
+        slowerHint(s.byTimeClass)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
 }
 

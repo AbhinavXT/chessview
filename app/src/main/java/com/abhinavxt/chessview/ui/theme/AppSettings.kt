@@ -33,6 +33,11 @@ class AppSettings(private val store: KeyValueStore) {
     /** Analyse newly imported games on their own while a focus lesson is active. */
     val autoAnalyse: StateFlow<Boolean> = _autoAnalyse
 
+    private val _guessFirst = MutableStateFlow(store.getBoolean("review.guess", true))
+    /** Stepping forward stops before each of my own mistakes and asks for a better move first. */
+    val guessFirst: StateFlow<Boolean> = _guessFirst
+    fun setGuessFirst(v: Boolean) { _guessFirst.value = v; store.putBoolean("review.guess", v) }
+
     fun setAutoAnalyse(v: Boolean) { _autoAnalyse.value = v; store.putBoolean("analysis.auto", v) }
     fun setTheme(t: ThemeChoice) { _theme.value = t; store.putString("theme", t.key) }
     fun setAppearance(a: Appearance) { _appearance.value = a; store.putString("appearance", a.name) }

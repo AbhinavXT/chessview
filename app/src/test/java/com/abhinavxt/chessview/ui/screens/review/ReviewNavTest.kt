@@ -45,4 +45,22 @@ class ReviewNavTest {
         assertEquals("Book until 6… Nf6 · Sicilian Defense · your 12th game in this opening", bookLine(12, "Nf6", "Sicilian Defense", 12))
         assertEquals("Book until 3. Bb5", bookLine(5, "Bb5", null, 0))
     }
+
+    @Test fun guessStopFindsFirstUnguessedFlaw() {
+        val mine = { i: Int -> i % 2 == 0 && c[i] == BLUNDER } // only index 2 and 4 are mine and flawed
+        assertEquals(2, guessStop(0, 4, mine, emptySet()))
+        assertEquals(4, guessStop(0, 5, mine, setOf(2)))
+        assertNull(guessStop(0, 6, mine, setOf(2, 4)))
+        assertNull(guessStop(3, 4, mine, emptySet())) // range is half open
+        assertEquals(4, guessStop(4, 5, mine, emptySet()))
+    }
+
+    @Test fun isMyRetryableForBothColours() {
+        assertEquals(true, isMyRetryable(2, true, BLUNDER))
+        assertEquals(false, isMyRetryable(1, true, BLUNDER))
+        assertEquals(true, isMyRetryable(1, false, BLUNDER))
+        assertEquals(false, isMyRetryable(2, false, BLUNDER))
+        assertEquals(false, isMyRetryable(2, true, GOOD))
+        assertEquals(false, isMyRetryable(2, true, null))
+    }
 }

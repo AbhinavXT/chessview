@@ -141,4 +141,14 @@ class InsightsTest {
         assertEquals(500L, series.getValue("daily").last().endTime)
         assertEquals("daily", latestRatingClass(series, listOf("bullet", "daily"))) // bullet has more games but ended earlier
     }
+
+    @Test fun slowerHint() {
+        fun wdl(w: Int, l: Int) = Wdl(w, 0, l)
+        val msg = slowerHint(listOf("blitz" to wdl(19, 31), "rapid" to wdl(13, 12)))
+        assertEquals("You score 52% in rapid but 38% in blitz. Slower games suit you; play more rapid.", msg)
+        assertNull(slowerHint(listOf("blitz" to wdl(19, 31), "rapid" to wdl(5, 4)))) // under 10 games
+        assertNull(slowerHint(listOf("blitz" to wdl(20, 30), "rapid" to wdl(12, 13)))) // gap under 10 points
+        assertNull(slowerHint(listOf("rapid" to wdl(10, 20), "blitz" to wdl(30, 20)))) // slower class is worse: no hint
+        assertNull(slowerHint(listOf("rapid" to wdl(13, 12)))) // nothing faster to compare
+    }
 }

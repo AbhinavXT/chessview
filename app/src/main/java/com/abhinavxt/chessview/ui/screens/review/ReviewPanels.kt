@@ -231,7 +231,7 @@ private val PHASE_NAMES = mapOf(Phase.OPENING to "Opening", Phase.MIDDLEGAME to 
 /** Our own accuracy per side, counts per classification, my mistakes by phase and tappable turning points. */
 @Composable
 internal fun SummaryCard(
-    s: GameSummary, mySideWhite: Boolean, turning: List<Pair<Int, String>>,
+    s: GameSummary, mySideWhite: Boolean, turning: List<Triple<Int, String, String?>>,
     bookText: String?, onJump: (Int) -> Unit, onClass: (Classification, Boolean) -> Unit,
 ) {
     ReviewCard {
@@ -262,8 +262,11 @@ internal fun SummaryCard(
         }
         if (turning.isNotEmpty()) {
             Text("Turning points", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                turning.forEach { (ply, label) -> AssistChip(onClick = { onJump(ply) }, label = { Text(label) }) }
+            turning.forEach { (ply, label, why) ->
+                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { onJump(ply) }.padding(vertical = Spacing.xs)) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                    why?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
             }
         }
     }
