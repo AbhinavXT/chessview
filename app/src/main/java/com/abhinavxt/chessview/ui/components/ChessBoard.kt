@@ -58,7 +58,11 @@ internal fun parsePlacement(fen: String): List<Char?> {
 
 private val PIECE_NAMES = mapOf('k' to "king", 'q' to "queen", 'r' to "rook", 'b' to "bishop", 'n' to "knight", 'p' to "pawn")
 
+/** Pieces hidden, for blindfold play. */
+const val EMPTY_BOARD_FEN = "8/8/8/8/8/8/8/8 w - - 0 1"
+
 internal fun describePosition(cells: List<Char?>): String {
+    if (cells.all { it == null }) return "Pieces hidden."
     fun side(white: Boolean) = PIECE_NAMES.mapNotNull { (t, name) ->
         val n = cells.count { it != null && it.lowercaseChar() == t && it.isUpperCase() == white }
         if (n == 0) null else "$n $name${if (n > 1) "s" else ""}"

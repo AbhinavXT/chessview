@@ -64,6 +64,7 @@ data class TacticsUi(
     val ratingChange: Int = 0, // this session, in displayed rating points
     val puzzleNo: Int = 0, // 1-based position in the session of [TACTICS_SESSION_SIZE]
     val solution: String? = null, // remaining line in SAN once revealed
+    val history: String = "", // moves so far as numbered SAN, for blindfold play
     val puzzleOf: Int = TACTICS_SESSION_SIZE, // session length shown in the title
 )
 
@@ -86,6 +87,23 @@ internal fun sanLine(fen: String, ucis: List<String>): String {
     val out = ArrayList<String>()
     for (u in ucis) {
         try { out += p.uciToSan(u); p = p.play(u) } catch (_: IllegalArgumentException) { break }
+    }
+    return out.joinToString(" ")
+}
+
+/** [ucis] from [fen] as numbered SAN, e.g. "1… Nf6 2. Bxf7+"; stops at the first move that does not apply. */
+internal fun numberedLine(fen: String, ucis: List<String>): String {
+    var p = Position.fromFen(fen)
+    val parts = fen.split(' ')
+    var white = parts[1] == "w"
+    var n = parts.getOrNull(5)?.toIntOrNull() ?: 1
+    val out = ArrayList<String>()
+    for ((i, u) in ucis.withIndex()) {
+        val san = try { p.uciToSan(u) } catch (_: IllegalArgumentException) { break }
+        p = p.play(u)
+        out += (if (white) "$n. " else if (i == 0) "$n\u2026 " else "") + san
+        if (!white) n++
+        white = !white
     }
     return out.joinToString(" ")
 }
@@ -149,6 +167,7 @@ class TacticsViewModel(
     private var idx = 1       // index of the solver's next expected move
     private var failed = false
     private var recorded = false
+    private var played = emptyList<String>() // moves of the current puzzle from its start position
     private var shownAt = 0L
     private var cycle: WoodpeckerCycleEntity? = null // set only by a WOODPECKER session
 
@@ -249,7 +268,7 @@ class TacticsViewModel(
 
     private suspend fun load(p: LichessPuzzleEntity) {
         served += p.id
-        puzzle = p; moves = p.moves.split(' '); failed = false; recorded = false; idx = 1
+        puzzle = p; moves = p.moves.split(' '); failed = false; recorded = false; idx = 1; played = listOf(moves[0])
         _ui.value = TacticsUi(
             phase = TPhase.LOADING, fen = p.fen, flipped = p.fen.split(' ')[1] == "w", // the solver is the side not to move in p.fen
             rating = ratingText(p), puzzleId = p.id, puzzleNo = cycle?.let { it.done + 1 } ?: (solvedN + missedN + 1), puzzleOf = cycle?.puzzleIds?.split(' ')?.size ?: TACTICS_SESSION_SIZE, locked = true, prompt = "Get ready…",
@@ -257,7 +276,7 @@ class TacticsViewModel(
         delay(replyDelayMs + 100)
         fen = startFen(p.fen, moves[0])
         shownAt = now()
-        _ui.value = _ui.value.copy(phase = TPhase.ASK, fen = fen, highlight = squares(moves[0]), locked = false, prompt = prompt())
+        _ui.value = _ui.value.copy(phase = TPhase.ASK, fen = fen, highlight = squares(moves[0]), locked = false, prompt = prompt(), history = numberedLine(p.fen, played))
     }
 
     private fun prompt() = "Find the best move for ${if (fen.split(' ')[1] == "w") "White" else "Black"}"
@@ -283,17 +302,35 @@ class TacticsViewModel(
                 }
                 LineStep.Solved -> {
                     if (!failed) record(p, true)
-                    _ui.value = cur.copy(phase = TPhase.SOLVED, fen = after, highlight = squares(uci), themes = revealThemes(), counted = !failed, rating = ratingText())
+                    played = played + uci
+                    _ui.value = cur.copy(phase = TPhase.SOLVED, history = numberedLine(p.fen, played), fen = after, highlight = squares(uci), themes = revealThemes(), counted = !failed, rating = ratingText())
                 }
                 is LineStep.Continue -> {
                     _ui.value = cur.copy(phase = TPhase.CORRECT, fen = after, highlight = squares(uci), locked = true)
                     delay(replyDelayMs)
                     fen = Position.fromFen(after).play(r.reply).fen
                     idx += 2
-                    _ui.value = _ui.value.copy(phase = TPhase.ASK, fen = fen, highlight = squares(r.reply), locked = false)
+                    played = played + uci + r.reply
+                    _ui.value = _ui.value.copy(phase = TPhase.ASK, fen = fen, highlight = squares(r.reply), locked = false, history = numberedLine(p.fen, played))
                 }
             }
         }
+    }
+
+    /** Blindfold input: false if [san] is not a legal move here (nothing is judged or counted). */
+    fun submitSan(san: String): Boolean {
+        val uci = try { Position.fromFen(fen).sanToUci(san) } catch (_: IllegalArgumentException) { return false }
+        submit(uci)
+        return true
+    }
+
+    /** Blindfold: looking at the pieces counts as a miss. */
+    fun peek() {
+        val p = puzzle ?: return
+        val cur = _ui.value
+        if (cur.locked || cur.phase !in setOf(TPhase.ASK, TPhase.WRONG)) return
+        _ui.value = cur.copy(counted = false)
+        job = viewModelScope.launch { record(p, false); _ui.value = _ui.value.copy(rating = ratingText()) }
     }
 
     fun tryAgain() {

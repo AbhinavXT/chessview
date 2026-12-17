@@ -61,7 +61,7 @@ private fun minutes(games: Int) = ceil(games * 1.5).toInt() // rough: 1-2 min pe
 @Composable
 fun PuzzlesScreen(
     vm: PuzzlesViewModel, tactics: TacticsViewModel, player: String, playerMenu: @Composable RowScope.() -> Unit,
-    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onWoodpecker: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
+    onStartSession: () -> Unit, onTactics: () -> Unit, onReviewTactics: () -> Unit, onWoodpecker: () -> Unit, onBlindfold: () -> Unit, onThemes: () -> Unit, onTrainTheme: (String) -> Unit,
 ) {
     val stats by vm.stats.collectAsStateWithLifecycle()
     val batch by vm.batch.collectAsStateWithLifecycle()
@@ -90,7 +90,7 @@ fun PuzzlesScreen(
             verticalArrangement = Arrangement.spacedBy(Spacing.m),
         ) {
             if (myDue + tDue > 0) item { ReviewDueCard(myDue, tDue, { vm.startReview(onStartSession) }, onReviewTactics) }
-            item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, tactics::retryImport) }
+            item { TacticsCard(cardState(importState), tStats, tRating, onTactics, onThemes, onBlindfold, tactics::retryImport) }
             if (cardState(importState) == TacticsCardState.Ready) item { WoodpeckerCard(wpCycles, onWoodpecker) }
             item { RecommendedCard(organised?.recommendations.orEmpty(), onTrainTheme) }
             if (noMistakes) item {
@@ -147,7 +147,7 @@ private fun WoodpeckerCard(cycles: List<WoodpeckerCycleEntity>, onStart: () -> U
 @Composable
 private fun TacticsCard(
     state: TacticsCardState, stats: TacticsStats?, rating: PuzzleRating,
-    onStart: () -> Unit, onThemes: () -> Unit, onRetry: () -> Unit,
+    onStart: () -> Unit, onThemes: () -> Unit, onBlindfold: () -> Unit, onRetry: () -> Unit,
 ) {
     CardBox {
         Text("Tactics", style = MaterialTheme.typography.titleMedium)
@@ -173,6 +173,7 @@ private fun TacticsCard(
             TacticsCardState.Ready -> Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 Button(onStart) { Text("Start") }
                 OutlinedButton(onThemes) { Text("Train by theme") }
+                OutlinedButton(onBlindfold) { Text("Blindfold") }
             }
         }
         Text("Puzzles from the Lichess open database (CC0).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

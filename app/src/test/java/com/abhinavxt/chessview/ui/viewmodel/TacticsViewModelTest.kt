@@ -102,6 +102,32 @@ class TacticsViewModelTest {
         assertEquals("W1", v.ui.value.puzzleId)
     }
 
+    @Test fun sanMoveIsJudgedLikeATapAndIllegalSanIsRejected() {
+        val dao = FakeDao(listOf(line)); val v = vm(dao)
+        v.begin("fork")
+        assertEquals("1. e4", v.ui.value.history)
+        assertEquals(false, v.vmSan("Qh5")) // not legal for Black
+        assertEquals(TPhase.ASK, v.ui.value.phase)
+        assertTrue(dao.recorded.isEmpty()) // not counted
+        assertEquals(true, v.vmSan("e5"))
+        assertEquals("1. e4 e5 2. Nf3", v.ui.value.history)
+        v.vmSan("Nc6")
+        assertEquals(TPhase.SOLVED, v.ui.value.phase)
+        assertEquals("SOLVED", dao.recorded.single().result)
+    }
+
+    @Test fun peekCountsAsAMissAndALaterSolveStaysMissed() {
+        val dao = FakeDao(listOf(line)); val v = vm(dao)
+        v.begin("fork")
+        v.peek(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("FAILED", dao.recorded.single().result)
+        v.vmSan("e5"); v.vmSan("Nc6")
+        assertEquals(false, v.ui.value.counted)
+        assertEquals(1, dao.recorded.size)
+    }
+
+    private fun TacticsViewModel.vmSan(san: String) = submitSan(san).also { dispatcher.scheduler.advanceUntilIdle() }
+
     @Test fun woodpeckerWithNoUntriedPuzzlesIsEmpty() {
         val v = wpVm(FakeDao(emptyList()), FakeWp())
         v.ensureStarted(null, TacticsMode.WOODPECKER); dispatcher.scheduler.advanceUntilIdle()

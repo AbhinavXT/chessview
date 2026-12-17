@@ -33,6 +33,13 @@ class ChessBoardTest {
         assertEquals(0, c.count { it != null })
     }
 
+    @Test fun emptyBoardHidesEveryPiece() {
+        val c = parsePlacement(EMPTY_BOARD_FEN)
+        assertEquals(64, c.size)
+        assertEquals(0, c.count { it != null })
+        assertEquals("Pieces hidden.", describePosition(c))
+    }
+
     @Test fun description() {
         assertEquals(
             "Final position. White: 1 king, 1 queen. Black: 1 king.",
