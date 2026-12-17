@@ -98,4 +98,21 @@ class PuzzleDaoTest {
         assertEquals(PuzzleStats(total = 1, due = 0, solved = 1, failed = 0), dao.observeStats(100, "B").first())
         assertEquals(PuzzleStats(total = 0, due = 0, solved = 0, failed = 0), dao.observeStats(100, "nobody").first())
     }
+
+    @Test fun dueReviewsAreTriedDueAndMineOnly() = runBlocking {
+        val id = db.gameDao().insertGames(listOf(game("u1", "a", "b"))).single()
+        val tried = puzzle(3, gameId = id).copy(fen = "x w - - 0 1")
+        val fresh = puzzle(5, gameId = id).copy(fen = "x w - - 0 1")
+        val later = puzzle(7, gameId = id).copy(fen = "x w - - 0 1")
+        val theirs = puzzle(4, gameId = id).copy(fen = "x b - - 0 1")
+        dao.replaceForGame(id, listOf(tried, fresh, later, theirs))
+        dao.recordResult(id, 3, failed = 1, result = "FAILED", now = 10, box = 0, dueAt = 50)
+        dao.recordResult(id, 7, failed = 0, result = "SOLVED", now = 10, box = 1, dueAt = 5000)
+        dao.recordResult(id, 4, failed = 1, result = "FAILED", now = 10, box = 0, dueAt = 50)
+        assertEquals(listOf(3), dao.dueReviews(100, 10, "a").map { it.ply }) // never-tried and not-yet-due are left out
+        assertEquals(1, dao.observeDueReviewCount(100, "a").first())
+        assertEquals(1, dao.observeDueReviewCount(100, "b").first())
+        assertEquals(0, dao.observeDueReviewCount(40, "a").first())
+        assertEquals(0, dao.observeDueReviewCount(100, "nobody").first())
+    }
 }

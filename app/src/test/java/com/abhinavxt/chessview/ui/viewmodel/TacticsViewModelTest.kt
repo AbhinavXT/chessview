@@ -48,6 +48,7 @@ class TacticsViewModelTest {
         override suspend fun countUnattempted(theme: String) = TODO()
         override suspend fun dueReviews(now: Long, limit: Int) =
             rows.filter { it.failures > 0 && it.dueAt <= now }.take(limit)
+        override fun observeDueCount(now: Long): Flow<Int> = flowOf(rows.count { it.failures > 0 && it.dueAt <= now })
         override suspend fun dueReviewsIn(theme: String, now: Long, limit: Int) =
             rows.filter { it.failures > 0 && it.dueAt <= now && " $theme " in it.themes }.take(limit)
         override suspend fun pickNew(theme: String, lo: Int, hi: Int, exclude: List<String>) =
@@ -160,6 +161,24 @@ class TacticsViewModelTest {
         assertEquals("M1", v.ui.value.puzzleId)
         v.next(); dispatcher.scheduler.advanceUntilIdle()
         assertEquals("L1", v.ui.value.puzzleId) // the served review is not offered again
+    }
+
+    @Test fun reviewServesOnlyDueTriedPuzzlesThenEndsEmpty() {
+        val due = mate.copy(attempts = 1, failures = 1, dueAt = 0)
+        val dao = FakeDao(listOf(line, due)) // line is new and must never be served
+        val v = vm(dao)
+        v.ensureStarted(null, TacticsMode.REVIEW); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals("M1", v.ui.value.puzzleId)
+        v.next(); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.EMPTY, v.ui.value.phase)
+        assertEquals("No tactics reviews due", v.ui.value.title)
+    }
+
+    @Test fun reviewWithNothingDueIsEmptyAndNeverServesNewPuzzles() {
+        val v = vm(FakeDao(listOf(line)))
+        v.ensureStarted(null, TacticsMode.REVIEW); dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(TPhase.EMPTY, v.ui.value.phase)
+        assertEquals("", v.ui.value.puzzleId)
     }
 
     @Test fun themeWeightingFavoursTheWeakTheme() {

@@ -30,6 +30,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +61,9 @@ data class TacticsUi(
     val puzzleNo: Int = 0, // 1-based position in the session of [TACTICS_SESSION_SIZE]
     val solution: String? = null, // remaining line in SAN once revealed
 )
+
+/** REVIEW serves only tried puzzles that are due; WOODPECKER is not built yet. */
+enum class TacticsMode { NORMAL, REVIEW, WOODPECKER }
 
 const val TACTICS_SESSION_SIZE = 10
 private const val DAY_MS = 86_400_000.0
@@ -111,9 +116,13 @@ class TacticsViewModel(
         .map { rows -> tacticsStats(rows.map { Triple(it.themes, it.attempts, it.failures) }) }
         .flowOn(Dispatchers.Default)
 
+    /** Tried puzzles due again, for the "Review due" card; read at subscription time. */
+    val dueCount: Flow<Int> = flow { emitAll(dao.observeDueCount(now())) }
+
     /** Retry after a failed first-run import. */
     fun retryImport() = startImport()
     private var theme: String? = null
+    private var mode = TacticsMode.NORMAL
     private var sessionBoost: Map<String, Int>? = null // computed once per session, not per puzzle
     private var job: Job? = null
     private val served = HashSet<String>()
@@ -131,9 +140,10 @@ class TacticsViewModel(
     private var recorded = false
 
     /** Starts a session unless one is running (rotation and process restore re-enter here). */
-    fun ensureStarted(theme: String?) {
+    fun ensureStarted(theme: String?, mode: TacticsMode = TacticsMode.NORMAL) {
         if (_ui.value.phase != TPhase.IDLE) return
         this.theme = theme
+        this.mode = if (mode == TacticsMode.WOODPECKER) TacticsMode.NORMAL else mode // G7a
         served.clear(); reviews = 0; sessionBoost = null
         resetSession()
         next()
@@ -166,13 +176,17 @@ class TacticsViewModel(
             val s = importState.first { it is TacticsImportState.Done || it is TacticsImportState.Error }
             if (s is TacticsImportState.Error) { _ui.value = TacticsUi(phase = TPhase.EMPTY, title = s.message, retryable = true); return@launch }
             val p = pick()
-            if (p == null) { _ui.value = TacticsUi(phase = TPhase.EMPTY, title = "You have tried every puzzle here."); return@launch }
+            if (p == null) { _ui.value = TacticsUi(phase = TPhase.EMPTY, title = if (mode == TacticsMode.REVIEW) "No tactics reviews due" else "You have tried every puzzle here."); return@launch }
             load(p)
         }
     }
 
     private suspend fun pick(): LichessPuzzleEntity? {
         val t = now()
+        if (mode == TacticsMode.REVIEW) {
+            // The just-failed puzzle is due again at once, so skip what this session already served.
+            return dao.dueReviews(t, served.size + 1).firstOrNull { it.id !in served }
+        }
         if (reviews < MAX_REVIEWS) {
             // A just-failed puzzle is due again at once (box 0), so skip what this session already served.
             val due = theme?.let { dao.dueReviewsIn(it, t, served.size + 1) } ?: dao.dueReviews(t, served.size + 1)

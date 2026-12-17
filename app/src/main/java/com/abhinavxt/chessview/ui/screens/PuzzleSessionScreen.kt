@@ -1,5 +1,6 @@
 package com.abhinavxt.chessview.ui.screens
 
+import com.abhinavxt.chessview.ui.viewmodel.TacticsMode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -337,9 +338,9 @@ internal fun PanelCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, onOpenLichess: (id: String) -> Unit, onBack: () -> Unit) {
+fun TacticsSessionScreen(vm: TacticsViewModel, theme: String?, mode: TacticsMode, onOpenLichess: (id: String) -> Unit, onBack: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    LaunchedEffect(theme) { vm.ensureStarted(theme) }
+    LaunchedEffect(theme, mode) { vm.ensureStarted(theme, mode) }
     val head = ui.puzzleNo.takeIf { it > 0 && ui.phase != TPhase.COMPLETE }?.let { "Puzzle $it of $TACTICS_SESSION_SIZE" } ?: "Tactics"
     Scaffold(topBar = { BackTopBar(theme?.takeIf { ui.puzzleNo > 0 }?.let { "${themeName(it)} \u00b7 $head" } ?: head, onBack) }) { padding ->
         when (ui.phase) {
